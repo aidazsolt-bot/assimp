@@ -8727,18 +8727,9 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
     out->mPosition = aiVector3D(0.f, 0.f, 0.f);
     out->mUp = aiVector3D(0.f, 1.f, 0.f);
     out->mLookAt = aiVector3D(0.f, 0.f, -1.f);
-    // aiCamera ctor already sets FOV/near/far/aspect/ortho defaults. Only overwrite
-    // when DNA resolved - never invent (esp. not mAspect from film sensor mm).
-    // Film DNA -> BLEND_camera_film Presence for Host framing.
-    if (cam->sensor_x > 0.f && cam->lens > 0.f) {
-        out->mHorizontalFOV = 2.f * std::atan2(cam->sensor_x, 2.f * cam->lens);
-    }
-    if (cam->type == Camera::Type_ORTHO && cam->ortho_scale > 0.f) {
-        // Blender ortho_scale is full fit size; aiCamera wants half horizontal width.
-        out->mOrthographicWidth = cam->ortho_scale * 0.5f;
-        out->mHorizontalFOV = 0.f;
-    }
-    // clipsta/clipend: only overwrite aiCamera ctor near/far when DNA resolved.
+    // aiCamera ctor defaults stay unless DNA has a matching value (no Assimp
+    // formulas: no FOV from lens+sensor, no aspect from film mm, no half-width
+    // invent from ortho_scale). Film DNA -> BLEND_camera_film Presence for Host.
     if (cam->clipsta > 0.f) {
         out->mClipPlaneNear = cam->clipsta;
     }
@@ -8746,7 +8737,7 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
         out->mClipPlaneFar = cam->clipend;
     }
 
-    // Film DNA Presence (Host framing; not typed mAspect invent).
+    // Film DNA as stored in the .blend (Presence only).
     {
         std::ostringstream fj;
         fj << "\"BLEND_camera_film\":{";
@@ -8757,6 +8748,13 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
             }
             ffirst = false;
         };
+        if (cam->type == Camera::Type_ORTHO) {
+            fsep();
+            fj << "\"type\":\"ORTHO\"";
+        } else if (cam->type == Camera::Type_PERSP) {
+            fsep();
+            fj << "\"type\":\"PERSP\"";
+        }
         if (cam->lens > 0.f) {
             fsep();
             fj << "\"lens\":" << cam->lens;
@@ -8769,7 +8767,7 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
             fsep();
             fj << "\"sensor_y\":" << cam->sensor_y;
         }
-        if (cam->type == Camera::Type_ORTHO && cam->ortho_scale > 0.f) {
+        if (cam->ortho_scale > 0.f) {
             fsep();
             fj << "\"ortho_scale\":" << cam->ortho_scale;
         }
