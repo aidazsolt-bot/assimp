@@ -8720,6 +8720,45 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
     return;
 }
 
+/**
+ * Film DNA Presence on the Camera Object's aiNode (aiCamera has no lens/sensor fields).
+ * Keys: $cam.blend.type|lens|sensor_x|sensor_y|ortho_scale - emit only when DNA > 0 / typed.
+ */
+static void BlendEmitCameraFilmNodeMetadata(aiNode *node, const Assimp::Blender::Camera *cam) {
+    using namespace Assimp::Blender;
+    if (node == nullptr || cam == nullptr) {
+        return;
+    }
+    auto ensure = [&]() {
+        if (node->mMetaData == nullptr) {
+            node->mMetaData = new aiMetadata();
+        }
+    };
+    if (cam->type == Camera::Type_ORTHO) {
+        ensure();
+        node->mMetaData->Add("$cam.blend.type", aiString("ORTHO"));
+    } else if (cam->type == Camera::Type_PERSP) {
+        ensure();
+        node->mMetaData->Add("$cam.blend.type", aiString("PERSP"));
+    }
+    if (cam->lens > 0.f) {
+        ensure();
+        node->mMetaData->Add("$cam.blend.lens", cam->lens);
+    }
+    if (cam->sensor_x > 0.f) {
+        ensure();
+        node->mMetaData->Add("$cam.blend.sensor_x", cam->sensor_x);
+    }
+    if (cam->sensor_y > 0.f) {
+        ensure();
+        node->mMetaData->Add("$cam.blend.sensor_y", cam->sensor_y);
+    }
+    if (cam->ortho_scale > 0.f) {
+        ensure();
+        node->mMetaData->Add("$cam.blend.ortho_scale", cam->ortho_scale);
+    }
+}
+
 // ------------------------------------------------------------------------------------------------
 aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj, const Camera *cam, ConversionData &conv_data) {
     std::unique_ptr<aiCamera> out(new aiCamera());
@@ -8728,53 +8767,13 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
     out->mUp = aiVector3D(0.f, 1.f, 0.f);
     out->mLookAt = aiVector3D(0.f, 0.f, -1.f);
     // aiCamera ctor defaults stay unless DNA has a matching value (no Assimp
-    // formulas: no FOV from lens+sensor, no aspect from film mm, no half-width
-    // invent from ortho_scale). Film DNA -> BLEND_camera_film Presence for Host.
+    // formulas). Film DNA (lens/sensor/ortho) has no aiCamera field -> Presence
+    // on the Camera aiNode as mMetaData ($cam.blend.*), see ConvertNode.
     if (cam->clipsta > 0.f) {
         out->mClipPlaneNear = cam->clipsta;
     }
     if (cam->clipend > cam->clipsta && cam->clipend > 0.f) {
         out->mClipPlaneFar = cam->clipend;
-    }
-
-    // Film DNA as stored in the .blend (Presence only).
-    {
-        std::ostringstream fj;
-        fj << "\"BLEND_camera_film\":{";
-        bool ffirst = true;
-        auto fsep = [&]() {
-            if (!ffirst) {
-                fj << ',';
-            }
-            ffirst = false;
-        };
-        if (cam->type == Camera::Type_ORTHO) {
-            fsep();
-            fj << "\"type\":\"ORTHO\"";
-        } else if (cam->type == Camera::Type_PERSP) {
-            fsep();
-            fj << "\"type\":\"PERSP\"";
-        }
-        if (cam->lens > 0.f) {
-            fsep();
-            fj << "\"lens\":" << cam->lens;
-        }
-        if (cam->sensor_x > 0.f) {
-            fsep();
-            fj << "\"sensor_x\":" << cam->sensor_x;
-        }
-        if (cam->sensor_y > 0.f) {
-            fsep();
-            fj << "\"sensor_y\":" << cam->sensor_y;
-        }
-        if (cam->ortho_scale > 0.f) {
-            fsep();
-            fj << "\"ortho_scale\":" << cam->ortho_scale;
-        }
-        fj << '}';
-        if (!ffirst) {
-            conv_data.cameraSidecarExtras[out->mName.C_Str()] = fj.str();
-        }
     }
 
     // C8 sidecar: DOF / focus-object bind (not an aiCamera field) — Presence only.
@@ -9213,12 +9212,15 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
         } break;
         case Object::Type_CAMERA: {
             CheckActualType(obj->data.get(), "Camera");
-            aiCamera *mesh = ConvertCamera(in, obj, static_cast<const Camera *>(obj->data.get()), conv_data);
+            const Camera *camData = static_cast<const Camera *>(obj->data.get());
+            aiCamera *mesh = ConvertCamera(in, obj, camData, conv_data);
 
             if (mesh) {
                 conv_data.cameras->push_back(mesh);
                 conv_data.camera_objects.push_back(obj);
             }
+            // Film DNA Presence on Camera aiNode (aiCamera has no lens/sensor fields).
+            BlendEmitCameraFilmNodeMetadata(node.get(), camData);
         } break;
 
         case Object::Type_ARMATURE: {
