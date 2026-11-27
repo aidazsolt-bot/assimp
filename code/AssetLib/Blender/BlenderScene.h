@@ -765,7 +765,7 @@ struct Camera : ElemBase {
     float lens WARN;
     float sensor_x WARN; // film width (mm) - not screen aspect
     float sensor_y WARN; // film height (mm) - not screen aspect
-    float ortho_scale WARN; // Blender full ortho scale; aiCamera wants half-width
+    float ortho_scale WARN; // Blender full ortho scale (Presence; not typed half-width)
     float clipsta, clipend;
     /** Legacy pre-2.8 DOF focus Object (*dof_ob). Tiger-era files. */
     std::shared_ptr<Object> dof_ob WARN;
