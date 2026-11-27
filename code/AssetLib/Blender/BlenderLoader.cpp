@@ -8727,12 +8727,15 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
     out->mPosition = aiVector3D(0.f, 0.f, 0.f);
     out->mUp = aiVector3D(0.f, 1.f, 0.f);
     out->mLookAt = aiVector3D(0.f, 0.f, -1.f);
-    // Presence: only emit FOV/aspect/ortho from DNA fields that resolved (no invent).
-    if (cam->sensor_x && cam->lens) {
+    // Clear aiCamera ctor defaults (0.25*pi FOV) - unresolved stays 0 (Presence).
+    out->mHorizontalFOV = 0.f;
+    out->mAspect = 0.f;
+    out->mOrthographicWidth = 0.f;
+    // FOV from DNA lens + sensor_x (optics). Never invent mAspect from film size:
+    // sensor_x/sensor_y are mm film dimensions, not screen aspect (needs Scene render +
+    // sensor_fit). Film DNA goes to BLEND_camera_film Presence for Host.
+    if (cam->sensor_x > 0.f && cam->lens > 0.f) {
         out->mHorizontalFOV = 2.f * std::atan2(cam->sensor_x, 2.f * cam->lens);
-    }
-    if (cam->sensor_x > 0.f && cam->sensor_y > 0.f) {
-        out->mAspect = cam->sensor_x / cam->sensor_y;
     }
     if (cam->type == Camera::Type_ORTHO && cam->ortho_scale > 0.f) {
         // Blender ortho_scale is full fit size; aiCamera wants half horizontal width.
@@ -8741,6 +8744,39 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
     }
     out->mClipPlaneNear = cam->clipsta;
     out->mClipPlaneFar = cam->clipend;
+
+    // Film DNA Presence (Host framing; not typed mAspect invent).
+    {
+        std::ostringstream fj;
+        fj << "\"BLEND_camera_film\":{";
+        bool ffirst = true;
+        auto fsep = [&]() {
+            if (!ffirst) {
+                fj << ',';
+            }
+            ffirst = false;
+        };
+        if (cam->lens > 0.f) {
+            fsep();
+            fj << "\"lens\":" << cam->lens;
+        }
+        if (cam->sensor_x > 0.f) {
+            fsep();
+            fj << "\"sensor_x\":" << cam->sensor_x;
+        }
+        if (cam->sensor_y > 0.f) {
+            fsep();
+            fj << "\"sensor_y\":" << cam->sensor_y;
+        }
+        if (cam->type == Camera::Type_ORTHO && cam->ortho_scale > 0.f) {
+            fsep();
+            fj << "\"ortho_scale\":" << cam->ortho_scale;
+        }
+        fj << '}';
+        if (!ffirst) {
+            conv_data.cameraSidecarExtras[out->mName.C_Str()] = fj.str();
+        }
+    }
 
     // C8 sidecar: DOF / focus-object bind (not an aiCamera field) — Presence only.
     const Object *focusObj = nullptr;
@@ -8883,7 +8919,11 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
             dj << "\"apertureBlades\":" << apertureBlades;
         }
         dj << '}';
-        conv_data.cameraSidecarExtras[out->mName.C_Str()] = dj.str();
+        std::string &extra = conv_data.cameraSidecarExtras[out->mName.C_Str()];
+        if (!extra.empty()) {
+            extra += ',';
+        }
+        extra += dj.str();
     }
 
     return out.release();
