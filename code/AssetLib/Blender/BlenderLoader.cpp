@@ -8727,13 +8727,9 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
     out->mPosition = aiVector3D(0.f, 0.f, 0.f);
     out->mUp = aiVector3D(0.f, 1.f, 0.f);
     out->mLookAt = aiVector3D(0.f, 0.f, -1.f);
-    // Clear aiCamera ctor defaults (0.25*pi FOV) - unresolved stays 0 (Presence).
-    out->mHorizontalFOV = 0.f;
-    out->mAspect = 0.f;
-    out->mOrthographicWidth = 0.f;
-    // FOV from DNA lens + sensor_x (optics). Never invent mAspect from film size:
-    // sensor_x/sensor_y are mm film dimensions, not screen aspect (needs Scene render +
-    // sensor_fit). Film DNA goes to BLEND_camera_film Presence for Host.
+    // aiCamera ctor already sets FOV/near/far/aspect/ortho defaults. Only overwrite
+    // when DNA resolved - never invent (esp. not mAspect from film sensor mm).
+    // Film DNA -> BLEND_camera_film Presence for Host framing.
     if (cam->sensor_x > 0.f && cam->lens > 0.f) {
         out->mHorizontalFOV = 2.f * std::atan2(cam->sensor_x, 2.f * cam->lens);
     }
@@ -8742,8 +8738,13 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
         out->mOrthographicWidth = cam->ortho_scale * 0.5f;
         out->mHorizontalFOV = 0.f;
     }
-    out->mClipPlaneNear = cam->clipsta;
-    out->mClipPlaneFar = cam->clipend;
+    // clipsta/clipend: only overwrite aiCamera ctor near/far when DNA resolved.
+    if (cam->clipsta > 0.f) {
+        out->mClipPlaneNear = cam->clipsta;
+    }
+    if (cam->clipend > cam->clipsta && cam->clipend > 0.f) {
+        out->mClipPlaneFar = cam->clipend;
+    }
 
     // Film DNA Presence (Host framing; not typed mAspect invent).
     {
