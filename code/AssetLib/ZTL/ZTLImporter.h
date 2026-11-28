@@ -42,9 +42,17 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 /** @file ZTLImporter.h
  *  Experimental importer for Pixologic/Maxon ZBrush Tool (.ztl) files.
  *
- *  The on-disk format is proprietary. This loader identifies files, parses
- *  block framing, locates per-subtool coded arrays (positions / faces /
- *  polygroups), and decodes PackBits + planar-unshuffle geometry.
+ *  The on-disk format is proprietary. Coverage and TLV layout are documented in
+ *  doc/ZTL.md (version matrix + schematic). Summary:
+ *
+ *  Supported (polymesh SubTools with coded arrays):
+ *    - ZBrush 4.0: nested codec tag 5
+ *    - ZBrush 4.x R3+ (e.g. 4.31): nested codec tag 6
+ *    - Vertices (stride 12), faces (16), polygroups (4), optional UVs (8 when valid),
+ *      tool transform (inv-scale + Y/Z flip)
+ *
+ *  Not supported: materials/BPR, polypaint, layers, ZSphere cages as cages,
+ *  GoZ sidecars, textures, animation, .zpr projects as projects.
  */
 #pragma once
 #ifndef AI_ZTL_IMPORTER_H_INCLUDED
@@ -84,10 +92,12 @@ private:
         uint32_t size = 0; ///< full record length from START through END
     };
 
-    /** One coded array (outer tag 3/4 + nested tag-6 codec). */
+    /** One coded array (outer tag 3/4 + nested codec tag 5 or 6). */
     struct CodedArray {
         uint32_t elementCount = 0;
         uint32_t strideBytes = 0; ///< 12 = float3/fixed3, 16 = face quad, 4 = polygroup, 8 = UV-like
+        uint16_t codecTag = 0; ///< 5 = ZBrush 4.0, 6 = ZBrush 4.x R3+
+        uint32_t chunkHeaderSkip = 4; ///< 0 for codec tag 5, 4 for codec tag 6 (bytes before PackBits)
         size_t outerOffset = 0;
         size_t innerOffset = 0;
         uint32_t uncompressedBytes = 0;

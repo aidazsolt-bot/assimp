@@ -86,10 +86,10 @@ __Importers__:
 - XGL
 - ZGL
 - ZTL (ZBrush Tool)
-   - **Experimental / limited:** proprietary undocumented binary. Assimp identifies
-     the file, parses block framing, and locates per-subtool position chunks
-     (duplicated vertex-count markers + `NV*12` uncompressed claims). Float/position
-     codec decode is still WIP.
+   - **Experimental / limited:** proprietary binary. Polymesh SubTools via PackBits
+     coded arrays (ZBrush **4.0** codec tag **5**, **4.x R3+** codec tag **6**):
+     verts / faces / polygroups / optional UVs / tool transform.
+   - Full schematic + coverage matrix: [doc/ZTL.md](ZTL.md).
 
 Note: support for [BLEND](https://en.wikipedia.org/wiki/.blend_(file_format)) is deprecated.
 It is too time-consuming to maintain an undocumented format which contains so much more than we need.
