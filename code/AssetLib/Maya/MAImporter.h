@@ -101,11 +101,30 @@ private:
         std::string gozBrushId;
     };
 
+    struct ColorAttr {
+        bool has = false;
+        aiColor3D v;
+    };
+
+    struct FloatAttr {
+        bool has = false;
+        float v = 0.f;
+    };
+
     struct ShaderData {
         std::string name;
-        std::string type; ///< lambert, mia_material_x, ...
-        bool hasDiffuse = false;
-        aiColor3D diffuse = aiColor3D(0.7f, 0.7f, 0.7f);
+        std::string type; ///< lambert, phong, blinn, mia_material_x, ...
+        ColorAttr diffuse;
+        ColorAttr ambient;
+        ColorAttr specular;
+        ColorAttr emissive;
+        ColorAttr transparent;
+        ColorAttr reflective;
+        FloatAttr diffuseWeight; ///< mia S00
+        FloatAttr reflectivity; ///< phong/blinn .rfl or mia S03
+        FloatAttr shininess; ///< phong .cp (cosinePower)
+        FloatAttr reflGloss; ///< mia S05 (1 = mirror)
+        std::string diffuseConnectedFrom; ///< e.g. mib_cie_d1.S02 when .c is driven
     };
 
     static bool LooksLikeMayaAscii(const char *buffer, size_t length);

@@ -15,9 +15,9 @@ Legend:
 | **partial** | Subset of the channel (e.g. diffuse only) |
 | **no** | Not imported |
 
-| Maya ASCII | Identify `//Maya` | `requires` / `fileInfo` / units | Transform hierarchy | Mesh `.vt`/`.ed`/`.fc` | UVs `uvsp`+`mu` | Materials (lambert/phong/blinn/mia diffuse via SG) | File textures / MR graphs / lights / cams / `.mb` |
-|------------|-------------------|----------------------------------|---------------------|------------------------|-----------------|-----------------------------------------------------|----------------------------------------------------|
-| **2009** (Hydralisk fixture) | **yes** | **yes** | **yes** | **yes** | **yes** | **partial** (diffuse color) | **no** |
+| Maya ASCII | Identify `//Maya` | `requires` / `fileInfo` / units | Transform hierarchy | Mesh `.vt`/`.ed`/`.fc` | UVs `uvsp`+`mu` | Materials / colors (via SG) | File textures / lights / cams / `.mb` |
+|------------|-------------------|----------------------------------|---------------------|------------------------|-----------------|-----------------------------|----------------------------------------|
+| **2009** (Hydralisk fixture) | **yes** | **yes** | **yes** | **yes** | **yes** | **partial** (see below) | **no** |
 | Other ASCII years (201x/202x) | identify if `//Maya` | best-effort | best-effort | expected same poly attrs | best-effort | best-effort | **no** |
 | Binary `.mb` | **no** | **no** | **no** | **no** | **no** | **no** | **no** |
 
@@ -26,10 +26,13 @@ Notes:
 - **UVs:** emitted only when a mesh has `uvst[].uvsp` **and** every authored face
   carries a matching `mu` index list. Partial UV coverage is left unresolved
   (no invented `(0,0)`).
-- **Materials:** `lambert` / `phong` / `blinn` / `mia_material_x` diffuse via
-  `shadingEngine.dsm` + `.ss` / Mental Ray `.msg` bindings. No file textures.
+- **Materials / colors:** `lambert` / `phong` / `phongE` / `blinn` / `mia_material(_x)`
+  via `shadingEngine.dsm` + `.ss` / Mental Ray `.msg`. Authored channels only
+  (no default invent). Connected plugs resolve only when the source float3 is
+  authored in the file; computed outputs (e.g. `mib_cie_d.S02`) stay unresolved
+  but record `$mat.mayaDiffuseConnectedFrom`.
 - **Not full Maya:** construction history, deformers, references (`file -r`),
-  animation curves, Mental Ray / mia full graphs, cameras, lights.
+  animation curves, full Mental Ray utility graphs, file textures, cameras, lights.
 
 ## On-disk schematic (covered vs not)
 
@@ -66,7 +69,9 @@ Notes:
 |  |     mu 0 N u0 u1 ...                  [optional UV indices]            |  |
 |  |   setAttr ".uvst[0].uvsp[a:b]" -type "float2" u v ...                  |  |
 |  | createNode lambert|phong|blinn|mia_material_x -n "...";                |  |
-|  |   setAttr ".c"|".S01" -type "float3" r g b;                            |  |
+|  |   setAttr ".c"|".ambc"|".sc"|".it"|".tr" -type "float3" ...;           |  |
+|  |   setAttr ".cp" N; setAttr ".rfl" N;   [phong]                         |  |
+|  |   setAttr ".S00"/".S01"/".S03"/".S04"/".S05" ...; [mia]                |  |
 |  | createNode shadingEngine -n "...SG";                                   |  |
 |  | connectAttr "Shape.iog" "SG.dsm" ...;                                  |  |
 |  | connectAttr "shader.oc" "SG.ss" ...;   [or mia .msg -> .mims/.mips]    |  |
@@ -153,7 +158,9 @@ Fixture: `3D-Objekte/Blender/Hydralisk_ma/Hydralisk_ma.ma`
 | Transform hierarchy + local T/R/S | yes | imported |
 | Polymesh `.vt` / `.ed` / `.fc` | yes (~4.45 M / ~13.4 M / ~8.90 M) | imported → triangulated |
 | UV `uvsp`+`mu` | almost none (1 small plane) | imported when complete |
-| `mia_material_x` / `lambert` diffuse | yes | diffuse → `aiMaterial` |
+| `mia_material_x` colors/scalars (S00/S01/S03/S04/S05) | yes | diffuse×weight, specular/reflective, reflectivity, gloss meta |
+| `lambert2` color | connected from `mib_cie_d1.S02` (no float3 in file) | name + `$mat.mayaDiffuseConnectedFrom` only |
+| lambert/phong ambc/sc/it/tr/cp/rfl | when authored | ambient/specular/emissive/transparent/shininess/reflectivity |
 | shadingEngine bindings | yes | mesh material index |
 | File texture / image maps | not spotted as embedded blobs | **not** imported |
 | Cameras / lights / MR aux nodes | yes (`createNode`) | **not** imported as typed lights/cams |
@@ -207,7 +214,8 @@ Scene metadata keys (after import):
 | Mesh nodes / emitted / skipped incomplete | 24 / 23 / 1 |
 | Faces authored / dropped | 8 904 718 / **0** (0%) |
 | Meshes with uvsp / with UVs emitted | 1 / 1 (`pPlaneShape1`) |
-| Materials | `MA_Default`, `mia_material_x1` (diffuse ~0.936), `lambert2` |
+| Materials | `MA_Default`; `mia_material_x1` (diffuse×weight ~0.727, specular/refl ~0.554, reflectivity ~0.785, gloss ~0.459); `lambert2` (connected diffuse unresolved) |
+| Materials with diffuse / specular / connected-diffuse | 1 / 1 / 1 |
 | Vertices / triangles emitted | 4 453 199 / 8 904 858 |
 
 `parsedVt` can be slightly above `declaredVt` when Maya writes overlapping or
@@ -242,8 +250,23 @@ stays ~8.90 M.
 | Transform hierarchy (`createNode` + `-p`, local T/R/S) | **yes** |
 | Mesh `.vt` / `.ed` / `.fc` → triangulated `aiMesh` | **yes** |
 | UVs (`uvsp` + `mu`) | **yes** (complete sets only) |
-| Materials (diffuse via shadingEngine) | **partial** |
-| Lights / full MR / file textures / `.mb` | **no** |
+| Materials / colors via shadingEngine | **partial** (authored channels + resolved float3 connects) |
+| Lights / full MR utility eval / file textures / `.mb` | **no** |
+
+### Material channel map (Assimp keys)
+
+| Maya / mia | Assimp |
+|------------|--------|
+| `.c` / `.color` / mia `.S01` (± `.S00` weight) | `AI_MATKEY_COLOR_DIFFUSE`, `AI_MATKEY_BASE_COLOR` |
+| `.ambc` | `AI_MATKEY_COLOR_AMBIENT` |
+| `.sc` / mia `.S04` | `AI_MATKEY_COLOR_SPECULAR` (+ `COLOR_REFLECTIVE` for S04) |
+| `.it` | `AI_MATKEY_COLOR_EMISSIVE` |
+| `.tr` | `AI_MATKEY_COLOR_TRANSPARENT`, `AI_MATKEY_OPACITY` = `1-avg(tr)` |
+| `.rfl` / mia `.S03` | `AI_MATKEY_REFLECTIVITY` |
+| `.cp` | `AI_MATKEY_SHININESS` |
+| mia `.S05` | `$mat.mayaReflGloss` (raw; not remapped to Phong exponent) |
+| shader type name | `$mat.mayaShaderType` |
+| unresolved color connect | `$mat.mayaDiffuseConnectedFrom` |
 
 Upstream tracking: [#3076](https://github.com/assimp/assimp/issues/3076).
 
