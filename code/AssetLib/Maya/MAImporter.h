@@ -75,12 +75,18 @@ private:
         int32_t smooth = 0;
     };
 
+    struct FaceData {
+        std::vector<int32_t> edgeRefs; ///< signed Maya edge refs
+        std::vector<int32_t> uvRefs; ///< optional mu UV indices (same count as corners)
+    };
+
     struct MeshData {
         std::string name;
         std::string parent;
         std::vector<aiVector3D> vertices;
+        std::vector<aiVector3D> uvs; ///< uvst[0].uvsp as (u,v,0)
         std::vector<Edge> edges;
-        std::vector<std::vector<int32_t>> faces; ///< signed Maya edge refs per face
+        std::vector<FaceData> faces;
         uint64_t declaredVt = 0;
         uint64_t declaredEd = 0;
         uint64_t declaredFc = 0;
@@ -93,6 +99,13 @@ private:
         bool hasT = false, hasR = false, hasS = false;
         aiVector3D t, r, s = aiVector3D(1.f, 1.f, 1.f);
         std::string gozBrushId;
+    };
+
+    struct ShaderData {
+        std::string name;
+        std::string type; ///< lambert, mia_material_x, ...
+        bool hasDiffuse = false;
+        aiColor3D diffuse = aiColor3D(0.7f, 0.7f, 0.7f);
     };
 
     static bool LooksLikeMayaAscii(const char *buffer, size_t length);

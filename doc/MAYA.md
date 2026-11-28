@@ -77,8 +77,9 @@ connectAttr ...;
 | `requires` / `fileInfo` / units → scene metadata | **yes** |
 | Transform hierarchy (`createNode` + `-p`, local T/R/S) | **yes** |
 | Mesh `.vt` / `.ed` / `.fc` → triangulated `aiMesh` | **yes** (signed edge refs = `-(index+1)` when reversed) |
-| UVs (`mu` / `uvst`) | **not yet** |
-| Materials / lights / Mental Ray | **no** |
+| UVs (`uvst[].uvsp` float2 + `mu` per face) | **yes** (expands verts when UV indices present) |
+| Materials (`lambert` / `phong` / `blinn` / `mia_material_x` via shadingEngine `.dsm`) | **yes** (diffuse color; no texture maps yet) |
+| Lights / full Mental Ray graphs / file textures | **no** |
 | `.mb` | **no** |
 
 ### Hydralisk_ma.ma import check (raw)
@@ -86,9 +87,12 @@ connectAttr ...;
 | Metric | Result |
 |--------|--------|
 | Meshes emitted | 23 |
-| Vertices | ~4 452 804 |
+| Vertices | ~4 453 199 (slightly higher after UV expand on `pPlaneShape1`) |
 | Triangles | ~8 904 858 |
-| Wall (info -r, this host) | ~14 s |
+| Meshes with UVs | 1 (`pPlaneShape1`; SubTools have `map1` name only, no `uvsp`) |
+| Materials | `MA_Default`, `mia_material_x1` (diffuse ~0.936), `lambert2` |
+| Shading bindings | Hydralisk shapes → `mia_material_x1SG` |
+| Wall (info -r, this host) | ~15–16 s |
 
 Upstream tracking: [#3076](https://github.com/assimp/assimp/issues/3076).
 
