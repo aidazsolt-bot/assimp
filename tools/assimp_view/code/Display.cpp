@@ -297,27 +297,41 @@ int CDisplay::ReplaceCurrentTexture(const char* szPath) {
         return 0;
     }
 
+    const unsigned int iPlainType = m_pcCurrentTexture->iType & ~0x40000000u;
+    if (aiTextureType_HEIGHT == iPlainType || aiTextureType_NORMALS == iPlainType) {
+        CMaterialManager::Instance().HMtoNMIfNecessary(piTexture, &piTexture, true);
+    }
+
     // we must also change the icon of the corresponding tree
     // view item if the default texture was previously set
     TVITEMEX tvi;
-    tvi.mask = TVIF_SELECTEDIMAGE | TVIF_IMAGE;
-    tvi.iImage = m_aiImageList[AI_VIEW_IMGLIST_MATERIAL];
-    tvi.iSelectedImage = m_aiImageList[AI_VIEW_IMGLIST_MATERIAL];
+    tvi.mask = TVIF_SELECTEDIMAGE | TVIF_IMAGE | TVIF_HANDLE;
+    tvi.hItem = m_pcCurrentTexture->hTreeItem;
+    tvi.iImage = m_aiImageList[AI_VIEW_IMGLIST_TEXTURE];
+    tvi.iSelectedImage = m_aiImageList[AI_VIEW_IMGLIST_TEXTURE];
 
-    TreeView_SetItem(GetDlgItem(g_hDlg,IDC_TREE1),
-        m_pcCurrentTexture->hTreeItem);
+    TreeView_SetItem(GetDlgItem(g_hDlg,IDC_TREE1), &tvi);
 
-    // update all meshes referencing this material
+    // Own the new texture for this tree entry (takes LoadTexture ref)
+    if (m_pcCurrentTexture->piTexture) {
+        m_pcCurrentTexture->piTexture->Release();
+    }
+    m_pcCurrentTexture->piTexture = piTexture;
+    m_pcCurrentTexture->szPath = szPath;
+
+    // update all meshes referencing this material (index-0 classic slots only)
     for (unsigned int i = 0; i < g_pcAsset->pcScene->mNumMeshes;++i)
     {
         if (this->m_pcCurrentTexture->iMatIndex != g_pcAsset->pcScene->mMeshes[i]->mMaterialIndex)
+            continue;
+        if (0 != m_pcCurrentTexture->iTexIndex)
             continue;
 
         AssetHelper::MeshHelper* pcMesh = g_pcAsset->apcMeshes[i];
         IDirect3DTexture9** tex = nullptr;
         const char* tex_string  = nullptr;
 
-        switch (this->m_pcCurrentTexture->iType)
+        switch (iPlainType)
         {
         case aiTextureType_DIFFUSE:
             tex = &pcMesh->piDiffuseTexture;
@@ -339,43 +353,34 @@ int CDisplay::ReplaceCurrentTexture(const char* szPath) {
             tex = &pcMesh->piLightmapTexture;
             tex_string = "LIGHTMAP_TEXTURE";
             break;
-        case aiTextureType_DISPLACEMENT:
-        case aiTextureType_REFLECTION:
-        case aiTextureType_UNKNOWN:
-            break;
         case aiTextureType_SHININESS:
             tex = &pcMesh->piShininessTexture;
             tex_string = "SHININESS_TEXTURE";
             break;
         case aiTextureType_NORMALS:
         case aiTextureType_HEIGHT:
-
-            // special handling here
-            if (pcMesh->piNormalTexture && pcMesh->piNormalTexture != piTexture)    {
-                piTexture->AddRef();
-                pcMesh->piNormalTexture->Release();
-                pcMesh->piNormalTexture = piTexture;
-                CMaterialManager::Instance().HMtoNMIfNecessary(pcMesh->piNormalTexture,&pcMesh->piNormalTexture,true);
-                m_pcCurrentTexture->piTexture = &pcMesh->piNormalTexture;
-
-                if (!pcMesh->bSharedFX) {
-                    pcMesh->piEffect->SetTexture("NORMAL_TEXTURE",piTexture);
-                }
-            }
+            tex = &pcMesh->piNormalTexture;
+            tex_string = "NORMAL_TEXTURE";
             break;
-        default: //case aiTextureType_OPACITY && case aiTextureType_OPACITY | 0x40000000:
-
+        case aiTextureType_OPACITY:
             tex = &pcMesh->piOpacityTexture;
             tex_string = "OPACITY_TEXTURE";
             break;
+        default:
+            break;
         };
-        if (tex && *tex && *tex != piTexture)
+        if (tex && *tex != piTexture)
         {
-            (**tex).Release();
+            if (*tex) {
+                (**tex).Release();
+            }
+            piTexture->AddRef();
             *tex = piTexture;
-            m_pcCurrentTexture->piTexture = tex;
+            m_pcCurrentTexture->piMeshSlot = tex;
 
-            pcMesh->piEffect->SetTexture(tex_string,piTexture);
+            if (pcMesh->piEffect && tex_string && !pcMesh->bSharedFX) {
+                pcMesh->piEffect->SetTexture(tex_string,piTexture);
+            }
         }
     }
 
@@ -412,64 +417,66 @@ int CDisplay::AddTextureToDisplayList(unsigned int iType,
     }
 
     bool bIsExtraOpacity = 0 != (iType & 0x40000000);
-    const char* szType;
-    IDirect3DTexture9** piTexture;
-    switch (iType)
-    {
-    case aiTextureType_DIFFUSE:
-        piTexture = &g_pcAsset->apcMeshes[iMesh]->piDiffuseTexture;
-        szType = "Diffuse";
-        break;
-    case aiTextureType_SPECULAR:
-        piTexture = &g_pcAsset->apcMeshes[iMesh]->piSpecularTexture;
-        szType = "Specular";
-        break;
-    case aiTextureType_AMBIENT:
-        piTexture = &g_pcAsset->apcMeshes[iMesh]->piAmbientTexture;
-        szType = "Ambient";
-        break;
-    case aiTextureType_EMISSIVE:
-        piTexture = &g_pcAsset->apcMeshes[iMesh]->piEmissiveTexture;
-        szType = "Emissive";
-        break;
-    case aiTextureType_HEIGHT:
-        piTexture = &g_pcAsset->apcMeshes[iMesh]->piNormalTexture;
-        szType = "Heightmap";
-        break;
-    case aiTextureType_NORMALS:
-        piTexture = &g_pcAsset->apcMeshes[iMesh]->piNormalTexture;
-        szType = "Normalmap";
-        break;
-    case aiTextureType_SHININESS:
-        piTexture = &g_pcAsset->apcMeshes[iMesh]->piShininessTexture;
-        szType = "Shininess";
-        break;
-    case aiTextureType_LIGHTMAP:
-        piTexture = &g_pcAsset->apcMeshes[iMesh]->piLightmapTexture;
-        szType = "Lightmap";
-        break;
-    case aiTextureType_DISPLACEMENT:
-        piTexture = nullptr;
-        szType = "Displacement";
-        break;
-    case aiTextureType_REFLECTION:
-        piTexture = nullptr;
-        szType = "Reflection";
-        break;
-    case aiTextureType_UNKNOWN:
-        piTexture = nullptr;
-        szType = "Unknown";
-        break;
-    default: // opacity + opacity | mask
-        piTexture = &g_pcAsset->apcMeshes[iMesh]->piOpacityTexture;
-        szType = "Opacity";
-        break;
-    };
-    if (bIsExtraOpacity)    {
-        ai_snprintf(chTemp,512,"%s %i (<copy of diffuse #1>)",szType,iIndex+1);
+    const unsigned int iPlainType = iType & ~0x40000000u;
+    const char* szType = bIsExtraOpacity
+        ? "Opacity"
+        : aiTextureTypeToString((aiTextureType)iPlainType);
+
+    // Mesh helper only holds index-0 slots for classic types used by the FX.
+    AssetHelper::MeshHelper* pcMesh = g_pcAsset->apcMeshes[iMesh];
+    IDirect3DTexture9** piMeshSlot = nullptr;
+    if (0 == iIndex && !bIsExtraOpacity) {
+        switch (iPlainType) {
+        case aiTextureType_DIFFUSE:
+            piMeshSlot = &pcMesh->piDiffuseTexture;
+            break;
+        case aiTextureType_SPECULAR:
+            piMeshSlot = &pcMesh->piSpecularTexture;
+            break;
+        case aiTextureType_AMBIENT:
+            piMeshSlot = &pcMesh->piAmbientTexture;
+            break;
+        case aiTextureType_EMISSIVE:
+            piMeshSlot = &pcMesh->piEmissiveTexture;
+            break;
+        case aiTextureType_HEIGHT:
+        case aiTextureType_NORMALS:
+            piMeshSlot = &pcMesh->piNormalTexture;
+            break;
+        case aiTextureType_SHININESS:
+            piMeshSlot = &pcMesh->piShininessTexture;
+            break;
+        case aiTextureType_LIGHTMAP:
+            piMeshSlot = &pcMesh->piLightmapTexture;
+            break;
+        case aiTextureType_OPACITY:
+            piMeshSlot = &pcMesh->piOpacityTexture;
+            break;
+        default:
+            break;
+        }
+    } else if (bIsExtraOpacity) {
+        piMeshSlot = &pcMesh->piOpacityTexture;
     }
-    else
-		ai_snprintf(chTemp,512,"%s %i (%s)",szType,iIndex+1,sz);
+
+    // Always resolve this entry's own texture so multi-slot / PBR types show correctly.
+    IDirect3DTexture9* piTexture = nullptr;
+    if (piMeshSlot && *piMeshSlot && (0 == iIndex || bIsExtraOpacity)) {
+        piTexture = *piMeshSlot;
+        piTexture->AddRef();
+    } else {
+        aiString pathCopy = *szPath;
+        CMaterialManager::Instance().LoadTexture(&piTexture, &pathCopy);
+        if (piTexture && (aiTextureType_HEIGHT == iPlainType || aiTextureType_NORMALS == iPlainType)) {
+            CMaterialManager::Instance().HMtoNMIfNecessary(piTexture, &piTexture, true);
+        }
+    }
+
+    if (bIsExtraOpacity) {
+        ai_snprintf(chTemp,512,"%s %i (<copy of diffuse #1>)",szType,iIndex+1);
+    } else {
+        ai_snprintf(chTemp,512,"%s %i (%s)",szType,iIndex+1,sz);
+    }
 
     TVITEMEX tvi;
     TVINSERTSTRUCT sNew;
@@ -478,9 +485,7 @@ int CDisplay::AddTextureToDisplayList(unsigned int iType,
     tvi.mask = TVIF_TEXT | TVIF_SELECTEDIMAGE | TVIF_IMAGE | TVIF_HANDLE;
     tvi.lParam = (LPARAM)20;
 
-    // find out whether this is the default texture or not
-
-    if (piTexture && *piTexture)    {
+    if (piTexture) {
         // {9785DA94-1D96-426b-B3CB-BADC36347F5E}
         static const GUID guidPrivateData =
             { 0x9785da94, 0x1d96, 0x426b,
@@ -488,7 +493,7 @@ int CDisplay::AddTextureToDisplayList(unsigned int iType,
 
         uint32_t iData = 0;
         DWORD dwSize = 4;
-        (*piTexture)->GetPrivateData(guidPrivateData,&iData,&dwSize);
+        piTexture->GetPrivateData(guidPrivateData,&iData,&dwSize);
 
         if (0xFFFFFFFF == iData)
         {
@@ -518,14 +523,16 @@ int CDisplay::AddTextureToDisplayList(unsigned int iType,
         (LPARAM)(LPTVINSERTSTRUCT)&sNew);
 
     // add it to the list
-    CDisplay::TextureInfo sInfo;
+    CDisplay::TextureInfo sInfo {};
     sInfo.iUV = iUVIndex;
     sInfo.fBlend = fBlendFactor;
     sInfo.eOp = eTextureOp;
     sInfo.szPath = szPath->data;
     sInfo.hTreeItem = hTexture;
     sInfo.piTexture = piTexture;
+    sInfo.piMeshSlot = piMeshSlot;
     sInfo.iType = iType;
+    sInfo.iTexIndex = iIndex;
     sInfo.iMatIndex = g_pcAsset->pcScene->mMeshes[iMesh]->mMaterialIndex;
     AddTexture(sInfo);
     return 1;
@@ -857,7 +864,14 @@ int CDisplay::FillDefaultStatistics(void)
 // Reset UI
 int CDisplay::Reset(void)
 {
-    // clear all lists
+    // clear all lists (release owned texture views first)
+    for (std::vector<TextureInfo>::iterator it = m_asTextures.begin();
+            it != m_asTextures.end(); ++it) {
+        if (it->piTexture) {
+            it->piTexture->Release();
+            it->piTexture = nullptr;
+        }
+    }
     m_asMaterials.clear();
     m_asTextures.clear();
     m_asNodes.clear();
@@ -1020,8 +1034,8 @@ int CDisplay::OnSetupTextureView(TextureInfo* pcNew)
 
     // and fill them with data
     D3DSURFACE_DESC sDesc;
-    if (pcNew->piTexture && *pcNew->piTexture) {
-        (*pcNew->piTexture)->GetLevelDesc(0,&sDesc);
+    if (pcNew->piTexture) {
+        pcNew->piTexture->GetLevelDesc(0,&sDesc);
         char szTemp[128];
 
         sprintf(szTemp,"%i",sDesc.Width);
@@ -1030,7 +1044,7 @@ int CDisplay::OnSetupTextureView(TextureInfo* pcNew)
         sprintf(szTemp,"%i",sDesc.Height);
         SetWindowText(GetDlgItem(g_hDlg,IDC_ENODEWND),szTemp);
 
-        sprintf(szTemp,"%i",(*pcNew->piTexture)->GetLevelCount());
+        sprintf(szTemp,"%i",pcNew->piTexture->GetLevelCount());
         SetWindowText(GetDlgItem(g_hDlg,IDC_ESHADER),szTemp);
 
         sprintf(szTemp,"%u",pcNew->iUV);
@@ -1068,24 +1082,21 @@ int CDisplay::OnSetupTextureView(TextureInfo* pcNew)
         SetWindowText(GetDlgItem(g_hDlg,IDC_EFACE),"ARGB8");
 
         // check whether this is the default texture
-        if (pcNew->piTexture)
+        // {9785DA94-1D96-426b-B3CB-BADC36347F5E}
+        static const GUID guidPrivateData =
+        { 0x9785da94, 0x1d96, 0x426b,
+        { 0xb3, 0xcb, 0xba, 0xdc, 0x36, 0x34, 0x7f, 0x5e } };
+
+        uint32_t iData = 0;
+        DWORD dwSize = 4;
+        pcNew->piTexture->GetPrivateData(guidPrivateData,&iData,&dwSize);
+
+        if (0xFFFFFFFF == iData)
         {
-            // {9785DA94-1D96-426b-B3CB-BADC36347F5E}
-            static const GUID guidPrivateData =
-            { 0x9785da94, 0x1d96, 0x426b,
-            { 0xb3, 0xcb, 0xba, 0xdc, 0x36, 0x34, 0x7f, 0x5e } };
-
-            uint32_t iData = 0;
-            DWORD dwSize = 4;
-            (*pcNew->piTexture)->GetPrivateData(guidPrivateData,&iData,&dwSize);
-
-            if (0xFFFFFFFF == iData)
-            {
-                CLogDisplay::Instance().AddEntry("[ERROR] Texture could not be loaded. "
-                    "The displayed texture is a default texture",
-                    D3DCOLOR_ARGB(0xFF,0xFF,0,0));
-                return 0;
-            }
+            CLogDisplay::Instance().AddEntry("[ERROR] Texture could not be loaded. "
+                "The displayed texture is a default texture",
+                D3DCOLOR_ARGB(0xFF,0xFF,0,0));
+            return 0;
         }
     }
     // redraw the color fields in the UI --- their purpose has possibly changed
@@ -1402,7 +1413,12 @@ int CDisplay::HandleTreeViewPopup2(WPARAM wParam,LPARAM /*lParam*/)
 
         // get a pointer to the first surface of the current texture
         IDirect3DSurface9* pi = nullptr;
-        (*this->m_pcCurrentTexture->piTexture)->GetSurfaceLevel(0,&pi);
+        if (!this->m_pcCurrentTexture->piTexture) {
+            CLogDisplay::Instance().AddEntry("[ERROR] Unable to export texture",
+                D3DCOLOR_ARGB(0xFF,0xFF,0,0));
+            return 1;
+        }
+        this->m_pcCurrentTexture->piTexture->GetSurfaceLevel(0,&pi);
         if(!pi || FAILED(D3DXSaveSurfaceToFile(szFileName,eFormat,pi,nullptr,nullptr)))
         {
             CLogDisplay::Instance().AddEntry("[ERROR] Unable to export texture",
@@ -1436,8 +1452,8 @@ int CDisplay::HandleTreeViewPopup2(WPARAM wParam,LPARAM /*lParam*/)
             pcMat->AddProperty<int>(&iVal,1,"no_a_from_d",0,0);
             s = aiTextureType_OPACITY;
         }
-        else s = m_pcCurrentTexture->iType;
-        pcMat->RemoveProperty(AI_MATKEY_TEXTURE(m_pcCurrentTexture->iType,0));
+        else s = m_pcCurrentTexture->iType & ~0x40000000u;
+        pcMat->RemoveProperty(AI_MATKEY_TEXTURE(s, m_pcCurrentTexture->iTexIndex));
 
         // need to update all meshes associated with this material
         for (unsigned int i = 0;i < g_pcAsset->pcScene->mNumMeshes;++i)
@@ -1464,6 +1480,10 @@ int CDisplay::HandleTreeViewPopup2(WPARAM wParam,LPARAM /*lParam*/)
                 {
                     if ((*n).iMatIndex == iMatIndex)
                     {
+                        if ((*n).piTexture) {
+                            (*n).piTexture->Release();
+                            (*n).piTexture = nullptr;
+                        }
                         n =  m_asTextures.erase(n);
                         if (m_asTextures.end() == n)break;
                     }
@@ -2235,7 +2255,7 @@ int CDisplay::RenderTextureView()
     sRect.bottom -= sRect.top;
 
     // commit the texture to the shader
-    g_piPassThroughEffect->SetTexture("TEXTURE_2D",*m_pcCurrentTexture->piTexture);
+    g_piPassThroughEffect->SetTexture("TEXTURE_2D",m_pcCurrentTexture->piTexture);
 
     if (aiTextureType_OPACITY == m_pcCurrentTexture->iType)
     {
@@ -2264,8 +2284,8 @@ int CDisplay::RenderTextureView()
     // build a rectangle which centers the texture
     // scaling is OK, but no stretching
     D3DSURFACE_DESC sDesc;
-    if ( m_pcCurrentTexture->piTexture && *m_pcCurrentTexture->piTexture) { /* just a dirty fix */
-        (*m_pcCurrentTexture->piTexture)->GetLevelDesc(0,&sDesc);
+    if ( m_pcCurrentTexture->piTexture) {
+        m_pcCurrentTexture->piTexture->GetLevelDesc(0,&sDesc);
 
         struct SVertex{float x,y,z,w,u,v;};
         SVertex as[4];
