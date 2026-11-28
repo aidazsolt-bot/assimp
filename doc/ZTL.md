@@ -221,3 +221,40 @@ nearest preceding vertex array with `elementCount >= maxIndex+1` and keeps the
 full buffer (faces simply do not reference surplus points). This was required for
 `Hydralisk_3D.ZTL` and is documented here so it is not mistaken for an invented
 vertex set.
+
+## Coded-array discard rates (importer)
+
+`FindCodedArrays` accepts every outer tag 3/4 + codec 5/6 record that matches the
+stride header. `BuildSubTools` then **pairs** face arrays to verts/UVs/polygroups.
+Anything discovered but not referenced by a SubTool is treated as an unused /
+“spurious for mesh emit” coded array (still valid TLV, just not wired into
+`aiScene`).
+
+Scene metadata (after import):
+
+| Key | Meaning |
+|-----|---------|
+| `ZTL_codedBytesTotal` / `Used` / `Unused` | Sum of outer TLV `recordBytes` for all / paired / unpaired coded arrays |
+| `ZTL_codedDiscardPercent` | `100 * Unused / Total` |
+| `ZTL_codedUnusedArrayCount` | Count of unpaired coded arrays |
+| `ZTL_unusedCodedBytesStride{4,8,12,16}` | Unused bytes split by stride |
+| `ZTL_uvDiscardPercent` | Share of stride-8 bytes not accepted as UVs |
+| `ZTL_surplusVertPercent` | In **emitted** meshes: verts stored but above `maxIndex+1` |
+
+### Hydralisk fixture measurements
+
+| Metric | `Hydralisk_3D.ZTL` (4.0) | `Hydralisk.ZTL` (4.31) |
+|--------|--------------------------|-------------------------|
+| Coded arrays found | 96 (30×12, 22×16, 22×8, 22×4) | 96 (same shape) |
+| **Coded bytes discarded (unpaired)** | **~89.6%** | **~2.1%** |
+| Unused breakdown | almost all orphan **stride-12** HD buffers + **100%** of stride-8 UVs | mostly UVs + a few orphan verts/faces |
+| Surplus verts inside paired meshes | **~76.4%** of stored verts unused by face indices | **~0%** (exact `needVerts` match) |
+| Authored faces dropped (OOB) | **0%** → tris emitted = 2× quads / 1× tris | **0%** |
+| PackBits chunks rejected on face path | ~0% | ~0.2% |
+
+Why `Hydralisk_3D` looks “incomplete”: ZBrush 4.0 Adaptive Skin / ZSphere skins
+store large point buffers (and extra HD levels as separate stride-12 arrays) while
+the paired face arrays only index a small cage/skin subset. Assimp still emits all
+points of the chosen buffer (surplus kept), and leaves unpaired HD arrays out of
+the scene — that is the ~90% coded-byte discard, not missing face triangles from
+arrays that *did* pair (those triangulate fully).

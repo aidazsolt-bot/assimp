@@ -98,6 +98,7 @@ private:
         uint32_t strideBytes = 0; ///< 12 = float3/fixed3, 16 = face quad, 4 = polygroup, 8 = UV-like
         uint16_t codecTag = 0; ///< 5 = ZBrush 4.0, 6 = ZBrush 4.x R3+
         uint32_t chunkHeaderSkip = 4; ///< 0 for codec tag 5, 4 for codec tag 6 (bytes before PackBits)
+        uint32_t recordBytes = 0; ///< outer TLV record length (START..END)
         size_t outerOffset = 0;
         size_t innerOffset = 0;
         uint32_t uncompressedBytes = 0;
@@ -131,8 +132,11 @@ private:
         std::vector<uint32_t> faceIndices; ///< flat v0,v1,v2,v3 per face
         std::vector<uint32_t> polygroups; ///< one id per face (ZBrush polygroup)
         uint32_t faceCount = 0;
+        uint32_t indexedVertexCount = 0; ///< maxFaceIndex+1 (may be < vertices.size() on Adaptive Skin)
         size_t vertexArrayOffset = 0;
         size_t faceArrayOffset = 0;
+        size_t uvArrayOffset = 0; ///< 0 if none / rejected
+        size_t polygroupArrayOffset = 0; ///< 0 if none
         bool hasTransform = false;
         float transformInvScale = 1.f;
         aiVector3D transformTranslation;
