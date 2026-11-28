@@ -137,6 +137,7 @@ SET( IMPORTERS
   unit/utD3MFImportExport.cpp
   unit/utQ3DImportExport.cpp
   unit/utSTLImportExport.cpp
+  unit/utZTLImport.cpp
   unit/utXImporterExporter.cpp
   unit/utX3DImportExport.cpp
   unit/utDXFImporterExporter.cpp

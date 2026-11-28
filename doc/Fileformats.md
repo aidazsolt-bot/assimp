@@ -85,6 +85,11 @@ __Importers__:
 - [X3D](https://en.wikipedia.org/wiki/X3D)
 - XGL
 - ZGL
+- ZTL (ZBrush Tool)
+   - **Experimental / limited:** proprietary undocumented binary. Assimp identifies
+     the file, parses block framing, and locates per-subtool position chunks
+     (duplicated vertex-count markers + `NV*12` uncompressed claims). Float/position
+     codec decode is still WIP.
 
 Note: support for [BLEND](https://en.wikipedia.org/wiki/.blend_(file_format)) is deprecated.
 It is too time-consuming to maintain an undocumented format which contains so much more than we need.
