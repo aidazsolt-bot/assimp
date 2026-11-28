@@ -36,7 +36,8 @@ __Importers__:
 - MA (Maya ASCII)
    - **Experimental:** hierarchy, polymesh `.vt`/`.ed`/`.fc`, `uvsp`/`mu` UVs,
      lambert/mia diffuse via shadingEngine bindings. No `.mb` / file textures.
-     RE notes + Hydralisk fixture: [doc/MAYA.md](MAYA.md). Upstream request:
+     Coverage schematic, RE sources, chunk/parser stats, and Hydralisk
+     performance: [doc/MAYA.md](MAYA.md). Upstream request:
      https://github.com/assimp/assimp/issues/3076
 - [M3D](https://bztsrc.gitlab.io/model3d)
    - **REQUIRES OPT-IN:** enable cmake options `ASSIMP_BUILD_M3D_IMPORTER`/`ASSIMP_BUILD_M3D_EXPORTER`
