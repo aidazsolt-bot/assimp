@@ -316,6 +316,20 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
     std::string product;
     std::string unitsLine;
     uint64_t createNodeCount = 0;
+    uint64_t setAttrCount = 0;
+    uint64_t connectAttrCount = 0;
+    uint64_t requiresCount = 0;
+    uint64_t fileInfoCount = 0;
+    uint64_t otherCmdCount = 0;
+    uint64_t vtChunkCount = 0;
+    uint64_t edChunkCount = 0;
+    uint64_t fcChunkCount = 0;
+    uint64_t uvspChunkCount = 0;
+    uint64_t vtChunkBytes = 0;
+    uint64_t edChunkBytes = 0;
+    uint64_t fcChunkBytes = 0;
+    uint64_t uvspChunkBytes = 0;
+    uint64_t createNodeOtherCount = 0;
 
     auto finishAttr = [&]() {
         if (mode == AttrMode::Vt && curMesh != nullptr && vtAcc.size() >= 3) {
@@ -480,12 +494,14 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
         if (hasVtRange && curMesh != nullptr) {
             finishAttr();
             mode = AttrMode::Vt;
+            ++vtChunkCount;
+            vtChunkBytes += static_cast<uint64_t>(cmd.size());
             std::vector<std::string> toks;
             // Numbers after the attribute path
             const size_t br = cmd.find("\".vt[");
             const size_t close = cmd.find(']', br);
             size_t dataAt = (close == std::string::npos) ? std::string::npos : close + 1;
-            // Attribute is written as ".vt[0:N]" — skip the closing quote before values.
+            // Attribute is written as ".vt[0:N]" - skip the closing quote before values.
             if (dataAt != std::string::npos && dataAt < cmd.size() && cmd[dataAt] == '"') {
                 ++dataAt;
             }
@@ -500,6 +516,8 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
         if (hasEdRange && curMesh != nullptr) {
             finishAttr();
             mode = AttrMode::Ed;
+            ++edChunkCount;
+            edChunkBytes += static_cast<uint64_t>(cmd.size());
             std::vector<std::string> toks;
             const size_t br = cmd.find("\".ed[");
             const size_t close = cmd.find(']', br);
@@ -521,6 +539,8 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
         if (hasUvsp && curMesh != nullptr) {
             finishAttr();
             mode = AttrMode::Uvsp;
+            ++uvspChunkCount;
+            uvspChunkBytes += static_cast<uint64_t>(cmd.size());
             std::vector<std::string> toks;
             // Values follow -type "float2" when present, else after the closing quote of the attr path.
             size_t dataAt = cmd.find("-type \"float2\"");
@@ -545,7 +565,8 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
         if (isPolyFaces && curMesh != nullptr && hasFcRange) {
             finishAttr();
             mode = AttrMode::Fc;
-            fcState = FcParseState{};
+            ++fcChunkCount;
+            fcChunkBytes += static_cast<uint64_t>(cmd.size());
             std::vector<std::string> toks;
             Tokenize(cmd.c_str(), cmd.c_str() + cmd.size(), toks);
             // Skip until after polyFaces / attribute, feed face tags only
@@ -560,7 +581,7 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
                 }
                 feedFcToken(t);
             }
-            // Face chunks often end at ';' — flush mode after command
+            // Face chunks often end at ';' - flush mode after command
             finishAttr();
             return;
         }
@@ -649,6 +670,15 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
         }
     };
 
+    auto cmdIsBlank = [](const std::string &s) -> bool {
+        for (char c : s) {
+            if (c != ' ' && c != '\t' && c != '\n' && c != '\r') {
+                return false;
+            }
+        }
+        return true;
+    };
+
     // Stream file; accumulate until ';' for each MEL command (geometry cmds can be multi-MB).
     std::string cmd;
     cmd.reserve(1 << 20);
@@ -657,17 +687,37 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
         for (size_t i = 0; i < nread; ++i) {
             const char ch = buf[i];
             if (ch == ';') {
-                // Trim leading whitespace / comments lines inside cmd are rare for setAttr bodies
+                // Trim leading whitespace; also peel full-line // comments that may have
+                // been buffered before the first real MEL statement (header block).
                 size_t start = 0;
-                while (start < cmd.size() && (cmd[start] == ' ' || cmd[start] == '\t' || cmd[start] == '\n' ||
-                                                     cmd[start] == '\r')) {
-                    ++start;
+                while (start < cmd.size()) {
+                    while (start < cmd.size() && (cmd[start] == ' ' || cmd[start] == '\t' || cmd[start] == '\n' ||
+                                                         cmd[start] == '\r')) {
+                        ++start;
+                    }
+                    if (start + 1 < cmd.size() && cmd[start] == '/' && cmd[start + 1] == '/') {
+                        // Capture //Maya ASCII <ver> scene when present.
+                        if (mayaVersion.empty() && cmd.compare(start, 13, "//Maya ASCII ") == 0) {
+                            size_t vs = start + 13;
+                            size_t ve = vs;
+                            while (ve < cmd.size() && cmd[ve] != ' ' && cmd[ve] != '\n' && cmd[ve] != '\r') {
+                                ++ve;
+                            }
+                            if (ve > vs) {
+                                mayaVersion = cmd.substr(vs, ve - vs);
+                            }
+                        }
+                        while (start < cmd.size() && cmd[start] != '\n') {
+                            ++start;
+                        }
+                        continue;
+                    }
+                    break;
                 }
                 std::string one = cmd.substr(start);
                 cmd.clear();
 
-                // Drop // comments at line starts inside one (keep it simple: strip full-line comments)
-                if (one.size() >= 2 && one[0] == '/' && one[1] == '/') {
+                if (one.empty() || (one.size() >= 2 && one[0] == '/' && one[1] == '/')) {
                     continue;
                 }
 
@@ -693,6 +743,7 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
                     const std::string parent = MatchFlagString(one, "-p");
                     const bool shared = one.find(" -s ") != std::string::npos || one.find("\t-s ") != std::string::npos;
                     if (name.empty()) {
+                        ++createNodeOtherCount;
                         continue;
                     }
                     if (type == "transform") {
@@ -717,42 +768,73 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
                         curShader = &shaders.back();
                     } else {
                         // shadingEngine and other nodes: no current target
+                        ++createNodeOtherCount;
                     }
                 } else if (one.compare(0, 7, "setAttr") == 0) {
+                    ++setAttrCount;
                     handleSetAttr(one);
                 } else if (one.compare(0, 12, "connectAttr ") == 0) {
+                    ++connectAttrCount;
                     handleConnectAttr(one);
-                } else if (one.compare(0, 14, "requires maya ") == 0) {
-                    const size_t q = one.find('"');
-                    const size_t q2 = (q == std::string::npos) ? std::string::npos : one.find('"', q + 1);
-                    if (q != std::string::npos && q2 != std::string::npos) {
-                        mayaVersion = one.substr(q + 1, q2 - q - 1);
+                } else if (one.compare(0, 8, "requires") == 0) {
+                    ++requiresCount;
+                    if (one.compare(0, 14, "requires maya ") == 0) {
+                        const size_t q = one.find('"');
+                        const size_t q2 = (q == std::string::npos) ? std::string::npos : one.find('"', q + 1);
+                        if (q != std::string::npos && q2 != std::string::npos) {
+                            mayaVersion = one.substr(q + 1, q2 - q - 1);
+                        }
                     }
                 } else if (one.compare(0, 11, "currentUnit") == 0) {
                     unitsLine = one;
-                } else if (one.find("fileInfo \"product\"") != std::string::npos) {
-                    const size_t q1 = one.find('"');
-                    const size_t q2 = one.find('"', q1 + 1);
-                    const size_t q3 = one.find('"', q2 + 1);
-                    const size_t q4 = one.find('"', q3 + 1);
-                    if (q3 != std::string::npos && q4 != std::string::npos) {
-                        product = one.substr(q3 + 1, q4 - q3 - 1);
+                } else if (one.compare(0, 8, "fileInfo") == 0) {
+                    ++fileInfoCount;
+                    if (one.find("fileInfo \"product\"") != std::string::npos) {
+                        const size_t q1 = one.find('"');
+                        const size_t q2 = one.find('"', q1 + 1);
+                        const size_t q3 = one.find('"', q2 + 1);
+                        const size_t q4 = one.find('"', q3 + 1);
+                        if (q3 != std::string::npos && q4 != std::string::npos) {
+                            product = one.substr(q3 + 1, q4 - q3 - 1);
+                        }
                     }
+                } else {
+                    ++otherCmdCount;
                 }
             } else {
-                // Skip // comment lines when starting a new command
-                if (cmd.empty() && ch == '/') {
-                    // peek-ish: accumulate until newline if comment
+                // Skip // comment lines that start at blank accumulator / after newline.
+                if (ch == '/' && cmdIsBlank(cmd)) {
                     cmd.push_back(ch);
                     continue;
                 }
-                if (cmd.size() == 1 && cmd[0] == '/' && ch == '/') {
-                    // consume until newline
-                    cmd.clear();
-                    while (i + 1 < nread && buf[i + 1] != '\n') {
-                        ++i;
+                if (ch == '/' && !cmd.empty() && cmd.back() == '/') {
+                    bool prefixBlank = true;
+                    for (size_t k = 0; k + 1 < cmd.size(); ++k) {
+                        const char c = cmd[k];
+                        if (c != ' ' && c != '\t' && c != '\n' && c != '\r') {
+                            prefixBlank = false;
+                            break;
+                        }
                     }
-                    continue;
+                    if (prefixBlank) {
+                        std::string line = "//";
+                        while (i + 1 < nread && buf[i + 1] != '\n') {
+                            ++i;
+                            line.push_back(buf[i]);
+                        }
+                        if (mayaVersion.empty() && line.compare(0, 13, "//Maya ASCII ") == 0) {
+                            size_t vs = 13;
+                            size_t ve = vs;
+                            while (ve < line.size() && line[ve] != ' ' && line[ve] != '\r') {
+                                ++ve;
+                            }
+                            if (ve > vs) {
+                                mayaVersion = line.substr(vs, ve - vs);
+                            }
+                        }
+                        cmd.clear();
+                        continue;
+                    }
                 }
                 cmd.push_back(ch);
             }
@@ -812,12 +894,34 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
     uint64_t totalTris = 0;
     uint64_t totalVerts = 0;
     uint64_t facesDropped = 0;
+    uint64_t facesAuthored = 0;
     uint64_t meshesWithUVs = 0;
+    uint64_t meshesSkippedIncomplete = 0;
+    uint64_t meshesWithUvsp = 0;
+    uint64_t declaredVtTotal = 0;
+    uint64_t declaredEdTotal = 0;
+    uint64_t declaredFcTotal = 0;
+    uint64_t parsedVtTotal = 0;
+    uint64_t parsedEdTotal = 0;
+    uint64_t parsedFcTotal = 0;
+    uint64_t parsedUvTotal = 0;
 
     for (MeshData &md : meshes) {
+        declaredVtTotal += md.declaredVt;
+        declaredEdTotal += md.declaredEd;
+        declaredFcTotal += md.declaredFc;
+        parsedVtTotal += static_cast<uint64_t>(md.vertices.size());
+        parsedEdTotal += static_cast<uint64_t>(md.edges.size());
+        parsedFcTotal += static_cast<uint64_t>(md.faces.size());
+        parsedUvTotal += static_cast<uint64_t>(md.uvs.size());
+        if (!md.uvs.empty()) {
+            ++meshesWithUvsp;
+        }
         if (md.vertices.empty() || md.edges.empty() || md.faces.empty()) {
+            ++meshesSkippedIncomplete;
             continue;
         }
+        facesAuthored += static_cast<uint64_t>(md.faces.size());
 
         auto edgeEndpoints = [&](int32_t ref, int32_t &a, int32_t &b) -> bool {
             int32_t idx = ref;
@@ -840,7 +944,18 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
             return true;
         };
 
-        const bool wantUV = !md.uvs.empty();
+        // Expand+emit UVs only when every authored face that has edge refs also has a
+        // matching mu list. Partial UV coverage is left unresolved (no invented (0,0)).
+        bool wantUV = !md.uvs.empty();
+        if (wantUV) {
+            for (const FaceData &fd : md.faces) {
+                if (fd.edgeRefs.size() >= 3 && fd.uvRefs.size() != fd.edgeRefs.size()) {
+                    wantUV = false;
+                    break;
+                }
+            }
+        }
+
         std::vector<aiVector3D> outPos;
         std::vector<aiVector3D> outUV;
         std::vector<aiFace> facesOut;
@@ -895,9 +1010,12 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
                 continue;
             }
 
-            const bool faceHasUV = wantUV && fd.uvRefs.size() == loop.size();
             std::vector<unsigned int> cornerIdx(loop.size());
-            if (faceHasUV) {
+            if (wantUV) {
+                if (fd.uvRefs.size() != loop.size()) {
+                    ++facesDropped;
+                    continue;
+                }
                 for (size_t ci = 0; ci < loop.size(); ++ci) {
                     const int32_t uvi = fd.uvRefs[ci];
                     if (uvi < 0 || static_cast<size_t>(uvi) >= md.uvs.size()) {
@@ -911,13 +1029,6 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
                 if (!ok) {
                     ++facesDropped;
                     continue;
-                }
-            } else if (wantUV) {
-                // UV set present on mesh but this face has no mu — expand with (0,0)
-                for (size_t ci = 0; ci < loop.size(); ++ci) {
-                    cornerIdx[ci] = static_cast<unsigned int>(outPos.size());
-                    outPos.push_back(md.vertices[static_cast<size_t>(loop[ci])]);
-                    outUV.emplace_back(0.f, 0.f, 0.f);
                 }
             } else {
                 for (size_t ci = 0; ci < loop.size(); ++ci) {
@@ -1089,18 +1200,55 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
         }
     }
 
+    const uint64_t fileBytes = static_cast<uint64_t>(stream->FileSize());
+    const uint64_t geoChunkBytes = vtChunkBytes + edChunkBytes + fcChunkBytes + uvspChunkBytes;
+    const double geoChunkPct =
+            (fileBytes > 0) ? (100.0 * static_cast<double>(geoChunkBytes) / static_cast<double>(fileBytes)) : 0.0;
+    const double faceDiscardPct =
+            (facesAuthored > 0) ? (100.0 * static_cast<double>(facesDropped) / static_cast<double>(facesAuthored)) : 0.0;
+    const uint64_t meshesSkippedEmit = static_cast<uint64_t>(meshes.size()) - static_cast<uint64_t>(aiMeshes.size());
+
     pScene->mMetaData = new aiMetadata();
     pScene->mMetaData->Add("MA_mayaVersion", aiString(mayaVersion));
     pScene->mMetaData->Add("MA_product", aiString(product));
     pScene->mMetaData->Add("MA_units", aiString(unitsLine));
+    pScene->mMetaData->Add("MA_fileBytes", fileBytes);
     pScene->mMetaData->Add("MA_createNodeCount", createNodeCount);
+    pScene->mMetaData->Add("MA_createNodeOtherCount", createNodeOtherCount);
+    pScene->mMetaData->Add("MA_setAttrCount", setAttrCount);
+    pScene->mMetaData->Add("MA_connectAttrCount", connectAttrCount);
+    pScene->mMetaData->Add("MA_requiresCount", requiresCount);
+    pScene->mMetaData->Add("MA_fileInfoCount", fileInfoCount);
+    pScene->mMetaData->Add("MA_otherCmdCount", otherCmdCount);
+    pScene->mMetaData->Add("MA_vtChunkCount", vtChunkCount);
+    pScene->mMetaData->Add("MA_edChunkCount", edChunkCount);
+    pScene->mMetaData->Add("MA_fcChunkCount", fcChunkCount);
+    pScene->mMetaData->Add("MA_uvspChunkCount", uvspChunkCount);
+    pScene->mMetaData->Add("MA_vtChunkBytes", vtChunkBytes);
+    pScene->mMetaData->Add("MA_edChunkBytes", edChunkBytes);
+    pScene->mMetaData->Add("MA_fcChunkBytes", fcChunkBytes);
+    pScene->mMetaData->Add("MA_uvspChunkBytes", uvspChunkBytes);
+    pScene->mMetaData->Add("MA_geoChunkBytes", geoChunkBytes);
+    pScene->mMetaData->Add("MA_geoChunkPercent", geoChunkPct);
     pScene->mMetaData->Add("MA_transformCount", static_cast<uint64_t>(xforms.size()));
     pScene->mMetaData->Add("MA_meshCount", static_cast<uint64_t>(meshes.size()));
     pScene->mMetaData->Add("MA_meshesEmitted", static_cast<uint64_t>(aiMeshes.size()));
+    pScene->mMetaData->Add("MA_meshesSkippedIncomplete", meshesSkippedIncomplete);
+    pScene->mMetaData->Add("MA_meshesSkippedEmit", meshesSkippedEmit);
+    pScene->mMetaData->Add("MA_declaredVt", declaredVtTotal);
+    pScene->mMetaData->Add("MA_declaredEd", declaredEdTotal);
+    pScene->mMetaData->Add("MA_declaredFc", declaredFcTotal);
+    pScene->mMetaData->Add("MA_parsedVt", parsedVtTotal);
+    pScene->mMetaData->Add("MA_parsedEd", parsedEdTotal);
+    pScene->mMetaData->Add("MA_parsedFc", parsedFcTotal);
+    pScene->mMetaData->Add("MA_parsedUv", parsedUvTotal);
     pScene->mMetaData->Add("MA_verticesEmitted", totalVerts);
     pScene->mMetaData->Add("MA_trianglesEmitted", totalTris);
+    pScene->mMetaData->Add("MA_facesAuthored", facesAuthored);
     pScene->mMetaData->Add("MA_facesDropped", facesDropped);
+    pScene->mMetaData->Add("MA_faceDiscardPercent", faceDiscardPct);
     pScene->mMetaData->Add("MA_geometryDecoded", !aiMeshes.empty());
+    pScene->mMetaData->Add("MA_meshesWithUvsp", meshesWithUvsp);
     pScene->mMetaData->Add("MA_meshesWithUVs", meshesWithUVs);
     pScene->mMetaData->Add("MA_shaderCount", static_cast<uint64_t>(shaders.size()));
     pScene->mMetaData->Add("MA_materialCount", static_cast<uint64_t>(aiMats.size()));
@@ -1109,9 +1257,11 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
     {
         std::ostringstream oss;
         oss << "MA: '" << pFile << "' maya='" << (mayaVersion.empty() ? "?" : mayaVersion)
-            << "' meshesEmitted=" << aiMeshes.size() << " verts=" << totalVerts << " tris=" << totalTris
-            << " facesDropped=" << facesDropped << " meshesWithUVs=" << meshesWithUVs
-            << " materials=" << aiMats.size();
+            << "' fileBytes=" << fileBytes << " geoChunkPct=" << geoChunkPct
+            << " vt/ed/fcChunks=" << vtChunkCount << "/" << edChunkCount << "/" << fcChunkCount
+            << " meshesEmitted=" << aiMeshes.size() << " verts=" << totalVerts << " tris=" << totalTris
+            << " facesDropped=" << facesDropped << " (" << faceDiscardPct << "%)"
+            << " meshesWithUVs=" << meshesWithUVs << " materials=" << aiMats.size();
         ASSIMP_LOG_INFO(oss.str());
     }
 }
