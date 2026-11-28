@@ -820,6 +820,11 @@ ADD_ASSIMP_IMPORTER( STL
   AssetLib/STL/STLLoader.h
 )
 
+ADD_ASSIMP_IMPORTER( ZTL
+  AssetLib/ZTL/ZTLImporter.cpp
+  AssetLib/ZTL/ZTLImporter.h
+)
+
 ADD_ASSIMP_IMPORTER( TERRAGEN
   AssetLib/Terragen/TerragenLoader.cpp
   AssetLib/Terragen/TerragenLoader.h
