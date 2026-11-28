@@ -90,6 +90,8 @@ static constexpr uint16_t kTagNameB = 0x000e;
 static constexpr uint32_t kFaceSentinel = 0xffffffffu;
 static constexpr size_t kMaxRleOutput = 512ull * 1024ull * 1024ull;
 static constexpr uint32_t kFixedPointDiv = 1048576u; // 2^20
+// ZBrush tool transform marker: two consecutive 0x00008803 tags, then scale xyz + translation xyz.
+static constexpr char kTransformSig[8] = { '\x03', '\x88', '\x00', '\x00', '\x03', '\x88', '\x00', '\x00' };
 
 static constexpr aiImporterDesc desc = {
     "ZBrush Tool (ZTL) Importer",
@@ -687,10 +689,191 @@ bool ZTLImporter::DecodeFaceArray(const char *buffer, size_t length, const Coded
 }
 
 // ------------------------------------------------------------------------------------------------
+std::vector<ZTLImporter::WorldTransform> ZTLImporter::FindWorldTransforms(const char *buffer, size_t length) {
+    std::vector<WorldTransform> out;
+    if (buffer == nullptr || length < 32) {
+        return out;
+    }
+    for (size_t i = 0; i + 32 <= length;) {
+#if defined(__GNUC__) || defined(__clang__)
+        const void *hit = memmem(buffer + i, length - i, kTransformSig, sizeof(kTransformSig));
+        if (hit == nullptr) {
+            break;
+        }
+        i = static_cast<size_t>(static_cast<const char *>(hit) - buffer);
+#else
+        bool found = false;
+        for (; i + 32 <= length; ++i) {
+            if (std::memcmp(buffer + i, kTransformSig, sizeof(kTransformSig)) == 0) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            break;
+        }
+#endif
+        const size_t p = i + sizeof(kTransformSig);
+        if (p + 24 > length) {
+            break;
+        }
+        const float s0 = ReadF32LE(buffer + p);
+        const float s1 = ReadF32LE(buffer + p + 4);
+        const float s2 = ReadF32LE(buffer + p + 8);
+        const float t0 = ReadF32LE(buffer + p + 12);
+        const float t1 = ReadF32LE(buffer + p + 16);
+        const float t2 = ReadF32LE(buffer + p + 20);
+        if (std::fabs(s0 - s1) < 1.0e-6f && std::fabs(s1 - s2) < 1.0e-6f && s0 > 1.0e-5f && s0 < 10000.f &&
+                std::fabs(s0 - 100.f) > 1.0e-4f) {
+            WorldTransform tr;
+            tr.offset = i;
+            tr.invScale = 1.f / s0;
+            tr.translation = aiVector3D(t0, t1, t2);
+            out.push_back(tr);
+        }
+        i += 1;
+    }
+    return out;
+}
+
+// ------------------------------------------------------------------------------------------------
+bool ZTLImporter::DecodeUvArray(const char *buffer, size_t length, const CodedArray &array, std::vector<aiVector3D> &out,
+        bool &outValid) {
+    out.clear();
+    outValid = false;
+    if (array.strideBytes != 8 || array.numChunks == 0) {
+        return false;
+    }
+
+    std::vector<uint32_t> sizes(array.numChunks);
+    for (uint32_t i = 0; i < array.numChunks; ++i) {
+        sizes[i] = ReadU32LE(buffer + array.chunkSizesOffset + static_cast<size_t>(i) * 4);
+    }
+
+    out.reserve(array.elementCount);
+    size_t cPos = array.chunksDataOffset;
+    std::vector<char> decoded;
+    std::vector<char> planeU, planeV;
+    size_t domainOk = 0;
+    size_t sampled = 0;
+    bool sawFloatLayout = false;
+
+    for (uint32_t s : sizes) {
+        if (s == 0 || cPos + s > length) {
+            cPos += s;
+            continue;
+        }
+        if (s <= 4 || !RleDecompress(buffer + cPos + 4, s - 4, decoded)) {
+            cPos += s;
+            continue;
+        }
+        const size_t m = decoded.size() / 8;
+        if (m == 0) {
+            cPos += s;
+            continue;
+        }
+        decoded.resize(m * 8);
+        UnshufflePlanar(decoded.data(), 4 * m, planeU);
+        UnshufflePlanar(decoded.data() + 4 * m, 4 * m, planeV);
+
+        const bool asFloat = LooksLikeFloatSample(planeU, m);
+        sawFloatLayout = sawFloatLayout || asFloat;
+        for (size_t i = 0; i < m; ++i) {
+            aiVector3D uv(0.f, 0.f, 0.f);
+            if (asFloat) {
+                uv.x = ReadF32LE(planeU.data() + i * 4);
+                uv.y = ReadF32LE(planeV.data() + i * 4);
+            } else {
+                uv.x = static_cast<float>(ReadI32LE(planeU.data() + i * 4)) / static_cast<float>(kFixedPointDiv);
+                uv.y = static_cast<float>(ReadI32LE(planeV.data() + i * 4)) / static_cast<float>(kFixedPointDiv);
+            }
+            // Real UV sets cluster near [0,1] (with modest unwrap slack). Reject NaN /
+            // sentinel fixed patterns (common when ZBrush Texture On is off).
+            if (std::isfinite(uv.x) && std::isfinite(uv.y) && uv.x > -0.25f && uv.x < 1.25f && uv.y > -0.25f &&
+                    uv.y < 1.25f) {
+                ++domainOk;
+            }
+            ++sampled;
+            out.push_back(uv);
+            if (out.size() >= array.elementCount) {
+                break;
+            }
+        }
+        cPos += s;
+        if (out.size() >= array.elementCount) {
+            break;
+        }
+    }
+
+    if (out.size() > array.elementCount) {
+        out.resize(array.elementCount);
+    }
+    const bool complete = out.size() == array.elementCount && sampled > 0;
+    outValid = complete && (domainOk * 4 >= sampled * 3);
+    if (!outValid) {
+        out.clear();
+    }
+    (void)sawFloatLayout;
+    return complete;
+}
+
+// ------------------------------------------------------------------------------------------------
+bool ZTLImporter::DecodePolygroupArray(const char *buffer, size_t length, const CodedArray &array, std::vector<uint32_t> &out) {
+    out.clear();
+    if (array.strideBytes != 4 || array.numChunks == 0) {
+        return false;
+    }
+
+    std::vector<uint32_t> sizes(array.numChunks);
+    for (uint32_t i = 0; i < array.numChunks; ++i) {
+        sizes[i] = ReadU32LE(buffer + array.chunkSizesOffset + static_cast<size_t>(i) * 4);
+    }
+
+    out.reserve(array.elementCount);
+    size_t cPos = array.chunksDataOffset;
+    std::vector<char> decoded;
+    std::vector<char> plane;
+
+    for (uint32_t s : sizes) {
+        if (s == 0 || cPos + s > length) {
+            cPos += s;
+            continue;
+        }
+        if (s <= 4 || !RleDecompress(buffer + cPos + 4, s - 4, decoded)) {
+            cPos += s;
+            continue;
+        }
+        const size_t m = decoded.size() / 4;
+        if (m == 0) {
+            cPos += s;
+            continue;
+        }
+        decoded.resize(m * 4);
+        UnshufflePlanar(decoded.data(), 4 * m, plane);
+        for (size_t i = 0; i < m; ++i) {
+            out.push_back(ReadU32LE(plane.data() + i * 4));
+            if (out.size() >= array.elementCount) {
+                break;
+            }
+        }
+        cPos += s;
+        if (out.size() >= array.elementCount) {
+            break;
+        }
+    }
+
+    if (out.size() > array.elementCount) {
+        out.resize(array.elementCount);
+    }
+    return out.size() == array.elementCount;
+}
+
+// ------------------------------------------------------------------------------------------------
 std::vector<ZTLImporter::DecodedSubTool> ZTLImporter::BuildSubTools(const char *buffer, size_t length,
         const std::vector<CodedArray> &arrays) {
     std::vector<DecodedSubTool> tools;
     const std::vector<NameMarker> names = ScanNameMarkers(buffer, length);
+    const std::vector<WorldTransform> transforms = FindWorldTransforms(buffer, length);
 
     struct VertCache {
         const CodedArray *array = nullptr;
@@ -772,6 +955,67 @@ std::vector<ZTLImporter::DecodedSubTool> ZTLImporter::BuildSubTools(const char *
         tool.faceCount = faceCount;
         tool.vertexArrayOffset = best->outerOffset;
         tool.faceArrayOffset = faceArr.outerOffset;
+
+        // UV array: stride 8, same count, typically between verts and faces.
+        const CodedArray *uvArr = nullptr;
+        for (const CodedArray &a : arrays) {
+            if (a.strideBytes != 8 || a.elementCount != needVerts) {
+                continue;
+            }
+            if (a.outerOffset > best->outerOffset && a.outerOffset < faceArr.outerOffset) {
+                uvArr = &a;
+            }
+        }
+        if (uvArr != nullptr) {
+            bool uvValid = false;
+            std::vector<aiVector3D> uvs;
+            if (DecodeUvArray(buffer, length, *uvArr, uvs, uvValid) && uvValid) {
+                tool.uvs = std::move(uvs);
+                tool.hasValidUVs = true;
+            }
+        }
+
+        // Polygroups: stride 4, one id per face, typically immediately after the face array.
+        const CodedArray *pgArr = nullptr;
+        for (const CodedArray &a : arrays) {
+            if (a.strideBytes != 4 || a.elementCount != faceCount) {
+                continue;
+            }
+            if (a.outerOffset >= faceArr.outerOffset) {
+                pgArr = &a;
+                break;
+            }
+        }
+        if (pgArr != nullptr) {
+            std::vector<uint32_t> groups;
+            if (DecodePolygroupArray(buffer, length, *pgArr, groups)) {
+                tool.polygroups = std::move(groups);
+            }
+        }
+
+        // World transform in the SubTool neighborhood (OxyBrush window).
+        for (const WorldTransform &tr : transforms) {
+            if (tr.offset + 0x20000 < best->outerOffset) {
+                continue;
+            }
+            if (tr.offset > faceArr.outerOffset + 0x20000) {
+                break;
+            }
+            tool.hasTransform = true;
+            tool.transformInvScale = tr.invScale;
+            tool.transformTranslation = tr.translation;
+        }
+        if (tool.hasTransform) {
+            const float s = tool.transformInvScale;
+            const aiVector3D t = tool.transformTranslation;
+            for (aiVector3D &v : tool.vertices) {
+                // ZBrush tool space: inverse scale, then flip Y/Z for a right-handed scene.
+                v.x = (v.x - t.x) * s;
+                v.y = (-v.y - t.y) * s;
+                v.z = (-v.z - t.z) * s;
+            }
+        }
+
         tools.push_back(std::move(tool));
         ++toolIndex;
     }
@@ -851,6 +1095,25 @@ void ZTLImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSy
     pScene->mMetaData->Add("ZTL_meshChunkCount", static_cast<uint64_t>(meshChunks.size()));
     pScene->mMetaData->Add("ZTL_decodedSubToolCount", static_cast<uint64_t>(subtools.size()));
     pScene->mMetaData->Add("ZTL_geometryDecoded", !subtools.empty());
+    {
+        uint64_t withUv = 0;
+        uint64_t withPg = 0;
+        uint64_t withXf = 0;
+        for (const DecodedSubTool &t : subtools) {
+            if (t.hasValidUVs) {
+                ++withUv;
+            }
+            if (!t.polygroups.empty()) {
+                ++withPg;
+            }
+            if (t.hasTransform) {
+                ++withXf;
+            }
+        }
+        pScene->mMetaData->Add("ZTL_subToolsWithUVs", withUv);
+        pScene->mMetaData->Add("ZTL_subToolsWithPolygroups", withPg);
+        pScene->mMetaData->Add("ZTL_subToolsWithTransform", withXf);
+    }
 
     if (subtools.empty()) {
         pScene->mFlags |= AI_SCENE_FLAGS_INCOMPLETE;
@@ -898,6 +1161,12 @@ void ZTLImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSy
         mesh->mVertices = new aiVector3D[mesh->mNumVertices];
         std::memcpy(mesh->mVertices, tool.vertices.data(), sizeof(aiVector3D) * mesh->mNumVertices);
 
+        if (tool.hasValidUVs && tool.uvs.size() == tool.vertices.size()) {
+            mesh->mTextureCoords[0] = new aiVector3D[mesh->mNumVertices];
+            mesh->mNumUVComponents[0] = 2;
+            std::memcpy(mesh->mTextureCoords[0], tool.uvs.data(), sizeof(aiVector3D) * mesh->mNumVertices);
+        }
+
         // Count triangles after triangulating quads / dropping broken faces.
         unsigned int triCount = 0;
         for (uint32_t fi = 0; fi < tool.faceCount; ++fi) {
@@ -916,6 +1185,16 @@ void ZTLImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSy
         }
         mesh->mNumFaces = triCount;
         mesh->mFaces = new aiFace[triCount];
+
+        // Optional vertex colors from polygroup ids (stable hash) for host visualization.
+        const bool paintGroups = !tool.polygroups.empty() && tool.polygroups.size() == tool.faceCount;
+        if (paintGroups) {
+            mesh->mColors[0] = new aiColor4D[mesh->mNumVertices];
+            for (unsigned int vi = 0; vi < mesh->mNumVertices; ++vi) {
+                mesh->mColors[0][vi] = aiColor4D(0.f, 0.f, 0.f, 0.f);
+            }
+        }
+
         unsigned int outFace = 0;
         for (uint32_t fi = 0; fi < tool.faceCount; ++fi) {
             const uint32_t v0 = tool.faceIndices[fi * 4 + 0];
@@ -925,6 +1204,15 @@ void ZTLImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSy
             if (v0 >= mesh->mNumVertices || v1 >= mesh->mNumVertices || v2 >= mesh->mNumVertices) {
                 continue;
             }
+            aiColor4D groupColor(0.f, 0.f, 0.f, 1.f);
+            if (paintGroups) {
+                const uint32_t gid = tool.polygroups[fi];
+                // Pack the authored polygroup id into RGB8 (host can unpack); no invented palette.
+                groupColor.r = static_cast<float>(gid & 0xffu) / 255.f;
+                groupColor.g = static_cast<float>((gid >> 8) & 0xffu) / 255.f;
+                groupColor.b = static_cast<float>((gid >> 16) & 0xffu) / 255.f;
+                groupColor.a = static_cast<float>((gid >> 24) & 0xffu) / 255.f;
+            }
             auto emitTri = [&](uint32_t a, uint32_t b, uint32_t c) {
                 aiFace &face = mesh->mFaces[outFace++];
                 face.mNumIndices = 3;
@@ -932,6 +1220,11 @@ void ZTLImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSy
                 face.mIndices[0] = a;
                 face.mIndices[1] = b;
                 face.mIndices[2] = c;
+                if (paintGroups) {
+                    mesh->mColors[0][a] = groupColor;
+                    mesh->mColors[0][b] = groupColor;
+                    mesh->mColors[0][c] = groupColor;
+                }
             };
             if (v3 == kFaceSentinel || v3 == v2) {
                 emitTri(v0, v1, v2);
@@ -955,6 +1248,20 @@ void ZTLImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSy
         node->mMetaData->Add("ZTL_triangleCount", static_cast<uint64_t>(mesh->mNumFaces));
         node->mMetaData->Add("ZTL_vertexArrayOffset", static_cast<uint64_t>(tool.vertexArrayOffset));
         node->mMetaData->Add("ZTL_faceArrayOffset", static_cast<uint64_t>(tool.faceArrayOffset));
+        node->mMetaData->Add("ZTL_hasValidUVs", tool.hasValidUVs);
+        node->mMetaData->Add("ZTL_hasTransform", tool.hasTransform);
+        node->mMetaData->Add("ZTL_polygroupCount", static_cast<uint64_t>(tool.polygroups.size()));
+        if (tool.hasTransform) {
+            node->mMetaData->Add("ZTL_transformInvScale", tool.transformInvScale);
+        }
+        if (!tool.polygroups.empty()) {
+            std::unordered_map<uint32_t, uint32_t> unique;
+            for (uint32_t g : tool.polygroups) {
+                unique[g] = 1;
+            }
+            node->mMetaData->Add("ZTL_polygroupUnique", static_cast<uint64_t>(unique.size()));
+            node->mMetaData->Add("ZTL_polygroupFirst", static_cast<uint64_t>(tool.polygroups.front()));
+        }
         pScene->mRootNode->mChildren[mi] = node;
     }
 }

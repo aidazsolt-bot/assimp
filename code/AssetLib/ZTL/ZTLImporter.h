@@ -108,13 +108,25 @@ private:
         size_t payloadBytes = 0;
     };
 
+    struct WorldTransform {
+        size_t offset = 0;
+        float invScale = 1.f; ///< 1 / uniform scale from ZBrush tool transform
+        aiVector3D translation;
+    };
+
     struct DecodedSubTool {
         std::string name;
         std::vector<aiVector3D> vertices;
+        std::vector<aiVector3D> uvs; ///< populated only when stride-8 UV decode looks valid
         std::vector<uint32_t> faceIndices; ///< flat v0,v1,v2,v3 per face
+        std::vector<uint32_t> polygroups; ///< one id per face (ZBrush polygroup)
         uint32_t faceCount = 0;
         size_t vertexArrayOffset = 0;
         size_t faceArrayOffset = 0;
+        bool hasTransform = false;
+        float transformInvScale = 1.f;
+        aiVector3D transformTranslation;
+        bool hasValidUVs = false;
     };
 
     static bool LooksLikeZTL(const char *buffer, size_t length);
@@ -122,8 +134,11 @@ private:
     static std::vector<BlockInfo> ScanBlocks(const char *buffer, size_t length, size_t startOffset);
     static std::vector<CodedArray> FindCodedArrays(const char *buffer, size_t length);
     static std::vector<MeshChunk> FindMeshChunks(const char *buffer, size_t length);
+    static std::vector<WorldTransform> FindWorldTransforms(const char *buffer, size_t length);
     static bool DecodeVertexArray(const char *buffer, size_t length, const CodedArray &array, std::vector<aiVector3D> &out);
     static bool DecodeFaceArray(const char *buffer, size_t length, const CodedArray &array, std::vector<uint32_t> &outQuads, uint32_t &outFaceCount);
+    static bool DecodeUvArray(const char *buffer, size_t length, const CodedArray &array, std::vector<aiVector3D> &out, bool &outValid);
+    static bool DecodePolygroupArray(const char *buffer, size_t length, const CodedArray &array, std::vector<uint32_t> &out);
     static std::vector<DecodedSubTool> BuildSubTools(const char *buffer, size_t length, const std::vector<CodedArray> &arrays);
 };
 
