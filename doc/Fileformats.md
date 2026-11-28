@@ -89,7 +89,8 @@ __Importers__:
    - **Experimental / limited:** proprietary binary. Polymesh SubTools via PackBits
      coded arrays (ZBrush **4.0** codec tag **5**, **4.x R3+** codec tag **6**):
      verts / faces / polygroups / optional UVs / tool transform.
-   - Full schematic + coverage matrix: [doc/ZTL.md](ZTL.md).
+   - Full schematic + coverage matrix + RE provenance (third-party vs local findings):
+     [doc/ZTL.md](ZTL.md).
 
 Note: support for [BLEND](https://en.wikipedia.org/wiki/.blend_(file_format)) is deprecated.
 It is too time-consuming to maintain an undocumented format which contains so much more than we need.
