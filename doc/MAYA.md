@@ -75,10 +75,20 @@ connectAttr ...;
 |---------|--------|
 | Identify / `//Maya` + `.ma` | **yes** (`MAImporter`) |
 | `requires` / `fileInfo` / units → scene metadata | **yes** |
-| Transform / mesh `createNode` list (+ parent name, `.vt`/`.ed`/`.fc` sizes) | **yes** (flat under `MA_Root`, `AI_SCENE_FLAGS_INCOMPLETE`) |
-| Mesh `.vt` / `.ed` / `.fc` → `aiMesh` | **not yet** (next impl step) |
-| UVs / materials / lights / MR | **no** |
+| Transform hierarchy (`createNode` + `-p`, local T/R/S) | **yes** |
+| Mesh `.vt` / `.ed` / `.fc` → triangulated `aiMesh` | **yes** (signed edge refs = `-(index+1)` when reversed) |
+| UVs (`mu` / `uvst`) | **not yet** |
+| Materials / lights / Mental Ray | **no** |
 | `.mb` | **no** |
+
+### Hydralisk_ma.ma import check (raw)
+
+| Metric | Result |
+|--------|--------|
+| Meshes emitted | 23 |
+| Vertices | ~4 452 804 |
+| Triangles | ~8 904 858 |
+| Wall (info -r, this host) | ~14 s |
 
 Upstream tracking: [#3076](https://github.com/assimp/assimp/issues/3076).
 
