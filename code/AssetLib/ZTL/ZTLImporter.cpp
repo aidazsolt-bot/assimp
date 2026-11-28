@@ -80,10 +80,16 @@ static constexpr uint32_t kBlockStart = 0x00018003u;
 static constexpr uint32_t kBlockEnd = 0x00008803u;
 
 // Mesh wrapper / codec tags seen around duplicated element-count markers.
-// Tag 3 appears in ZBrush 4.x tools; tag 4 in some later / alternate layouts.
+//
+// ZBrush version notes (tool .ztl observed on disk; proprietary, reverse-engineered):
+//   ZBrush 4.0  (header "4.0")  : outer tag 3, nested codec tag **5**
+//   ZBrush 4.x R3+ (e.g. "4.31"): outer tag 3, nested codec tag **6**
+//   Some later / alternate tools : outer tag 4, nested codec tag 6 (OxyBrush path)
+// Outer payload and codec header after the nested START are the same for tags 5 and 6.
 static constexpr uint16_t kTagMeshOuterA = 3;
 static constexpr uint16_t kTagMeshOuterB = 4;
-static constexpr uint16_t kTagMeshCodec = 6;
+static constexpr uint16_t kTagMeshCodecZBrush40 = 5; ///< ZBrush 4.0 nested PackBits array
+static constexpr uint16_t kTagMeshCodecZBrush4x = 6; ///< ZBrush 4.x R3+ nested PackBits array
 static constexpr uint16_t kTagNameA = 0x000c;
 static constexpr uint16_t kTagNameB = 0x000e;
 
@@ -158,6 +164,17 @@ static bool RecordLooksValid(const char *buffer, size_t length, size_t offset, u
 
 static bool IsMeshOuterTag(uint16_t tag) {
     return tag == kTagMeshOuterA || tag == kTagMeshOuterB;
+}
+
+static bool IsMeshCodecTag(uint16_t tag) {
+    return tag == kTagMeshCodecZBrush40 || tag == kTagMeshCodecZBrush4x;
+}
+
+/** Bytes to skip at the start of each chunk before PackBits payload. */
+static uint32_t CodecChunkHeaderSkip(uint16_t codecTag) {
+    // ZBrush 4.0 (tag 5): PackBits starts at byte 0 of the chunk.
+    // ZBrush 4.x R3+ (tag 6): 4-byte opaque prefix then PackBits (OxyBrush path).
+    return codecTag == kTagMeshCodecZBrush40 ? 0u : 4u;
 }
 
 /** Find next little-endian START marker (0x00018003) at or after offset. */
@@ -370,12 +387,37 @@ ZTLImporter::HeaderInfo ZTLImporter::ParseHeader(const char *buffer, size_t leng
         }
     }
     if (ltz != nullptr && ltz + 4 < end) {
-        const char *ver = ltz + 4;
-        while (ver < end && ver < ltz + 16 && (*ver < 0x20 || *ver > 0x7e)) {
-            ++ver;
+        // Prefer a dotted version like "4.0" / "4.31" within a short window after LTZ.
+        // Some 4.0 files embed a lone "4" before the real "4.0" string.
+        const char *windowEnd = ltz + 32;
+        if (windowEnd > end) {
+            windowEnd = end;
         }
-        if (ver < end && *ver >= '0' && *ver <= '9') {
-            info.version = ReadCString(ver, end);
+        for (const char *ver = ltz + 4; ver + 2 < windowEnd; ++ver) {
+            if (ver[0] < '0' || ver[0] > '9') {
+                continue;
+            }
+            const char *p = ver + 1;
+            bool dotted = false;
+            while (p < windowEnd && ((*p >= '0' && *p <= '9') || *p == '.')) {
+                if (*p == '.') {
+                    dotted = true;
+                }
+                ++p;
+            }
+            if (dotted && p > ver + 2) {
+                info.version.assign(ver, p);
+                break;
+            }
+        }
+        if (info.version.empty()) {
+            const char *ver = ltz + 4;
+            while (ver < windowEnd && (*ver < 0x20 || *ver > 0x7e)) {
+                ++ver;
+            }
+            if (ver < windowEnd && *ver >= '0' && *ver <= '9') {
+                info.version = ReadCString(ver, end);
+            }
         }
     }
 
@@ -424,23 +466,25 @@ std::vector<ZTLImporter::CodedArray> ZTLImporter::FindCodedArrays(const char *bu
         return arrays;
     }
 
-    // Outer layout (tags 3 or 4):
+    // Outer layout (tags 3 or 4) - same for ZBrush 4.0 and 4.x R3+:
     //   START tag recordLen
     //     u32 unknownA (often 1024)
-    //     u32 strideBytes
+    //     u32 strideBytes          // 12=xyz, 16=face, 8=uv, 4=polygroup
     //     u8  1
     //     u32 N
-    //     u32 N
+    //     u32 N                    // duplicated element count
     //     u8  1
-    //     START tag=6 ...
-    //       u32 N*stride
+    //     START tag=5 (ZBrush 4.0) or tag=6 (ZBrush 4.x R3+)
+    //       u32 N*stride           // claimed uncompressed bytes
     //       u16 stride
     //       u16 stride
     //       u32 1
     //       u32 unknown (often 131064)
     //       u32 numChunks
     //       u32 chunkSizes[numChunks]
-    //       chunk payloads (4-byte header + PackBits each)
+    //       chunk payloads:
+    //         tag5: PackBits immediately
+    //         tag6: 4-byte prefix + PackBits
     //       END
     //     END
     for (size_t i = 0; i + 48 < length;) {
@@ -481,7 +525,7 @@ std::vector<ZTLImporter::CodedArray> ZTLImporter::FindCodedArrays(const char *bu
         }
         const uint16_t innerTag = ReadU16LE(buffer + afterCounts + 4);
         const uint32_t innerSize = ReadU32LE(buffer + afterCounts + 6);
-        if (innerTag != kTagMeshCodec || !RecordLooksValid(buffer, length, afterCounts, innerSize)) {
+        if (!IsMeshCodecTag(innerTag) || !RecordLooksValid(buffer, length, afterCounts, innerSize)) {
             i += 4;
             continue;
         }
@@ -511,6 +555,8 @@ std::vector<ZTLImporter::CodedArray> ZTLImporter::FindCodedArrays(const char *bu
         CodedArray arr;
         arr.elementCount = n0;
         arr.strideBytes = strideField;
+        arr.codecTag = innerTag;
+        arr.chunkHeaderSkip = CodecChunkHeaderSkip(innerTag);
         arr.outerOffset = i;
         arr.innerOffset = afterCounts;
         arr.uncompressedBytes = uncompressed;
@@ -569,7 +615,8 @@ bool ZTLImporter::DecodeVertexArray(const char *buffer, size_t length, const Cod
             cPos += s;
             continue;
         }
-        if (s <= 4 || !RleDecompress(buffer + cPos + 4, s - 4, decoded)) {
+        const uint32_t skip = array.chunkHeaderSkip;
+        if (s <= skip || !RleDecompress(buffer + cPos + skip, s - skip, decoded)) {
             cPos += s;
             continue;
         }
@@ -636,7 +683,8 @@ bool ZTLImporter::DecodeFaceArray(const char *buffer, size_t length, const Coded
             cPos += s;
             continue;
         }
-        if (s <= 4 || !RleDecompress(buffer + cPos + 4, s - 4, decoded)) {
+        const uint32_t skip = array.chunkHeaderSkip;
+        if (s <= skip || !RleDecompress(buffer + cPos + skip, s - skip, decoded)) {
             cPos += s;
             continue;
         }
@@ -763,7 +811,8 @@ bool ZTLImporter::DecodeUvArray(const char *buffer, size_t length, const CodedAr
             cPos += s;
             continue;
         }
-        if (s <= 4 || !RleDecompress(buffer + cPos + 4, s - 4, decoded)) {
+        const uint32_t skip = array.chunkHeaderSkip;
+        if (s <= skip || !RleDecompress(buffer + cPos + skip, s - skip, decoded)) {
             cPos += s;
             continue;
         }
@@ -839,7 +888,8 @@ bool ZTLImporter::DecodePolygroupArray(const char *buffer, size_t length, const 
             cPos += s;
             continue;
         }
-        if (s <= 4 || !RleDecompress(buffer + cPos + 4, s - 4, decoded)) {
+        const uint32_t skip = array.chunkHeaderSkip;
+        if (s <= skip || !RleDecompress(buffer + cPos + skip, s - skip, decoded)) {
             cPos += s;
             continue;
         }
@@ -917,8 +967,11 @@ std::vector<ZTLImporter::DecodedSubTool> ZTLImporter::BuildSubTools(const char *
         }
         const uint32_t needVerts = maxIndex + 1;
 
-        // Prefer nearest preceding vertex array with matching count.
+        // Prefer nearest preceding vertex array with matching count; otherwise the
+        // nearest preceding array that is large enough (ZBrush 4.0 Adaptive Skin /
+        // ZSphere exports sometimes store more points than face indices reference).
         const CodedArray *best = nullptr;
+        const CodedArray *bestGe = nullptr;
         for (const CodedArray &vArr : arrays) {
             if (vArr.strideBytes != 12 || vArr.outerOffset >= faceArr.outerOffset) {
                 continue;
@@ -926,6 +979,12 @@ std::vector<ZTLImporter::DecodedSubTool> ZTLImporter::BuildSubTools(const char *
             if (vArr.elementCount == needVerts) {
                 best = &vArr;
             }
+            if (vArr.elementCount >= needVerts) {
+                bestGe = &vArr;
+            }
+        }
+        if (best == nullptr) {
+            best = bestGe;
         }
         if (best == nullptr) {
             continue;
@@ -1095,6 +1154,19 @@ void ZTLImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSy
     pScene->mMetaData->Add("ZTL_meshChunkCount", static_cast<uint64_t>(meshChunks.size()));
     pScene->mMetaData->Add("ZTL_decodedSubToolCount", static_cast<uint64_t>(subtools.size()));
     pScene->mMetaData->Add("ZTL_geometryDecoded", !subtools.empty());
+    {
+        uint64_t codec5 = 0;
+        uint64_t codec6 = 0;
+        for (const CodedArray &a : arrays) {
+            if (a.codecTag == kTagMeshCodecZBrush40) {
+                ++codec5;
+            } else if (a.codecTag == kTagMeshCodecZBrush4x) {
+                ++codec6;
+            }
+        }
+        pScene->mMetaData->Add("ZTL_codecTag5ArrayCount", codec5);
+        pScene->mMetaData->Add("ZTL_codecTag6ArrayCount", codec6);
+    }
     {
         uint64_t withUv = 0;
         uint64_t withPg = 0;
