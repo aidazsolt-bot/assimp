@@ -41,15 +41,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 /** @file MAImporter.h
  *  Experimental importer for Autodesk Maya ASCII (.ma) files.
- *
  *  Coverage and RE notes: doc/MAYA.md
- *  Binary .mb is not supported.
  */
 #pragma once
 #ifndef AI_MA_IMPORTER_H_INCLUDED
 #define AI_MA_IMPORTER_H_INCLUDED
 
 #include <assimp/BaseImporter.h>
+#include <assimp/material.h>
 #include <assimp/types.h>
 #include <cstdint>
 #include <string>
@@ -70,14 +69,29 @@ protected:
     void InternReadFile(const std::string &pFile, aiScene *pScene, IOSystem *pIOHandler) override;
 
 private:
-    struct NodeRec {
+    struct Edge {
+        int32_t v0 = 0;
+        int32_t v1 = 0;
+        int32_t smooth = 0;
+    };
+
+    struct MeshData {
         std::string name;
-        std::string type; ///< createNode type (transform, mesh, ...)
         std::string parent;
-        bool isSharedDefault = false; ///< createNode -s (persp/top/...)
-        uint64_t vtCount = 0;
-        uint64_t edCount = 0;
-        uint64_t fcCount = 0;
+        std::vector<aiVector3D> vertices;
+        std::vector<Edge> edges;
+        std::vector<std::vector<int32_t>> faces; ///< signed Maya edge refs per face
+        uint64_t declaredVt = 0;
+        uint64_t declaredEd = 0;
+        uint64_t declaredFc = 0;
+    };
+
+    struct XformData {
+        std::string name;
+        std::string parent;
+        bool isSharedDefault = false;
+        bool hasT = false, hasR = false, hasS = false;
+        aiVector3D t, r, s = aiVector3D(1.f, 1.f, 1.f);
         std::string gozBrushId;
     };
 
