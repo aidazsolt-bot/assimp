@@ -160,7 +160,7 @@ Fixture: `3D-Objekte/Blender/Hydralisk_ma/Hydralisk_ma.ma`
 | Polymesh `.vt` / `.ed` / `.fc` | yes (~4.45 M / ~13.4 M / ~8.90 M) | imported → triangulated |
 | UV `uvsp`+`mu` | almost none (1 small plane) | imported when complete |
 | `mia_material_x` colors/scalars (S00/S01/S03/S04/S05) | yes | diffuse×weight, specular/reflective, reflectivity, gloss meta |
-| `lambert2` color | connected from `mib_cie_d1.S02` (no float3 in file) | name + `$mat.mayaDiffuseConnectedFrom` only |
+| `lambert2` color | `mib_cie_d1` S00=4500 K, S01=2 → CIE-D eval to `S02` | diffuse RGB from CIE Illuminant D (MR formula); meta T/I |
 | lambert/phong ambc/sc/it/tr/cp/rfl | when authored | ambient/specular/emissive/transparent/shininess/reflectivity |
 | shadingEngine bindings | yes | mesh material index |
 | File texture / image maps | not spotted as embedded blobs | **not** imported |
@@ -267,7 +267,8 @@ stays ~8.90 M.
 | `.cp` | `AI_MATKEY_SHININESS` |
 | mia `.S05` | `$mat.mayaReflGloss` (raw; not remapped to Phong exponent) |
 | shader type name | `$mat.mayaShaderType` |
-| unresolved color connect | `$mat.mayaDiffuseConnectedFrom` |
+| `mib_cie_d` → color (CIE-D from T + I) | diffuse/base + `$mat.mayaCieTemperature` / `$mat.mayaCieIntensity` |
+| other unresolved color connect | `$mat.mayaDiffuseConnectedFrom` |
 
 Upstream tracking: [#3076](https://github.com/assimp/assimp/issues/3076).
 

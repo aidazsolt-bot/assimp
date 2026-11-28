@@ -156,6 +156,40 @@ static bool SplitPlug(const std::string &plug, std::string &node, std::string &a
     return !node.empty() && attr.size() >= 2;
 }
 
+/**
+ * Mental Ray mib_cie_d: CIE Illuminant D chromaticity from CCT (Kelvin), then
+ * scale by intensity. Formula: CIE 15 / Autodesk MR "Light Utilities" (mib_cie_d).
+ * Valid T in [4000, 25000]. Returns false outside range (leave unresolved).
+ */
+static bool EvalMibCieD(float temperatureK, float intensity, aiColor3D &out) {
+    if (!(temperatureK >= 4000.f && temperatureK <= 25000.f)) {
+        return false;
+    }
+    const double T = static_cast<double>(temperatureK);
+    const double T2 = T * T;
+    const double T3 = T2 * T;
+    double xd = 0.0;
+    if (T <= 7000.0) {
+        xd = -4.6070e9 / T3 + 2.9678e6 / T2 + 0.09911e3 / T + 0.244063;
+    } else {
+        xd = -2.0064e9 / T3 + 1.9018e6 / T2 + 0.24748e3 / T + 0.237040;
+    }
+    const double yd = -3.000 * xd * xd + 2.870 * xd - 0.275;
+    if (!(yd > 1e-8)) {
+        return false;
+    }
+    // Y = intensity (MR: intensity scales returned color; default 1 when omitted).
+    const double Y = static_cast<double>(intensity);
+    const double X = xd * Y / yd;
+    const double Z = (1.0 - xd - yd) * Y / yd;
+    // XYZ (CIE D white) -> linear sRGB (IEC 61966-2-1 / D65 matrix).
+    const float r = static_cast<float>(3.2404542 * X - 1.5371385 * Y - 0.4985314 * Z);
+    const float g = static_cast<float>(-0.9692660 * X + 1.8760108 * Y + 0.0415560 * Z);
+    const float b = static_cast<float>(0.0556434 * X - 0.2040259 * Y + 1.0572252 * Z);
+    out = aiColor3D(r, g, b);
+    return true;
+}
+
 static std::string StripSuffix(const std::string &s, const char *suffix) {
     const size_t n = std::strlen(suffix);
     if (s.size() >= n && s.compare(s.size() - n, n, suffix) == 0) {
@@ -352,6 +386,15 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
     std::unordered_map<std::string, std::string> meshToSG; ///< mesh shape -> shadingEngine
     /// Authored float3 plugs on any node (for resolving color connectAttr).
     std::unordered_map<std::string, std::unordered_map<std::string, aiColor3D>> nodeColorAttrs;
+    /// Mental Ray utility scalars (mib_cie_d: S00=temperature, S01=intensity).
+    struct MrUtilData {
+        std::string type; ///< mib_cie_d, ...
+        bool hasTemperature = false;
+        bool hasIntensity = false;
+        float temperature = 0.f;
+        float intensity = 1.f; ///< MR default when .S01 omitted from ASCII
+    };
+    std::unordered_map<std::string, MrUtilData> mrUtils;
 
     std::string mayaVersion;
     std::string product;
@@ -657,6 +700,22 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
             }
         }
 
+        // mib_cie_d scalars: S00=temperature (K), S01=intensity.
+        if (!curNodeName.empty()) {
+            auto uIt = mrUtils.find(curNodeName);
+            if (uIt != mrUtils.end() && uIt->second.type == "mib_cie_d") {
+                float f = 0.f;
+                if (ParseFloatScalar(cmd, ".S00", f)) {
+                    uIt->second.hasTemperature = true;
+                    uIt->second.temperature = f;
+                }
+                if (ParseFloatScalar(cmd, ".S01", f)) {
+                    uIt->second.hasIntensity = true;
+                    uIt->second.intensity = f;
+                }
+            }
+        }
+
         // Surface-shader color / scalar channels (only when values are authored).
         if (curShader != nullptr) {
             aiColor3D col;
@@ -779,8 +838,7 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
             }
         }
 
-        // Color plug wiring: resolve only when the source plug has an authored float3.
-        // Computed outputs (e.g. mib_cie_d.S02) stay unresolved - no invent.
+        // Color plug wiring: authored float3, or mib_cie_d.S02 via CIE-D(T, intensity).
         std::string dstNode, dstAttr, srcNode, srcAttr;
         if (SplitPlug(dst, dstNode, dstAttr) && SplitPlug(src, srcNode, srcAttr)) {
             ShaderData *dstShader = nullptr;
@@ -796,35 +854,49 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
                 const bool isAmbientPlug = (dstAttr == ".ambc" || dstAttr == ".ambientColor");
                 const bool isEmissivePlug = (dstAttr == ".it" || dstAttr == ".incandescence");
                 const bool isTransparentPlug = (dstAttr == ".tr" || dstAttr == ".transparency");
+                aiColor3D resolvedCol;
+                bool haveResolved = false;
                 auto srcIt = nodeColorAttrs.find(srcNode);
-                const aiColor3D *resolved = nullptr;
                 if (srcIt != nodeColorAttrs.end()) {
                     auto aIt = srcIt->second.find(srcAttr);
                     if (aIt != srcIt->second.end()) {
-                        resolved = &aIt->second;
+                        resolvedCol = aIt->second;
+                        haveResolved = true;
                     }
                 }
-                if (resolved != nullptr) {
+                // mib_cie_d output (S02): CIE-D from authored temperature + intensity
+                // (intensity defaults to 1 only when .S01 was omitted from ASCII).
+                if (!haveResolved && (srcAttr == ".S02" || srcAttr == ".out" || srcAttr == ".oc")) {
+                    auto uIt = mrUtils.find(srcNode);
+                    if (uIt != mrUtils.end() && uIt->second.type == "mib_cie_d" && uIt->second.hasTemperature) {
+                        const float inten = uIt->second.hasIntensity ? uIt->second.intensity : 1.f;
+                        if (EvalMibCieD(uIt->second.temperature, inten, resolvedCol)) {
+                            haveResolved = true;
+                            nodeColorAttrs[srcNode][srcAttr] = resolvedCol;
+                        }
+                    }
+                }
+                if (haveResolved) {
                     if (isDiffusePlug) {
                         dstShader->diffuse.has = true;
-                        dstShader->diffuse.v = *resolved;
+                        dstShader->diffuse.v = resolvedCol;
                         dstShader->diffuseConnectedFrom = src;
                     } else if (isSpecularPlug) {
                         dstShader->specular.has = true;
-                        dstShader->specular.v = *resolved;
+                        dstShader->specular.v = resolvedCol;
                         if (dstAttr == ".S04") {
                             dstShader->reflective.has = true;
-                            dstShader->reflective.v = *resolved;
+                            dstShader->reflective.v = resolvedCol;
                         }
                     } else if (isAmbientPlug) {
                         dstShader->ambient.has = true;
-                        dstShader->ambient.v = *resolved;
+                        dstShader->ambient.v = resolvedCol;
                     } else if (isEmissivePlug) {
                         dstShader->emissive.has = true;
-                        dstShader->emissive.v = *resolved;
+                        dstShader->emissive.v = resolvedCol;
                     } else if (isTransparentPlug) {
                         dstShader->transparent.has = true;
-                        dstShader->transparent.v = *resolved;
+                        dstShader->transparent.v = resolvedCol;
                     }
                 } else if (isDiffusePlug && !dstShader->diffuse.has) {
                     dstShader->diffuseConnectedFrom = src;
@@ -931,6 +1003,11 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
                         sh.type = type;
                         shaders.push_back(std::move(sh));
                         curShader = &shaders.back();
+                    } else if (type == "mib_cie_d") {
+                        MrUtilData u;
+                        u.type = type;
+                        mrUtils[name] = u;
+                        ++createNodeOtherCount;
                     } else {
                         // shadingEngine / utilities / other: keep curNodeName for float3 cache
                         ++createNodeOtherCount;
@@ -1006,6 +1083,27 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
         }
     }
     finishAttr();
+
+    // Late-resolve mib_cie_d -> shader color if connectAttr ran before scalars, or S02 only.
+    for (ShaderData &sh : shaders) {
+        if (sh.diffuse.has || sh.diffuseConnectedFrom.empty()) {
+            continue;
+        }
+        std::string srcNode, srcAttr;
+        if (!SplitPlug(sh.diffuseConnectedFrom, srcNode, srcAttr)) {
+            continue;
+        }
+        auto uIt = mrUtils.find(srcNode);
+        if (uIt == mrUtils.end() || uIt->second.type != "mib_cie_d" || !uIt->second.hasTemperature) {
+            continue;
+        }
+        const float inten = uIt->second.hasIntensity ? uIt->second.intensity : 1.f;
+        aiColor3D col;
+        if (EvalMibCieD(uIt->second.temperature, inten, col)) {
+            sh.diffuse.has = true;
+            sh.diffuse.v = col;
+        }
+    }
 
     // ---- Materials (default + authored shaders) ----
     std::unordered_map<std::string, unsigned int> shaderToMatIndex;
@@ -1083,6 +1181,21 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
             aiString src(sh.diffuseConnectedFrom);
             mat->AddProperty(&src, "$mat.mayaDiffuseConnectedFrom", 0, 0);
             ++materialsWithConnectedDiffuse;
+            // If driven by mib_cie_d, also record authored intensity (even when emit used 1).
+            std::string srcNode, srcAttr;
+            if (SplitPlug(sh.diffuseConnectedFrom, srcNode, srcAttr)) {
+                auto uIt = mrUtils.find(srcNode);
+                if (uIt != mrUtils.end() && uIt->second.type == "mib_cie_d") {
+                    if (uIt->second.hasTemperature) {
+                        float t = uIt->second.temperature;
+                        mat->AddProperty(&t, 1, "$mat.mayaCieTemperature", 0, 0);
+                    }
+                    if (uIt->second.hasIntensity) {
+                        float inten = uIt->second.intensity;
+                        mat->AddProperty(&inten, 1, "$mat.mayaCieIntensity", 0, 0);
+                    }
+                }
+            }
         }
 
         shaderToMatIndex[sh.name] = static_cast<unsigned int>(aiMats.size());
