@@ -43,6 +43,11 @@ __Importers__:
 - [LWO](https://en.wikipedia.org/wiki/LightWave_3D)
 - LWS
 - LXO
+- MA (Maya ASCII)
+   - **Experimental / limited:** identify + hierarchy/metadata from `createNode`.
+     Mesh `.vt`/`.ed`/`.fc` decode not yet implemented. Binary `.mb` not supported.
+     RE notes + Hydralisk fixture: [doc/MAYA.md](MAYA.md). Upstream request:
+     https://github.com/assimp/assimp/issues/3076
 - [M3D](https://bztsrc.gitlab.io/model3d)
    - **REQUIRES OPT-IN:** enable cmake options `ASSIMP_BUILD_M3D_IMPORTER`/`ASSIMP_BUILD_M3D_EXPORTER`
       - NOTE: author of `M3D` format abandoned assimp support; implementation is incomplete and buggy.

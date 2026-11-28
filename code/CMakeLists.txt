@@ -398,6 +398,11 @@ ADD_ASSIMP_IMPORTER( IQM
   AssetLib/IQM/IQMImporter.h
 )
 
+ADD_ASSIMP_IMPORTER( MA
+  AssetLib/Maya/MAImporter.cpp
+  AssetLib/Maya/MAImporter.h
+)
+
 ADD_ASSIMP_IMPORTER( IRR
   AssetLib/Irr/IRRLoader.cpp
   AssetLib/Irr/IRRLoader.h
