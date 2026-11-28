@@ -63,6 +63,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <memory>
 #include <sstream>
 #include <unordered_map>
+#include <unordered_set>
 
 #if defined(__GNUC__) || defined(__clang__)
 #include <string.h> // memmem
@@ -557,6 +558,7 @@ std::vector<ZTLImporter::CodedArray> ZTLImporter::FindCodedArrays(const char *bu
         arr.strideBytes = strideField;
         arr.codecTag = innerTag;
         arr.chunkHeaderSkip = CodecChunkHeaderSkip(innerTag);
+        arr.recordBytes = recordSize;
         arr.outerOffset = i;
         arr.innerOffset = afterCounts;
         arr.uncompressedBytes = uncompressed;
@@ -1012,6 +1014,7 @@ std::vector<ZTLImporter::DecodedSubTool> ZTLImporter::BuildSubTools(const char *
         tool.vertices = cache.verts;
         tool.faceIndices = std::move(quads);
         tool.faceCount = faceCount;
+        tool.indexedVertexCount = needVerts;
         tool.vertexArrayOffset = best->outerOffset;
         tool.faceArrayOffset = faceArr.outerOffset;
 
@@ -1031,6 +1034,7 @@ std::vector<ZTLImporter::DecodedSubTool> ZTLImporter::BuildSubTools(const char *
             if (DecodeUvArray(buffer, length, *uvArr, uvs, uvValid) && uvValid) {
                 tool.uvs = std::move(uvs);
                 tool.hasValidUVs = true;
+                tool.uvArrayOffset = uvArr->outerOffset;
             }
         }
 
@@ -1049,6 +1053,7 @@ std::vector<ZTLImporter::DecodedSubTool> ZTLImporter::BuildSubTools(const char *
             std::vector<uint32_t> groups;
             if (DecodePolygroupArray(buffer, length, *pgArr, groups)) {
                 tool.polygroups = std::move(groups);
+                tool.polygroupArrayOffset = pgArr->outerOffset;
             }
         }
 
@@ -1124,11 +1129,74 @@ void ZTLImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSy
     }
     const std::vector<DecodedSubTool> subtools = BuildSubTools(buffer.data(), buffer.size(), arrays);
 
+    // Coverage: which discovered coded-array records were paired into a SubTool vs left unused
+    // (orphan Adaptive Skin / HD point buffers, rejected UV streams, unpaired faces, ...).
+    uint64_t codedBytesTotal = 0;
+    uint64_t codedBytesUsed = 0;
+    uint64_t codedBytesUnused = 0;
+    uint64_t codedUnusedCount = 0;
+    uint64_t uvBytesTotal = 0;
+    uint64_t uvBytesAccepted = 0;
+    uint64_t vertElementsStored = 0;
+    uint64_t vertElementsIndexed = 0;
+    uint64_t unusedBytesByStride4 = 0, unusedBytesByStride8 = 0, unusedBytesByStride12 = 0, unusedBytesByStride16 = 0;
+    {
+        std::unordered_set<size_t> usedOffsets;
+        usedOffsets.reserve(subtools.size() * 4);
+        for (const DecodedSubTool &t : subtools) {
+            usedOffsets.insert(t.vertexArrayOffset);
+            usedOffsets.insert(t.faceArrayOffset);
+            if (t.uvArrayOffset != 0) {
+                usedOffsets.insert(t.uvArrayOffset);
+            }
+            if (t.polygroupArrayOffset != 0) {
+                usedOffsets.insert(t.polygroupArrayOffset);
+            }
+            vertElementsStored += static_cast<uint64_t>(t.vertices.size());
+            vertElementsIndexed += static_cast<uint64_t>(t.indexedVertexCount);
+        }
+        for (const CodedArray &a : arrays) {
+            const uint64_t rb = a.recordBytes;
+            codedBytesTotal += rb;
+            if (a.strideBytes == 8) {
+                uvBytesTotal += rb;
+            }
+            if (usedOffsets.count(a.outerOffset) != 0) {
+                codedBytesUsed += rb;
+                if (a.strideBytes == 8) {
+                    uvBytesAccepted += rb;
+                }
+            } else {
+                codedBytesUnused += rb;
+                ++codedUnusedCount;
+                if (a.strideBytes == 4) {
+                    unusedBytesByStride4 += rb;
+                } else if (a.strideBytes == 8) {
+                    unusedBytesByStride8 += rb;
+                } else if (a.strideBytes == 12) {
+                    unusedBytesByStride12 += rb;
+                } else if (a.strideBytes == 16) {
+                    unusedBytesByStride16 += rb;
+                }
+            }
+        }
+    }
+    const double codedDiscardPct =
+            (codedBytesTotal > 0) ? (100.0 * static_cast<double>(codedBytesUnused) / static_cast<double>(codedBytesTotal)) : 0.0;
+    const double uvDiscardPct =
+            (uvBytesTotal > 0) ? (100.0 * static_cast<double>(uvBytesTotal - uvBytesAccepted) / static_cast<double>(uvBytesTotal)) : 0.0;
+    const double surplusVertPct = (vertElementsStored > 0) ?
+                                          (100.0 * static_cast<double>(vertElementsStored - vertElementsIndexed) /
+                                                  static_cast<double>(vertElementsStored)) :
+                                          0.0;
+
     {
         std::ostringstream oss;
         oss << "ZTL: '" << pFile << "' version='" << (header.version.empty() ? "?" : header.version)
             << "' size=" << fileSize << " codedArrays=" << arrays.size() << " meshChunks=" << meshChunks.size()
-            << " decodedSubTools=" << subtools.size();
+            << " decodedSubTools=" << subtools.size() << " codedDiscard=" << codedDiscardPct << "% ("
+            << codedUnusedCount << " unused arrays, " << codedBytesUnused << "/" << codedBytesTotal << " B)"
+            << " uvDiscard=" << uvDiscardPct << "% surplusVertsInMeshes=" << surplusVertPct << "%";
         if (subtools.empty()) {
             oss << " - geometry decode produced no meshes";
             ASSIMP_LOG_WARN(oss.str());
@@ -1186,6 +1254,21 @@ void ZTLImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSy
         pScene->mMetaData->Add("ZTL_subToolsWithPolygroups", withPg);
         pScene->mMetaData->Add("ZTL_subToolsWithTransform", withXf);
     }
+    pScene->mMetaData->Add("ZTL_codedBytesTotal", codedBytesTotal);
+    pScene->mMetaData->Add("ZTL_codedBytesUsed", codedBytesUsed);
+    pScene->mMetaData->Add("ZTL_codedBytesUnused", codedBytesUnused);
+    pScene->mMetaData->Add("ZTL_codedUnusedArrayCount", codedUnusedCount);
+    pScene->mMetaData->Add("ZTL_codedDiscardPercent", codedDiscardPct);
+    pScene->mMetaData->Add("ZTL_uvBytesTotal", uvBytesTotal);
+    pScene->mMetaData->Add("ZTL_uvBytesAccepted", uvBytesAccepted);
+    pScene->mMetaData->Add("ZTL_uvDiscardPercent", uvDiscardPct);
+    pScene->mMetaData->Add("ZTL_vertElementsStored", vertElementsStored);
+    pScene->mMetaData->Add("ZTL_vertElementsIndexed", vertElementsIndexed);
+    pScene->mMetaData->Add("ZTL_surplusVertPercent", surplusVertPct);
+    pScene->mMetaData->Add("ZTL_unusedCodedBytesStride4", unusedBytesByStride4);
+    pScene->mMetaData->Add("ZTL_unusedCodedBytesStride8", unusedBytesByStride8);
+    pScene->mMetaData->Add("ZTL_unusedCodedBytesStride12", unusedBytesByStride12);
+    pScene->mMetaData->Add("ZTL_unusedCodedBytesStride16", unusedBytesByStride16);
 
     if (subtools.empty()) {
         pScene->mFlags |= AI_SCENE_FLAGS_INCOMPLETE;
@@ -1316,6 +1399,11 @@ void ZTLImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSy
         node->mMeshes[0] = static_cast<unsigned int>(mi);
         node->mMetaData = new aiMetadata();
         node->mMetaData->Add("ZTL_vertexCount", static_cast<uint64_t>(tool.vertices.size()));
+        node->mMetaData->Add("ZTL_indexedVertexCount", static_cast<uint64_t>(tool.indexedVertexCount));
+        node->mMetaData->Add("ZTL_surplusVertexCount",
+                static_cast<uint64_t>(tool.vertices.size() > tool.indexedVertexCount ?
+                                              tool.vertices.size() - tool.indexedVertexCount :
+                                              0));
         node->mMetaData->Add("ZTL_faceCount", static_cast<uint64_t>(tool.faceCount));
         node->mMetaData->Add("ZTL_triangleCount", static_cast<uint64_t>(mesh->mNumFaces));
         node->mMetaData->Add("ZTL_vertexArrayOffset", static_cast<uint64_t>(tool.vertexArrayOffset));
