@@ -121,8 +121,11 @@ namespace AssimpView
         // represents a texture in the tree view
         struct TextureInfo
         {
-            // texture info
-            IDirect3DTexture9** piTexture;
+            // Loaded texture for this tree entry (owned; Release on clear)
+            IDirect3DTexture9* piTexture;
+
+            // Mesh helper slot for index-0 classic types (replace/sync); else nullptr
+            IDirect3DTexture9** piMeshSlot;
 
             // Blend factor of the texture
             float fBlend;
@@ -144,6 +147,9 @@ namespace AssimpView
 
             // type of the texture
             unsigned int iType;
+
+            // texture slot index within the type
+            unsigned int iTexIndex;
         };
 
         //------------------------------------------------------------------
