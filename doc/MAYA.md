@@ -138,7 +138,8 @@ Fixture: `3D-Objekte/Blender/Hydralisk_ma/Hydralisk_ma.ma`
 | Signed edge refs: `f 3 -36943 458362 43895` → `-(index+1)` when reversed | Sample around first large `.fc` block |
 | Authored sizes ~4.45 M vt / ~8.90 M fc; largest `ArmsShape` | Per-mesh `-s` |
 | UVs rare: most SubTools have `uvst[0].uvsn="map1"` only; one small `uvsp` (`pPlaneShape1`, 165 float2) | Search + importer `MA_uvspChunkCount=1` |
-| Materials: `mia_material_x1` + `lambert2`; bindings via `connectAttr` to `*SG` | Tail nodes + `MA_meshShadingBindings` |
+| Materials: `mia_material_x1` (S00–S05 authored), `lambert2` (`.c` ← `mib_cie_d1.S02` computed) | Tail nodes + bindings |
+| mia short names: S00=`diffuse_weight`, S01=`diffuse`, S03=`reflectivity`, S04=`refl_color`, S05=`refl_gloss` | Autodesk mia attr table + MirageYM dummy-node gist |
 | No `file -r` references; no sibling `.mb` | Command count / directory |
 | Header `//` lines before first `;` must be peeled or `requires maya` is lost | Bug found while adding parser stats; fixed |
 
