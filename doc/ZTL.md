@@ -114,7 +114,8 @@ Notes:
 scan coded arrays in file order
   for each face array (stride 16):
     maxIndex = max(face indices except 0xFFFFFFFF)
-    verts = nearest preceding stride-12 array with count == maxIndex+1
+    verts = nearest preceding stride-12 with count == maxIndex+1
+            else nearest preceding with count >= maxIndex+1   [4.0 Adaptive Skin]
     uvs   = stride-8 between verts and faces with same count   [optional]
     groups= first stride-4 after faces with count == faceCount [optional]
     xform = transform marker in neighborhood                  [optional]
@@ -128,3 +129,53 @@ scan coded arrays in file order
 | `Hydralisk.ZTL` (4R3 pack) | 4.31, codec **6** | many SubTool meshes |
 | `Hydralisk_3D.ZTL` | 4.0, codec **5** | SubTool meshes (after tag-5 support) |
 | `test/models/ZTL/minimal_header.ztl` | 4.31 stub | incomplete scene, chunk metadata only |
+
+## Reverse-engineering sources
+
+There is **no official** Pixologic/Maxon `.ztl` specification. Assimp's loader is
+built from public community RE plus local probes against the Hydralisk fixtures.
+This section separates **third-party inputs** from **findings made in this work**.
+
+### Third-party / prior art (used as leads)
+
+| Source | What we took from it |
+|--------|----------------------|
+| [JensRestemeier/zbrformat](https://github.com/JensRestemeier/zbrformat) (and related notes) | TLV framing idea: `START = 0x00018003`, `END = 0x00008803`, record = tag + length |
+| [crisprintsstuff/OxyBrush](https://github.com/crisprintsstuff/OxyBrush) `crates/oxy-ztl` (`parser.rs`, `rle.rs`) | Multi-chunk PackBits decompress; planar byte-unshuffle; float vs `int32/2^20`; outer stride 12/16/4; transform signature `0x00008803×2` + scale/translation; Y/Z flip when applying transform; SubTool name tags `0x000C` / `0x000E`; preference for keeping larger vert/face buffers per named region |
+| ZBrushCentral threads on ZTL parsing (community discussion) | Confirmation that the format is undocumented; no authoritative layout beyond “tool/project binary” |
+| GoZ / public ZBrush docs (high level only) | Context that GoZ and tool files are separate pipelines; not used as a byte-level layout |
+
+OxyBrush was treated as a **MIT/Apache-licensed reference implementation** to
+cross-check decode steps. Assimp’s C++ code is a clean-room port of the
+*understood behavior*, not a line copy of the Rust crate.
+
+### Observed / derived in this Assimp work (Hydralisk probes)
+
+Fixtures: `Hydralisk.ZTL` (header `4.31`) and `Hydralisk_3D.ZTL` (header `4.0`).
+
+| Finding | How |
+|---------|-----|
+| Magic `"ZBrush File"` + `LTZ` + version string | Hex/header dump of both fixtures |
+| Outer mesh wrapper tag **3** with payload `u32 A, u32 stride, u8 1, u32 N, u32 N, u8 1` | Pattern search matching OBJ/ZTL vertex counts on `Hydralisk.ZTL` |
+| Nested codec tag **6** on 4.31 vs tag **5** on 4.0 | Side-by-side compare of first coded arrays in both files |
+| Chunk PackBits: tag **6** needs **+4** prefix, tag **5** needs **+0** | A/B decode: skip 0 vs 4 → sane AABB / face indices only for the matching skip |
+| Stride **8** UV-like arrays exist but are often invalid when Texture Off | Decode + domain filter (`[-0.25, 1.25]`); Hydralisk samples rejected |
+| Face↔vert pairing by `maxIndex+1`, with `vertCount >= need` fallback | Validated on 4.31 (exact counts); required on 4.0 Adaptive Skin / ZSphere skins where point buffers can be larger than indexed verts |
+| Polygroups as stride-4 parallel to faces | Same outer/codec envelope; IDs stored in metadata + packed `mColors[0]` |
+| Transform markers mostly identity scale on Hydralisk but still apply Y/Z flip | Scan for transform signature near SubTool ranges |
+| `Hydralisk_3D.ZTL` names (`Skin_ZSphere*`, GoZ paths) | Name-tag scan; explains non-1:1 HD buffers vs face counts |
+
+### Explicitly not claimed
+
+- Full official coverage of every ZBrush major/minor release
+- Polypaint, BPR materials, texture blobs, `.zpr` as a project container
+- That OxyBrush and Assimp will always agree on SubTool *splitting* (Assimp pairs
+  by face index range; OxyBrush also keys off name changes and “largest buffer wins”)
+
+## Pairing note (4.0 Adaptive Skin)
+
+When `maxIndex+1` does not equal a preceding stride-12 count, Assimp selects the
+nearest preceding vertex array with `elementCount >= maxIndex+1` and keeps the
+full buffer (faces simply do not reference surplus points). This was required for
+`Hydralisk_3D.ZTL` and is documented here so it is not mistaken for an invented
+vertex set.
