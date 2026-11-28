@@ -164,6 +164,8 @@ Fixtures: `Hydralisk.ZTL` (header `4.31`) and `Hydralisk_3D.ZTL` (header `4.0`).
 | Polygroups as stride-4 parallel to faces | Same outer/codec envelope; IDs stored in metadata + packed `mColors[0]` |
 | Transform markers mostly identity scale on Hydralisk but still apply Y/Z flip | Scan for transform signature near SubTool ranges |
 | `Hydralisk_3D.ZTL` names (`Skin_ZSphere*`, GoZ paths) | Name-tag scan; explains non-1:1 HD buffers vs face counts |
+| Materials/BPR/Texture/Layer/Mask as **property names** only; no valid embedded JPEG/PNG maps | ASCII marker scan + PIL on `\xff\xd8\xff` candidates (false positives inside PackBits) |
+| Byte share: ~99.7–99.9% PackBits geometry arrays; ~0.1–0.3% outside (settings/props) | Nested TLV scan; unique byte ranges of stride 12/16/8/4 coded arrays vs file size |
 
 ### Explicitly not claimed
 
@@ -171,6 +173,46 @@ Fixtures: `Hydralisk.ZTL` (header `4.31`) and `Hydralisk_3D.ZTL` (header `4.0`).
 - Polypaint, BPR materials, texture blobs, `.zpr` as a project container
 - That OxyBrush and Assimp will always agree on SubTool *splitting* (Assimp pairs
   by face index range; OxyBrush also keys off name changes and “largest buffer wins”)
+
+## Materials, textures, and unmapped share (Hydralisk probes)
+
+Measured on the two development fixtures (not a universal ZBrush guarantee).
+
+### What is in the file vs what Assimp imports
+
+| Kind | Present in fixtures? | Assimp |
+|------|----------------------|--------|
+| Polymesh verts / faces / polygroups / tool transform | yes (coded arrays) | imported |
+| UV-like stride-8 streams | yes; often invalid when Texture Off | decode + domain filter; often dropped |
+| BPR / material **UI property names** (`BPR Material Blend`, `Texture On`, `Colorize`, `UV Map Size`, …) | yes, per SubTool, in the small non-geometry region | **not** imported |
+| Layer / Mask property names | yes (settings region) | **not** imported |
+| Embedded texture **image maps** (JPEG/PNG/TIFF) | **no** valid images found; `\xff\xd8\xff` hits inside PackBits fail to open as JPEG | **not** imported |
+| Polypaint / MRGB as a clear channel | not confirmed on these fixtures (`MRGB` four-byte hits look like binary coincidence) | **not** imported |
+
+ZBrush often keeps look textures outside the tool (export pack / `.zpr` / host maps). A `.ztl` can still carry **flags and blend settings** without shipping the maps.
+
+### Byte coverage vs semantic coverage
+
+Two different questions:
+
+```text
+Hydralisk.ZTL   (4.31, ~132 MiB)
+  PackBits geometry coded arrays (stride 12/16/8/4):  ~99.7% of file bytes
+  Outside those arrays (settings / props / names):    ~0.3%
+  Of which material/texture *maps*:                   ~0  (names/flags only)
+  Stride-8 UV-like share of file:                     ~0.4%  (often rejected)
+
+Hydralisk_3D.ZTL (4.0, ~201 MiB)
+  PackBits geometry coded arrays:                     ~99.9%
+  Outside those arrays:                               ~0.1%
+  Embedded image maps:                                ~0
+  Stride-8 UV-like share of file:                     ~13%   (large; often rejected)
+```
+
+- **By file volume:** almost all bytes are geometry PackBits we already know how to decompress; only ~0.1–0.3% sits outside those arrays.
+- **By feature/channel:** materials, BPR, layers, masks, and texture maps are **unmapped** (0% of that channel class). UVs are structurally present but frequently not assigned to `aiScene` after the domain gate.
+
+So “~0.2% of the file unmapped by bytes” does **not** mean “~0.2% of ZBrush features left” — the missing look pipeline lives in that small settings slice (and often outside the `.ztl` entirely).
 
 ## Pairing note (4.0 Adaptive Skin)
 
