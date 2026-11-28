@@ -34,8 +34,8 @@ __Importers__:
 - LWS
 - LXO
 - MA (Maya ASCII)
-   - **Experimental:** transform hierarchy + polymesh `.vt`/`.ed`/`.fc` (triangulated).
-     UVs/materials/Mental Ray and binary `.mb` not supported.
+   - **Experimental:** hierarchy, polymesh `.vt`/`.ed`/`.fc`, `uvsp`/`mu` UVs,
+     lambert/mia diffuse via shadingEngine bindings. No `.mb` / file textures.
      RE notes + Hydralisk fixture: [doc/MAYA.md](MAYA.md). Upstream request:
      https://github.com/assimp/assimp/issues/3076
 - [M3D](https://bztsrc.gitlab.io/model3d)

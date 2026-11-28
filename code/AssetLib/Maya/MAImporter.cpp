@@ -67,7 +67,7 @@ static const aiImporterDesc desc = {
     "Maya ASCII Importer (experimental)",
     "",
     "",
-    "Maya ASCII .ma: transform hierarchy and polymesh .vt/.ed/.fc. See doc/MAYA.md. .mb not supported.",
+    "Maya ASCII .ma: hierarchy, polymesh .vt/.ed/.fc, uvsp/mu UVs, lambert/mia materials. See doc/MAYA.md.",
     aiImporterFlags_SupportTextFlavour,
     0,
     0,
@@ -102,6 +102,28 @@ static bool ParseDouble3(const std::string &s, aiVector3D &out) {
     }
     out = aiVector3D(static_cast<float>(a), static_cast<float>(b), static_cast<float>(c));
     return true;
+}
+
+static bool ParseFloat3(const std::string &s, aiColor3D &out) {
+    const size_t t = s.find("-type \"float3\"");
+    if (t == std::string::npos) {
+        return false;
+    }
+    const char *p = s.c_str() + t + 14;
+    float a = 0, b = 0, c = 0;
+    if (std::sscanf(p, " %f %f %f", &a, &b, &c) != 3) {
+        return false;
+    }
+    out = aiColor3D(a, b, c);
+    return true;
+}
+
+static std::string StripSuffix(const std::string &s, const char *suffix) {
+    const size_t n = std::strlen(suffix);
+    if (s.size() >= n && s.compare(s.size() - n, n, suffix) == 0) {
+        return s.substr(0, s.size() - n);
+    }
+    return {};
 }
 
 static bool IsIdentStart(char c) {
@@ -200,7 +222,8 @@ static bool IsIntToken(const std::string &t) {
 enum class AttrMode { None,
     Vt,
     Ed,
-    Fc };
+    Fc,
+    Uvsp };
 
 struct FcParseState {
     enum class Wait { Tag,
@@ -278,10 +301,16 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
 
     XformData *curXform = nullptr;
     MeshData *curMesh = nullptr;
+    ShaderData *curShader = nullptr;
     AttrMode mode = AttrMode::None;
     FcParseState fcState;
     std::vector<float> vtAcc;
     std::vector<int32_t> edAcc;
+    std::vector<float> uvAcc;
+
+    std::vector<ShaderData> shaders;
+    std::unordered_map<std::string, std::string> sgToShader; ///< shadingEngine -> surface shader
+    std::unordered_map<std::string, std::string> meshToSG; ///< mesh shape -> shadingEngine
 
     std::string mayaVersion;
     std::string product;
@@ -305,9 +334,16 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
                 e.smooth = edAcc[i + 2];
                 curMesh->edges.push_back(e);
             }
+        } else if (mode == AttrMode::Uvsp && curMesh != nullptr && uvAcc.size() >= 2) {
+            const size_t n = uvAcc.size() / 2;
+            curMesh->uvs.reserve(curMesh->uvs.size() + n);
+            for (size_t i = 0; i + 1 < uvAcc.size(); i += 2) {
+                curMesh->uvs.emplace_back(uvAcc[i], uvAcc[i + 1], 0.f);
+            }
         }
         vtAcc.clear();
         edAcc.clear();
+        uvAcc.clear();
         mode = AttrMode::None;
         fcState = FcParseState{};
     };
@@ -345,7 +381,9 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
             }
             fcState.curFace.push_back(std::stoi(tok));
             if (--fcState.remaining <= 0) {
-                curMesh->faces.push_back(std::move(fcState.curFace));
+                FaceData fd;
+                fd.edgeRefs = std::move(fcState.curFace);
+                curMesh->faces.push_back(std::move(fd));
                 fcState.curFace.clear();
                 fcState.wait = W::Tag;
             }
@@ -372,9 +410,16 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
                 break;
             }
             fcState.remaining = std::stoi(tok);
+            if (!curMesh->faces.empty()) {
+                curMesh->faces.back().uvRefs.clear();
+                curMesh->faces.back().uvRefs.reserve(static_cast<size_t>(fcState.remaining));
+            }
             fcState.wait = (fcState.remaining > 0) ? W::MuRefs : W::Tag;
             break;
         case W::MuRefs:
+            if (IsIntToken(tok) && !curMesh->faces.empty()) {
+                curMesh->faces.back().uvRefs.push_back(std::stoi(tok));
+            }
             if (--fcState.remaining <= 0) {
                 fcState.wait = W::Tag;
             }
@@ -472,6 +517,31 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
             }
             return;
         }
+        const bool hasUvsp = cmd.find(".uvsp[") != std::string::npos;
+        if (hasUvsp && curMesh != nullptr) {
+            finishAttr();
+            mode = AttrMode::Uvsp;
+            std::vector<std::string> toks;
+            // Values follow -type "float2" when present, else after the closing quote of the attr path.
+            size_t dataAt = cmd.find("-type \"float2\"");
+            if (dataAt != std::string::npos) {
+                dataAt += 14;
+            } else {
+                const size_t br = cmd.find(".uvsp[");
+                const size_t close = cmd.find(']', br);
+                dataAt = (close == std::string::npos) ? std::string::npos : close + 1;
+                if (dataAt != std::string::npos && dataAt < cmd.size() && cmd[dataAt] == '"') {
+                    ++dataAt;
+                }
+            }
+            if (dataAt != std::string::npos) {
+                Tokenize(cmd.c_str() + dataAt, cmd.c_str() + cmd.size(), toks);
+                for (const std::string &t : toks) {
+                    uvAcc.push_back(std::strtof(t.c_str(), nullptr));
+                }
+            }
+            return;
+        }
         if (isPolyFaces && curMesh != nullptr && hasFcRange) {
             finishAttr();
             mode = AttrMode::Fc;
@@ -513,6 +583,70 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
                 }
             }
         }
+
+        // Shader colors: lambert .c / .color; mia_material_x .S01 (diffuse color)
+        if (curShader != nullptr) {
+            aiColor3D col;
+            if ((cmd.find("\".c\"") != std::string::npos || cmd.find("\".color\"") != std::string::npos) &&
+                    ParseFloat3(cmd, col)) {
+                curShader->diffuse = col;
+                curShader->hasDiffuse = true;
+            } else if (curShader->type == "mia_material_x" && cmd.find("\".S01\"") != std::string::npos &&
+                       ParseFloat3(cmd, col)) {
+                curShader->diffuse = col;
+                curShader->hasDiffuse = true;
+            }
+        }
+    };
+
+    auto handleConnectAttr = [&](const std::string &cmd) {
+        // connectAttr "src" "dst" ...
+        const size_t q0 = cmd.find('"');
+        if (q0 == std::string::npos) {
+            return;
+        }
+        const size_t q1 = cmd.find('"', q0 + 1);
+        const size_t q2 = cmd.find('"', q1 == std::string::npos ? cmd.size() : q1 + 1);
+        const size_t q3 = cmd.find('"', q2 == std::string::npos ? cmd.size() : q2 + 1);
+        if (q1 == std::string::npos || q2 == std::string::npos || q3 == std::string::npos) {
+            return;
+        }
+        const std::string src = cmd.substr(q0 + 1, q1 - q0 - 1);
+        const std::string dst = cmd.substr(q2 + 1, q3 - q2 - 1);
+
+        const std::string mesh = StripSuffix(src, ".iog");
+        const std::string sgFromDsm = StripSuffix(dst, ".dsm");
+        if (!mesh.empty() && !sgFromDsm.empty()) {
+            // Drop leading ':' on default nodes (:initialShadingGroup)
+            std::string sg = sgFromDsm;
+            if (!sg.empty() && sg[0] == ':') {
+                sg.erase(0, 1);
+            }
+            meshToSG[mesh] = sg;
+            return;
+        }
+
+        const std::string shaderOc = StripSuffix(src, ".oc");
+        const std::string sgSs = StripSuffix(dst, ".ss");
+        if (!shaderOc.empty() && !sgSs.empty()) {
+            sgToShader[sgSs] = shaderOc;
+            return;
+        }
+
+        // Mental Ray mia: shader.msg -> SG.mims / .mips / .miss
+        const std::string shaderMsg = StripSuffix(src, ".msg");
+        if (!shaderMsg.empty()) {
+            std::string sg;
+            for (const char *suf : { ".mims", ".mips", ".miss" }) {
+                sg = StripSuffix(dst, suf);
+                if (!sg.empty()) {
+                    break;
+                }
+            }
+            if (!sg.empty()) {
+                sgToShader[sg] = shaderMsg;
+            }
+        }
     };
 
     // Stream file; accumulate until ';' for each MEL command (geometry cmds can be multi-MB).
@@ -542,6 +676,7 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
                     ++createNodeCount;
                     curXform = nullptr;
                     curMesh = nullptr;
+                    curShader = nullptr;
                     std::string type;
                     {
                         const char *p = one.c_str() + 11;
@@ -573,12 +708,20 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
                         m.parent = parent;
                         meshes.push_back(std::move(m));
                         curMesh = &meshes.back();
-                        // mesh may also receive setAttr; xform stays previous parent transform if any
+                    } else if (type == "lambert" || type == "phong" || type == "phongE" || type == "blinn" ||
+                               type == "mia_material_x" || type == "mia_material") {
+                        ShaderData sh;
+                        sh.name = name;
+                        sh.type = type;
+                        shaders.push_back(std::move(sh));
+                        curShader = &shaders.back();
                     } else {
-                        // other node types ignored for geometry
+                        // shadingEngine and other nodes: no current target
                     }
                 } else if (one.compare(0, 7, "setAttr") == 0) {
                     handleSetAttr(one);
+                } else if (one.compare(0, 12, "connectAttr ") == 0) {
+                    handleConnectAttr(one);
                 } else if (one.compare(0, 14, "requires maya ") == 0) {
                     const size_t q = one.find('"');
                     const size_t q2 = (q == std::string::npos) ? std::string::npos : one.find('"', q + 1);
@@ -617,11 +760,51 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
     }
     finishAttr();
 
-    // ---- Build aiMeshes from vt/ed/fc ----
+    // ---- Materials (default + authored shaders) ----
+    std::unordered_map<std::string, unsigned int> shaderToMatIndex;
+    std::vector<aiMaterial *> aiMats;
+    {
+        aiMaterial *def = new aiMaterial();
+        aiString matName("MA_Default");
+        def->AddProperty(&matName, AI_MATKEY_NAME);
+        aiMats.push_back(def);
+    }
+    for (const ShaderData &sh : shaders) {
+        aiMaterial *mat = new aiMaterial();
+        aiString matName(sh.name);
+        mat->AddProperty(&matName, AI_MATKEY_NAME);
+        if (sh.hasDiffuse) {
+            aiColor3D c = sh.diffuse;
+            mat->AddProperty(&c, 1, AI_MATKEY_COLOR_DIFFUSE);
+            mat->AddProperty(&c, 1, AI_MATKEY_BASE_COLOR);
+        }
+        shaderToMatIndex[sh.name] = static_cast<unsigned int>(aiMats.size());
+        aiMats.push_back(mat);
+    }
+
+    auto materialIndexForMesh = [&](const std::string &meshName) -> unsigned int {
+        auto sgIt = meshToSG.find(meshName);
+        if (sgIt == meshToSG.end()) {
+            return 0;
+        }
+        // initialShadingGroup / unknown SG -> default
+        auto shIt = sgToShader.find(sgIt->second);
+        if (shIt == sgToShader.end()) {
+            return 0;
+        }
+        auto mi = shaderToMatIndex.find(shIt->second);
+        if (mi == shaderToMatIndex.end()) {
+            return 0;
+        }
+        return mi->second;
+    };
+
+    // ---- Build aiMeshes from vt/ed/fc (+ optional uvsp/mu) ----
     struct BuiltMesh {
         size_t meshIndex = 0;
         std::string name;
         std::string parent;
+        bool hasUVs = false;
     };
     std::vector<BuiltMesh> built;
     std::vector<aiMesh *> aiMeshes;
@@ -629,14 +812,12 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
     uint64_t totalTris = 0;
     uint64_t totalVerts = 0;
     uint64_t facesDropped = 0;
+    uint64_t meshesWithUVs = 0;
 
     for (MeshData &md : meshes) {
         if (md.vertices.empty() || md.edges.empty() || md.faces.empty()) {
             continue;
         }
-        std::vector<aiFace> facesOut;
-        facesOut.reserve(md.faces.size() * 2);
-        std::vector<unsigned int> indexScratch;
 
         auto edgeEndpoints = [&](int32_t ref, int32_t &a, int32_t &b) -> bool {
             int32_t idx = ref;
@@ -659,7 +840,20 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
             return true;
         };
 
-        for (const std::vector<int32_t> &refs : md.faces) {
+        const bool wantUV = !md.uvs.empty();
+        std::vector<aiVector3D> outPos;
+        std::vector<aiVector3D> outUV;
+        std::vector<aiFace> facesOut;
+        outPos.reserve(wantUV ? md.faces.size() * 3 : md.vertices.size());
+        if (wantUV) {
+            outUV.reserve(md.faces.size() * 3);
+        } else {
+            outPos = md.vertices;
+        }
+        facesOut.reserve(md.faces.size() * 2);
+
+        for (const FaceData &fd : md.faces) {
+            const std::vector<int32_t> &refs = fd.edgeRefs;
             if (refs.size() < 3) {
                 ++facesDropped;
                 continue;
@@ -700,14 +894,44 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
                 ++facesDropped;
                 continue;
             }
-            // Fan triangulate
-            for (size_t k = 1; k + 1 < loop.size(); ++k) {
+
+            const bool faceHasUV = wantUV && fd.uvRefs.size() == loop.size();
+            std::vector<unsigned int> cornerIdx(loop.size());
+            if (faceHasUV) {
+                for (size_t ci = 0; ci < loop.size(); ++ci) {
+                    const int32_t uvi = fd.uvRefs[ci];
+                    if (uvi < 0 || static_cast<size_t>(uvi) >= md.uvs.size()) {
+                        ok = false;
+                        break;
+                    }
+                    cornerIdx[ci] = static_cast<unsigned int>(outPos.size());
+                    outPos.push_back(md.vertices[static_cast<size_t>(loop[ci])]);
+                    outUV.push_back(md.uvs[static_cast<size_t>(uvi)]);
+                }
+                if (!ok) {
+                    ++facesDropped;
+                    continue;
+                }
+            } else if (wantUV) {
+                // UV set present on mesh but this face has no mu — expand with (0,0)
+                for (size_t ci = 0; ci < loop.size(); ++ci) {
+                    cornerIdx[ci] = static_cast<unsigned int>(outPos.size());
+                    outPos.push_back(md.vertices[static_cast<size_t>(loop[ci])]);
+                    outUV.emplace_back(0.f, 0.f, 0.f);
+                }
+            } else {
+                for (size_t ci = 0; ci < loop.size(); ++ci) {
+                    cornerIdx[ci] = static_cast<unsigned int>(loop[ci]);
+                }
+            }
+
+            for (size_t k = 1; k + 1 < cornerIdx.size(); ++k) {
                 aiFace face;
                 face.mNumIndices = 3;
                 face.mIndices = new unsigned int[3];
-                face.mIndices[0] = static_cast<unsigned int>(loop[0]);
-                face.mIndices[1] = static_cast<unsigned int>(loop[k]);
-                face.mIndices[2] = static_cast<unsigned int>(loop[k + 1]);
+                face.mIndices[0] = cornerIdx[0];
+                face.mIndices[1] = cornerIdx[k];
+                face.mIndices[2] = cornerIdx[k + 1];
                 facesOut.push_back(face);
             }
         }
@@ -718,22 +942,29 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
 
         aiMesh *mesh = new aiMesh();
         mesh->mName.Set(md.name);
-        mesh->mMaterialIndex = 0;
+        mesh->mMaterialIndex = materialIndexForMesh(md.name);
         mesh->mPrimitiveTypes = aiPrimitiveType_TRIANGLE;
-        mesh->mNumVertices = static_cast<unsigned int>(md.vertices.size());
+        mesh->mNumVertices = static_cast<unsigned int>(outPos.size());
         mesh->mVertices = new aiVector3D[mesh->mNumVertices];
-        std::memcpy(mesh->mVertices, md.vertices.data(), sizeof(aiVector3D) * mesh->mNumVertices);
+        std::memcpy(mesh->mVertices, outPos.data(), sizeof(aiVector3D) * mesh->mNumVertices);
+        if (wantUV && outUV.size() == outPos.size()) {
+            mesh->mTextureCoords[0] = new aiVector3D[mesh->mNumVertices];
+            mesh->mNumUVComponents[0] = 2;
+            std::memcpy(mesh->mTextureCoords[0], outUV.data(), sizeof(aiVector3D) * mesh->mNumVertices);
+            ++meshesWithUVs;
+        }
         mesh->mNumFaces = static_cast<unsigned int>(facesOut.size());
         mesh->mFaces = new aiFace[mesh->mNumFaces];
         for (unsigned int fi = 0; fi < mesh->mNumFaces; ++fi) {
             mesh->mFaces[fi] = facesOut[fi];
-            facesOut[fi].mIndices = nullptr; // ownership moved
+            facesOut[fi].mIndices = nullptr;
         }
 
         BuiltMesh bm;
         bm.meshIndex = aiMeshes.size();
         bm.name = md.name;
         bm.parent = md.parent;
+        bm.hasUVs = mesh->mTextureCoords[0] != nullptr;
         built.push_back(bm);
         aiMeshes.push_back(mesh);
         totalTris += mesh->mNumFaces;
@@ -741,12 +972,10 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
     }
 
     // ---- Scene graph ----
-    pScene->mNumMaterials = 1;
-    pScene->mMaterials = new aiMaterial *[1];
-    pScene->mMaterials[0] = new aiMaterial();
-    {
-        aiString matName("MA_Default");
-        pScene->mMaterials[0]->AddProperty(&matName, AI_MATKEY_NAME);
+    pScene->mNumMaterials = static_cast<unsigned int>(aiMats.size());
+    pScene->mMaterials = new aiMaterial *[aiMats.size()];
+    for (size_t i = 0; i < aiMats.size(); ++i) {
+        pScene->mMaterials[i] = aiMats[i];
     }
 
     pScene->mNumMeshes = static_cast<unsigned int>(aiMeshes.size());
@@ -810,6 +1039,7 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
         node->mMeshes[0] = static_cast<unsigned int>(bm.meshIndex);
         node->mMetaData = new aiMetadata();
         node->mMetaData->Add("MA_nodeType", aiString("mesh"));
+        node->mMetaData->Add("MA_hasUVs", bm.hasUVs);
         if (!bm.parent.empty()) {
             node->mMetaData->Add("MA_parentName", aiString(bm.parent));
         }
@@ -871,12 +1101,17 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
     pScene->mMetaData->Add("MA_trianglesEmitted", totalTris);
     pScene->mMetaData->Add("MA_facesDropped", facesDropped);
     pScene->mMetaData->Add("MA_geometryDecoded", !aiMeshes.empty());
+    pScene->mMetaData->Add("MA_meshesWithUVs", meshesWithUVs);
+    pScene->mMetaData->Add("MA_shaderCount", static_cast<uint64_t>(shaders.size()));
+    pScene->mMetaData->Add("MA_materialCount", static_cast<uint64_t>(aiMats.size()));
+    pScene->mMetaData->Add("MA_meshShadingBindings", static_cast<uint64_t>(meshToSG.size()));
 
     {
         std::ostringstream oss;
         oss << "MA: '" << pFile << "' maya='" << (mayaVersion.empty() ? "?" : mayaVersion)
             << "' meshesEmitted=" << aiMeshes.size() << " verts=" << totalVerts << " tris=" << totalTris
-            << " facesDropped=" << facesDropped;
+            << " facesDropped=" << facesDropped << " meshesWithUVs=" << meshesWithUVs
+            << " materials=" << aiMats.size();
         ASSIMP_LOG_INFO(oss.str());
     }
 }

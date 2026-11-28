@@ -13,7 +13,16 @@ createNode mesh -n "PieceShape" -p "Piece";
 	setAttr ".vt[0:2]"  0 0 0 1 0 0 0 1 0;
 	setAttr -s 3 ".ed";
 	setAttr ".ed[0:2]"  0 1 0 1 2 0 2 0 0;
+	setAttr -s 3 ".uvst[0].uvsp[0:2]" -type "float2" 0 0 1 0 0 1 ;
 	setAttr -s 1 ".fc";
 	setAttr ".fc[0:0]" -type "polyFaces" 
 		f 3 0 1 2
+		mu 0 3 0 1 2
 		;
+createNode lambert -n "lambert1";
+	setAttr ".c" -type "float3" 1 0.2 0.1 ;
+createNode shadingEngine -n "lambert1SG";
+	setAttr ".ihi" 0;
+	setAttr ".ro" yes;
+connectAttr "lambert1.oc" "lambert1SG.ss";
+connectAttr "PieceShape.iog" "lambert1SG.dsm" -na;
