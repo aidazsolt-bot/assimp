@@ -43,8 +43,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *  Experimental importer for Pixologic/Maxon ZBrush Tool (.ztl) files.
  *
  *  The on-disk format is proprietary. This loader identifies files, parses
- *  block framing, and locates per-subtool position chunks (vertex-count
- *  markers + NV*12 byte claims). Position codec decode is still incomplete.
+ *  block framing, locates per-subtool coded arrays (positions / faces /
+ *  polygroups), and decodes PackBits + planar-unshuffle geometry.
  */
 #pragma once
 #ifndef AI_ZTL_IMPORTER_H_INCLUDED
@@ -81,25 +81,50 @@ private:
     struct BlockInfo {
         size_t offset = 0;
         uint16_t tag = 0;
-        uint32_t size = 0; ///< full record length from START through END (zbrformat/zbropen)
+        uint32_t size = 0; ///< full record length from START through END
     };
 
-    /** One subtool position payload located via duplicated NV markers. */
+    /** One coded array (outer tag 3/4 + nested tag-6 codec). */
+    struct CodedArray {
+        uint32_t elementCount = 0;
+        uint32_t strideBytes = 0; ///< 12 = float3/fixed3, 16 = face quad, 4 = polygroup, 8 = UV-like
+        size_t outerOffset = 0;
+        size_t innerOffset = 0;
+        uint32_t uncompressedBytes = 0;
+        uint32_t numChunks = 0;
+        size_t chunkSizesOffset = 0;
+        size_t chunksDataOffset = 0;
+    };
+
+    /** Legacy alias used by older metadata paths (vertex arrays only). */
     struct MeshChunk {
         uint32_t vertexCount = 0;
         size_t outerOffset = 0;
         size_t innerOffset = 0;
-        uint32_t uncompressedBytes = 0; ///< equals vertexCount * 12 when valid
-        uint16_t elementBytes = 0; ///< typically 12
-        uint16_t strideBytes = 0; ///< typically 12
-        size_t payloadOffset = 0; ///< first byte after inner 12-byte codec header
-        size_t payloadBytes = 0; ///< compressed/encoded stream length
+        uint32_t uncompressedBytes = 0;
+        uint16_t elementBytes = 0;
+        uint16_t strideBytes = 0;
+        size_t payloadOffset = 0;
+        size_t payloadBytes = 0;
+    };
+
+    struct DecodedSubTool {
+        std::string name;
+        std::vector<aiVector3D> vertices;
+        std::vector<uint32_t> faceIndices; ///< flat v0,v1,v2,v3 per face
+        uint32_t faceCount = 0;
+        size_t vertexArrayOffset = 0;
+        size_t faceArrayOffset = 0;
     };
 
     static bool LooksLikeZTL(const char *buffer, size_t length);
     static HeaderInfo ParseHeader(const char *buffer, size_t length);
     static std::vector<BlockInfo> ScanBlocks(const char *buffer, size_t length, size_t startOffset);
+    static std::vector<CodedArray> FindCodedArrays(const char *buffer, size_t length);
     static std::vector<MeshChunk> FindMeshChunks(const char *buffer, size_t length);
+    static bool DecodeVertexArray(const char *buffer, size_t length, const CodedArray &array, std::vector<aiVector3D> &out);
+    static bool DecodeFaceArray(const char *buffer, size_t length, const CodedArray &array, std::vector<uint32_t> &outQuads, uint32_t &outFaceCount);
+    static std::vector<DecodedSubTool> BuildSubTools(const char *buffer, size_t length, const std::vector<CodedArray> &arrays);
 };
 
 } // namespace Assimp

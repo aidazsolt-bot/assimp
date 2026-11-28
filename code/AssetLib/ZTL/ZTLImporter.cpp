@@ -48,16 +48,25 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "ZTLImporter.h"
 
 #include <assimp/ByteSwapper.h>
-#include <assimp/DefaultLogger.hpp>
-#include <assimp/IOSystem.hpp>
 #include <assimp/importerdesc.h>
 #include <assimp/material.h>
+#include <assimp/mesh.h>
 #include <assimp/metadata.h>
 #include <assimp/scene.h>
+#include <assimp/DefaultLogger.hpp>
+#include <assimp/IOSystem.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <sstream>
+#include <unordered_map>
+
+#if defined(__GNUC__) || defined(__clang__)
+#include <string.h> // memmem
+#endif
 
 namespace Assimp {
 namespace {
@@ -70,21 +79,30 @@ static constexpr size_t kMagicLen = sizeof(kMagic) - 1;
 static constexpr uint32_t kBlockStart = 0x00018003u;
 static constexpr uint32_t kBlockEnd = 0x00008803u;
 
-// Mesh wrapper / codec tags seen around duplicated vertex-count markers.
-static constexpr uint16_t kTagMeshOuter = 3;
+// Mesh wrapper / codec tags seen around duplicated element-count markers.
+// Tag 3 appears in ZBrush 4.x tools; tag 4 in some later / alternate layouts.
+static constexpr uint16_t kTagMeshOuterA = 3;
+static constexpr uint16_t kTagMeshOuterB = 4;
 static constexpr uint16_t kTagMeshCodec = 6;
+static constexpr uint16_t kTagNameA = 0x000c;
+static constexpr uint16_t kTagNameB = 0x000e;
+
+static constexpr uint32_t kFaceSentinel = 0xffffffffu;
+static constexpr size_t kMaxRleOutput = 512ull * 1024ull * 1024ull;
+static constexpr uint32_t kFixedPointDiv = 1048576u; // 2^20
 
 static constexpr aiImporterDesc desc = {
-        "ZBrush Tool (ZTL) Importer",
-        "",
-        "",
-        "Experimental: proprietary format; position codec incomplete.",
-        aiImporterFlags_SupportBinaryFlavour | aiImporterFlags_LimitedSupport | aiImporterFlags_Experimental,
-        0,
-        0,
-        0,
-        0,
-        "ztl" };
+    "ZBrush Tool (ZTL) Importer",
+    "",
+    "",
+    "Experimental: proprietary format; PackBits + planar-unshuffle geometry decode.",
+    aiImporterFlags_SupportBinaryFlavour | aiImporterFlags_LimitedSupport | aiImporterFlags_Experimental,
+    0,
+    0,
+    0,
+    0,
+    "ztl"
+};
 
 static uint32_t ReadU32LE(const char *p) {
     uint32_t v = 0;
@@ -97,6 +115,20 @@ static uint16_t ReadU16LE(const char *p) {
     uint16_t v = 0;
     std::memcpy(&v, p, 2);
     AI_SWAP2(v);
+    return v;
+}
+
+static float ReadF32LE(const char *p) {
+    const uint32_t bits = ReadU32LE(p);
+    float v = 0.f;
+    std::memcpy(&v, &bits, 4);
+    return v;
+}
+
+static int32_t ReadI32LE(const char *p) {
+    const uint32_t bits = ReadU32LE(p);
+    int32_t v = 0;
+    std::memcpy(&v, &bits, 4);
     return v;
 }
 
@@ -120,6 +152,162 @@ static bool RecordLooksValid(const char *buffer, size_t length, size_t offset, u
     }
     const size_t endOff = offset + static_cast<size_t>(recordSize) - 4;
     return ReadU32LE(buffer + endOff) == kBlockEnd;
+}
+
+static bool IsMeshOuterTag(uint16_t tag) {
+    return tag == kTagMeshOuterA || tag == kTagMeshOuterB;
+}
+
+/** Find next little-endian START marker (0x00018003) at or after offset. */
+static size_t FindNextBlockStart(const char *buffer, size_t length, size_t offset) {
+    static const char kPat[4] = { '\x03', '\x80', '\x01', '\x00' };
+    if (offset >= length || length < 4) {
+        return length;
+    }
+    const void *hit = nullptr;
+#if defined(__GNUC__) || defined(__clang__)
+    // memmem is a GNU extension; available on this Linux host.
+    hit = memmem(buffer + offset, length - offset, kPat, 4);
+#else
+    for (size_t i = offset; i + 4 <= length; ++i) {
+        if (std::memcmp(buffer + i, kPat, 4) == 0) {
+            hit = buffer + i;
+            break;
+        }
+    }
+#endif
+    if (hit == nullptr) {
+        return length;
+    }
+    return static_cast<size_t>(static_cast<const char *>(hit) - buffer);
+}
+
+/** PackBits-style RLE used by ZBrush coded arrays. */
+static bool RleDecompress(const char *data, size_t length, std::vector<char> &out) {
+    out.clear();
+    size_t i = 0;
+    while (i < length) {
+        const unsigned cmd = static_cast<unsigned char>(data[i++]);
+        if (cmd >= 128u) {
+            const size_t runLen = 256u - cmd;
+            if (i + runLen > length) {
+                const size_t avail = length - i;
+                if (out.size() + avail > kMaxRleOutput) {
+                    return false;
+                }
+                out.insert(out.end(), data + i, data + i + avail);
+                break;
+            }
+            if (out.size() + runLen > kMaxRleOutput) {
+                return false;
+            }
+            out.insert(out.end(), data + i, data + i + runLen);
+            i += runLen;
+        } else if (cmd > 0u) {
+            if (i >= length) {
+                break;
+            }
+            const char val = data[i++];
+            if (out.size() + cmd > kMaxRleOutput) {
+                return false;
+            }
+            out.insert(out.end(), static_cast<size_t>(cmd), val);
+        }
+    }
+    return true;
+}
+
+/** Inverse of ZBrush planar byte transpose for 32-bit lanes. */
+static void UnshufflePlanar(const char *buf, size_t bytes, std::vector<char> &out) {
+    const size_t m = bytes / 4;
+    out.assign(m * 4, 0);
+    if (m == 0) {
+        return;
+    }
+    const char *p0 = buf;
+    const char *p1 = buf + m;
+    const char *p2 = buf + 2 * m;
+    const char *p3 = buf + 3 * m;
+    for (size_t i = 0; i < m; ++i) {
+        out[i * 4 + 0] = p0[i];
+        out[i * 4 + 1] = p1[i];
+        out[i * 4 + 2] = p2[i];
+        out[i * 4 + 3] = p3[i];
+    }
+}
+
+static bool LooksLikeFloatSample(const std::vector<char> &plane, size_t count) {
+    const size_t n = std::min<size_t>(count, 20);
+    for (size_t i = 0; i < n; ++i) {
+        const float f = ReadF32LE(plane.data() + i * 4);
+        if (!std::isfinite(f) || std::fabs(f) >= 1.0e6f) {
+            return false;
+        }
+    }
+    return n > 0;
+}
+
+struct NameMarker {
+    size_t offset = 0;
+    std::string name;
+};
+
+static std::vector<NameMarker> ScanNameMarkers(const char *buffer, size_t length) {
+    std::vector<NameMarker> names;
+    for (size_t i = 0; i + 10 <= length;) {
+        i = FindNextBlockStart(buffer, length, i);
+        if (i + 10 > length) {
+            break;
+        }
+        const uint16_t tag = ReadU16LE(buffer + i + 4);
+        const uint32_t recordSize = ReadU32LE(buffer + i + 6);
+        if ((tag == kTagNameA || tag == kTagNameB) && recordSize >= 14 && recordSize < 100 &&
+                RecordLooksValid(buffer, length, i, recordSize)) {
+            size_t begin = i + 10;
+            size_t end = i + static_cast<size_t>(recordSize) - 4;
+            if (begin + 2 <= end && buffer[begin] == 0 && buffer[begin + 1] == 0) {
+                begin += 2;
+            }
+            std::string raw = ReadCString(buffer + begin, buffer + end);
+            while (!raw.empty() && (static_cast<unsigned char>(raw.back()) < 0x20 ||
+                                           static_cast<unsigned char>(raw.back()) > 0x7e)) {
+                raw.pop_back();
+            }
+            if (raw.size() >= 2 && raw != "Image" && raw.rfind("ZLights", 0) != 0 && raw.rfind("Material", 0) != 0 &&
+                    raw.find(".psd") == std::string::npos) {
+                std::string stem = raw;
+                const size_t slash = stem.find_last_of("/\\");
+                if (slash != std::string::npos) {
+                    stem = stem.substr(slash + 1);
+                }
+                if (stem.size() >= 2) {
+                    NameMarker nm;
+                    nm.offset = i;
+                    nm.name = stem;
+                    names.push_back(nm);
+                }
+            }
+        }
+        i += 4;
+    }
+    return names;
+}
+
+static std::string NameForOffset(const std::vector<NameMarker> &names, size_t offset, size_t index) {
+    std::string best;
+    for (const NameMarker &nm : names) {
+        if (nm.offset <= offset) {
+            best = nm.name;
+        } else {
+            break;
+        }
+    }
+    if (best.empty()) {
+        std::ostringstream oss;
+        oss << "ZTL_SubTool_" << index;
+        return oss.str();
+    }
+    return best;
 }
 
 } // namespace
@@ -209,9 +397,9 @@ std::vector<ZTLImporter::BlockInfo> ZTLImporter::ScanBlocks(const char *buffer, 
     }
 
     for (size_t i = startOffset; i + 10 <= length;) {
-        if (ReadU32LE(buffer + i) != kBlockStart) {
-            ++i;
-            continue;
+        i = FindNextBlockStart(buffer, length, i);
+        if (i + 10 > length) {
+            break;
         }
         BlockInfo b;
         b.offset = i;
@@ -228,104 +416,367 @@ std::vector<ZTLImporter::BlockInfo> ZTLImporter::ScanBlocks(const char *buffer, 
 }
 
 // ------------------------------------------------------------------------------------------------
-std::vector<ZTLImporter::MeshChunk> ZTLImporter::FindMeshChunks(const char *buffer, size_t length) {
-    std::vector<MeshChunk> chunks;
+std::vector<ZTLImporter::CodedArray> ZTLImporter::FindCodedArrays(const char *buffer, size_t length) {
+    std::vector<CodedArray> arrays;
     if (buffer == nullptr || length < 64) {
-        return chunks;
+        return arrays;
     }
 
-    // Pattern (Hydralisk ZBrush 4.x / companion OBJ vertex counts):
-    //   START tag=3 recordLen
+    // Outer layout (tags 3 or 4):
+    //   START tag recordLen
     //     u32 unknownA (often 1024)
-    //     u32 12
+    //     u32 strideBytes
     //     u8  1
-    //     u32 NV
-    //     u32 NV          // duplicated vertex count
-    //     u8  1           // separator before nested codec block
-    //     START tag=6 recordLen
-    //       u32 NV*12     // claimed uncompressed float3 byte count
-    //       u16 12        // element size
-    //       u16 12        // stride
+    //     u32 N
+    //     u32 N
+    //     u8  1
+    //     START tag=6 ...
+    //       u32 N*stride
+    //       u16 stride
+    //       u16 stride
     //       u32 1
-    //       [encoded payload ...]
+    //       u32 unknown (often 131064)
+    //       u32 numChunks
+    //       u32 chunkSizes[numChunks]
+    //       chunk payloads (4-byte header + PackBits each)
     //       END
     //     END
     for (size_t i = 0; i + 48 < length;) {
-        if (ReadU32LE(buffer + i) != kBlockStart) {
-            ++i;
-            continue;
+        i = FindNextBlockStart(buffer, length, i);
+        if (i + 48 >= length) {
+            break;
         }
         const uint16_t tag = ReadU16LE(buffer + i + 4);
         const uint32_t recordSize = ReadU32LE(buffer + i + 6);
-        if (tag != kTagMeshOuter || !RecordLooksValid(buffer, length, i, recordSize)) {
-            ++i;
+        if (!IsMeshOuterTag(tag) || !RecordLooksValid(buffer, length, i, recordSize)) {
+            i += 4;
             continue;
         }
 
         const size_t payload = i + 10;
-        // Layout: u32 unknownA, u32 12, u8 1, u32 NV, u32 NV, u8 1, then nested START.
         if (payload + 18 > length) {
-            ++i;
+            i += 4;
             continue;
         }
-        const uint32_t fieldTwelve = ReadU32LE(buffer + payload + 4);
+        const uint32_t strideField = ReadU32LE(buffer + payload + 4);
         const uint8_t fieldOne = static_cast<uint8_t>(buffer[payload + 8]);
-        const uint32_t nv0 = ReadU32LE(buffer + payload + 9);
-        const uint32_t nv1 = ReadU32LE(buffer + payload + 13);
+        const uint32_t n0 = ReadU32LE(buffer + payload + 9);
+        const uint32_t n1 = ReadU32LE(buffer + payload + 13);
         const uint8_t sep = static_cast<uint8_t>(buffer[payload + 17]);
-        if (fieldTwelve != 12 || fieldOne != 1 || sep != 1 || nv0 == 0 || nv0 != nv1 || nv0 > 50000000u) {
-            ++i;
+        if (fieldOne != 1 || sep != 1 || n0 == 0 || n0 != n1 || n0 > 50000000u) {
+            i += 4;
+            continue;
+        }
+        if (strideField != 4 && strideField != 8 && strideField != 12 && strideField != 16) {
+            i += 4;
             continue;
         }
 
         const size_t afterCounts = payload + 18;
-        if (afterCounts + 10 > length || ReadU32LE(buffer + afterCounts) != kBlockStart) {
-            ++i;
+        if (afterCounts + 30 > length || ReadU32LE(buffer + afterCounts) != kBlockStart) {
+            i += 4;
             continue;
         }
         const uint16_t innerTag = ReadU16LE(buffer + afterCounts + 4);
         const uint32_t innerSize = ReadU32LE(buffer + afterCounts + 6);
         if (innerTag != kTagMeshCodec || !RecordLooksValid(buffer, length, afterCounts, innerSize)) {
-            ++i;
+            i += 4;
             continue;
         }
 
         const size_t innerPayload = afterCounts + 10;
-        if (innerPayload + 12 > length) {
-            ++i;
-            continue;
-        }
         const uint32_t uncompressed = ReadU32LE(buffer + innerPayload);
         const uint16_t elem = ReadU16LE(buffer + innerPayload + 4);
         const uint16_t stride = ReadU16LE(buffer + innerPayload + 6);
         const uint32_t flag = ReadU32LE(buffer + innerPayload + 8);
-        const uint64_t expect = static_cast<uint64_t>(nv0) * 12ull;
-        if (uncompressed != expect || elem != 12 || stride != 12 || flag != 1) {
-            ++i;
+        const uint64_t expect = static_cast<uint64_t>(n0) * static_cast<uint64_t>(strideField);
+        if (uncompressed != expect || elem != strideField || stride != strideField || flag != 1) {
+            i += 4;
             continue;
         }
 
-        MeshChunk chunk;
-        chunk.vertexCount = nv0;
-        chunk.outerOffset = i;
-        chunk.innerOffset = afterCounts;
-        chunk.uncompressedBytes = uncompressed;
-        chunk.elementBytes = elem;
-        chunk.strideBytes = stride;
-        chunk.payloadOffset = innerPayload + 12;
-        // Payload runs until the inner END marker.
-        const size_t innerEnd = afterCounts + static_cast<size_t>(innerSize) - 4;
-        if (chunk.payloadOffset > innerEnd) {
-            ++i;
+        const uint32_t numChunks = ReadU32LE(buffer + innerPayload + 16);
+        if (numChunks > 100000) {
+            i += 4;
             continue;
         }
-        chunk.payloadBytes = innerEnd - chunk.payloadOffset;
-        chunks.push_back(chunk);
+        const size_t chunkSizesOffset = innerPayload + 20;
+        if (chunkSizesOffset + static_cast<size_t>(numChunks) * 4 > length) {
+            i += 4;
+            continue;
+        }
 
-        // Jump past this outer record to avoid re-scanning nested starts.
+        CodedArray arr;
+        arr.elementCount = n0;
+        arr.strideBytes = strideField;
+        arr.outerOffset = i;
+        arr.innerOffset = afterCounts;
+        arr.uncompressedBytes = uncompressed;
+        arr.numChunks = numChunks;
+        arr.chunkSizesOffset = chunkSizesOffset;
+        arr.chunksDataOffset = chunkSizesOffset + static_cast<size_t>(numChunks) * 4;
+        arrays.push_back(arr);
+
         i += static_cast<size_t>(recordSize);
     }
+    return arrays;
+}
+
+// ------------------------------------------------------------------------------------------------
+std::vector<ZTLImporter::MeshChunk> ZTLImporter::FindMeshChunks(const char *buffer, size_t length) {
+    std::vector<MeshChunk> chunks;
+    const std::vector<CodedArray> arrays = FindCodedArrays(buffer, length);
+    for (const CodedArray &arr : arrays) {
+        if (arr.strideBytes != 12) {
+            continue;
+        }
+        MeshChunk chunk;
+        chunk.vertexCount = arr.elementCount;
+        chunk.outerOffset = arr.outerOffset;
+        chunk.innerOffset = arr.innerOffset;
+        chunk.uncompressedBytes = arr.uncompressedBytes;
+        chunk.elementBytes = static_cast<uint16_t>(arr.strideBytes);
+        chunk.strideBytes = static_cast<uint16_t>(arr.strideBytes);
+        chunk.payloadOffset = arr.chunksDataOffset;
+        const size_t innerEnd = arr.innerOffset + static_cast<size_t>(ReadU32LE(buffer + arr.innerOffset + 6)) - 4;
+        chunk.payloadBytes = (chunk.payloadOffset < innerEnd) ? (innerEnd - chunk.payloadOffset) : 0;
+        chunks.push_back(chunk);
+    }
     return chunks;
+}
+
+// ------------------------------------------------------------------------------------------------
+bool ZTLImporter::DecodeVertexArray(const char *buffer, size_t length, const CodedArray &array, std::vector<aiVector3D> &out) {
+    out.clear();
+    if (array.strideBytes != 12 || array.numChunks == 0) {
+        return false;
+    }
+
+    std::vector<uint32_t> sizes(array.numChunks);
+    for (uint32_t i = 0; i < array.numChunks; ++i) {
+        sizes[i] = ReadU32LE(buffer + array.chunkSizesOffset + static_cast<size_t>(i) * 4);
+    }
+
+    out.reserve(array.elementCount);
+    size_t cPos = array.chunksDataOffset;
+    std::vector<char> decoded;
+    std::vector<char> planeX, planeY, planeZ;
+
+    for (uint32_t s : sizes) {
+        if (s == 0 || cPos + s > length) {
+            cPos += s;
+            continue;
+        }
+        if (s <= 4 || !RleDecompress(buffer + cPos + 4, s - 4, decoded)) {
+            cPos += s;
+            continue;
+        }
+        const size_t m = decoded.size() / 12;
+        if (m == 0) {
+            cPos += s;
+            continue;
+        }
+        decoded.resize(m * 12);
+        UnshufflePlanar(decoded.data(), 4 * m, planeX);
+        UnshufflePlanar(decoded.data() + 4 * m, 4 * m, planeY);
+        UnshufflePlanar(decoded.data() + 8 * m, 4 * m, planeZ);
+
+        const bool asFloat = LooksLikeFloatSample(planeX, m);
+        for (size_t i = 0; i < m; ++i) {
+            aiVector3D v;
+            if (asFloat) {
+                v.x = ReadF32LE(planeX.data() + i * 4);
+                v.y = ReadF32LE(planeY.data() + i * 4);
+                v.z = ReadF32LE(planeZ.data() + i * 4);
+            } else {
+                v.x = static_cast<float>(ReadI32LE(planeX.data() + i * 4)) / static_cast<float>(kFixedPointDiv);
+                v.y = static_cast<float>(ReadI32LE(planeY.data() + i * 4)) / static_cast<float>(kFixedPointDiv);
+                v.z = static_cast<float>(ReadI32LE(planeZ.data() + i * 4)) / static_cast<float>(kFixedPointDiv);
+            }
+            out.push_back(v);
+            if (out.size() >= array.elementCount) {
+                break;
+            }
+        }
+        cPos += s;
+        if (out.size() >= array.elementCount) {
+            break;
+        }
+    }
+
+    if (out.size() > array.elementCount) {
+        out.resize(array.elementCount);
+    }
+    return out.size() == array.elementCount;
+}
+
+// ------------------------------------------------------------------------------------------------
+bool ZTLImporter::DecodeFaceArray(const char *buffer, size_t length, const CodedArray &array, std::vector<uint32_t> &outQuads,
+        uint32_t &outFaceCount) {
+    outQuads.clear();
+    outFaceCount = 0;
+    if (array.strideBytes != 16 || array.numChunks == 0) {
+        return false;
+    }
+
+    std::vector<uint32_t> sizes(array.numChunks);
+    for (uint32_t i = 0; i < array.numChunks; ++i) {
+        sizes[i] = ReadU32LE(buffer + array.chunkSizesOffset + static_cast<size_t>(i) * 4);
+    }
+
+    outQuads.reserve(static_cast<size_t>(array.elementCount) * 4);
+    size_t cPos = array.chunksDataOffset;
+    std::vector<char> decoded;
+    std::vector<char> b0, b1, b2, b3;
+
+    for (uint32_t s : sizes) {
+        if (s == 0 || cPos + s > length) {
+            cPos += s;
+            continue;
+        }
+        if (s <= 4 || !RleDecompress(buffer + cPos + 4, s - 4, decoded)) {
+            cPos += s;
+            continue;
+        }
+        const size_t m = decoded.size() / 16;
+        if (m == 0) {
+            cPos += s;
+            continue;
+        }
+        decoded.resize(m * 16);
+        UnshufflePlanar(decoded.data(), 4 * m, b0);
+        UnshufflePlanar(decoded.data() + 4 * m, 4 * m, b1);
+        UnshufflePlanar(decoded.data() + 8 * m, 4 * m, b2);
+        UnshufflePlanar(decoded.data() + 12 * m, 4 * m, b3);
+
+        // Reject non-index payloads (first samples must look like vertex indices).
+        bool looksLikeFaces = true;
+        const size_t probe = std::min<size_t>(m, 20);
+        for (size_t i = 0; i < probe; ++i) {
+            if (ReadU32LE(b0.data() + i * 4) >= 50000000u) {
+                looksLikeFaces = false;
+                break;
+            }
+        }
+        if (!looksLikeFaces) {
+            cPos += s;
+            continue;
+        }
+
+        for (size_t i = 0; i < m; ++i) {
+            outQuads.push_back(ReadU32LE(b0.data() + i * 4));
+            outQuads.push_back(ReadU32LE(b1.data() + i * 4));
+            outQuads.push_back(ReadU32LE(b2.data() + i * 4));
+            outQuads.push_back(ReadU32LE(b3.data() + i * 4));
+            if (outQuads.size() / 4 >= array.elementCount) {
+                break;
+            }
+        }
+        cPos += s;
+        if (outQuads.size() / 4 >= array.elementCount) {
+            break;
+        }
+    }
+
+    outFaceCount = static_cast<uint32_t>(outQuads.size() / 4);
+    if (outFaceCount > array.elementCount) {
+        outFaceCount = array.elementCount;
+        outQuads.resize(static_cast<size_t>(outFaceCount) * 4);
+    }
+    return outFaceCount == array.elementCount;
+}
+
+// ------------------------------------------------------------------------------------------------
+std::vector<ZTLImporter::DecodedSubTool> ZTLImporter::BuildSubTools(const char *buffer, size_t length,
+        const std::vector<CodedArray> &arrays) {
+    std::vector<DecodedSubTool> tools;
+    const std::vector<NameMarker> names = ScanNameMarkers(buffer, length);
+
+    struct VertCache {
+        const CodedArray *array = nullptr;
+        std::vector<aiVector3D> verts;
+        bool decoded = false;
+    };
+    std::unordered_map<size_t, VertCache> vertByOffset;
+    for (const CodedArray &arr : arrays) {
+        if (arr.strideBytes == 12) {
+            VertCache cache;
+            cache.array = &arr;
+            vertByOffset.emplace(arr.outerOffset, std::move(cache));
+        }
+    }
+
+    size_t toolIndex = 0;
+    for (const CodedArray &faceArr : arrays) {
+        if (faceArr.strideBytes != 16) {
+            continue;
+        }
+
+        std::vector<uint32_t> quads;
+        uint32_t faceCount = 0;
+        if (!DecodeFaceArray(buffer, length, faceArr, quads, faceCount) || faceCount == 0) {
+            continue;
+        }
+
+        uint32_t maxIndex = 0;
+        bool any = false;
+        for (uint32_t idx : quads) {
+            if (idx == kFaceSentinel) {
+                continue;
+            }
+            any = true;
+            if (idx > maxIndex) {
+                maxIndex = idx;
+            }
+        }
+        if (!any || maxIndex == std::numeric_limits<uint32_t>::max()) {
+            continue;
+        }
+        const uint32_t needVerts = maxIndex + 1;
+
+        // Prefer nearest preceding vertex array with matching count.
+        const CodedArray *best = nullptr;
+        for (const CodedArray &vArr : arrays) {
+            if (vArr.strideBytes != 12 || vArr.outerOffset >= faceArr.outerOffset) {
+                continue;
+            }
+            if (vArr.elementCount == needVerts) {
+                best = &vArr;
+            }
+        }
+        if (best == nullptr) {
+            continue;
+        }
+
+        VertCache &cache = vertByOffset[best->outerOffset];
+        if (!cache.decoded) {
+            if (!DecodeVertexArray(buffer, length, *best, cache.verts)) {
+                continue;
+            }
+            cache.decoded = true;
+        }
+        if (cache.verts.size() < needVerts) {
+            continue;
+        }
+
+        DecodedSubTool tool;
+        {
+            std::ostringstream name;
+            name << NameForOffset(names, best->outerOffset, toolIndex);
+            // Keep node/mesh names unique even when several pieces share a SubTool label.
+            name << "_" << toolIndex;
+            tool.name = name.str();
+        }
+        tool.vertices = cache.verts;
+        tool.faceIndices = std::move(quads);
+        tool.faceCount = faceCount;
+        tool.vertexArrayOffset = best->outerOffset;
+        tool.faceArrayOffset = faceArr.outerOffset;
+        tools.push_back(std::move(tool));
+        ++toolIndex;
+    }
+
+    return tools;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -346,26 +797,49 @@ void ZTLImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSy
     }
 
     const HeaderInfo header = ParseHeader(buffer.data(), buffer.size());
-    const std::vector<BlockInfo> blocks = ScanBlocks(buffer.data(), buffer.size(), header.dataOffset);
-    const std::vector<MeshChunk> meshes = FindMeshChunks(buffer.data(), buffer.size());
+    // Full-file block scans are expensive (compressed payloads contain many false START
+    // signatures). Prefer coded-array discovery + decode for geometry.
+    const std::vector<CodedArray> arrays = FindCodedArrays(buffer.data(), buffer.size());
+    std::vector<MeshChunk> meshChunks;
+    meshChunks.reserve(arrays.size());
+    for (const CodedArray &arr : arrays) {
+        if (arr.strideBytes != 12) {
+            continue;
+        }
+        MeshChunk chunk;
+        chunk.vertexCount = arr.elementCount;
+        chunk.outerOffset = arr.outerOffset;
+        chunk.innerOffset = arr.innerOffset;
+        chunk.uncompressedBytes = arr.uncompressedBytes;
+        chunk.elementBytes = static_cast<uint16_t>(arr.strideBytes);
+        chunk.strideBytes = static_cast<uint16_t>(arr.strideBytes);
+        chunk.payloadOffset = arr.chunksDataOffset;
+        const uint32_t innerSize = ReadU32LE(buffer.data() + arr.innerOffset + 6);
+        const size_t innerEnd = arr.innerOffset + static_cast<size_t>(innerSize) - 4;
+        chunk.payloadBytes = (chunk.payloadOffset < innerEnd) ? (innerEnd - chunk.payloadOffset) : 0;
+        meshChunks.push_back(chunk);
+    }
+    const std::vector<DecodedSubTool> subtools = BuildSubTools(buffer.data(), buffer.size(), arrays);
 
     {
         std::ostringstream oss;
         oss << "ZTL: '" << pFile << "' version='" << (header.version.empty() ? "?" : header.version)
-            << "' size=" << fileSize << " blocks=" << blocks.size() << " meshChunks=" << meshes.size()
-            << " - position codec not decoded yet (chunk headers only)";
-        ASSIMP_LOG_WARN(oss.str());
+            << "' size=" << fileSize << " codedArrays=" << arrays.size() << " meshChunks=" << meshChunks.size()
+            << " decodedSubTools=" << subtools.size();
+        if (subtools.empty()) {
+            oss << " - geometry decode produced no meshes";
+            ASSIMP_LOG_WARN(oss.str());
+        } else {
+            ASSIMP_LOG_INFO(oss.str());
+        }
     }
 
-    pScene->mFlags |= AI_SCENE_FLAGS_INCOMPLETE;
     pScene->mRootNode = new aiNode();
     pScene->mRootNode->mName.Set("ZTL_Root");
-    pScene->mNumMeshes = 0;
-    pScene->mMeshes = nullptr;
     pScene->mNumMaterials = 1;
     pScene->mMaterials = new aiMaterial *[1];
     pScene->mMaterials[0] = new aiMaterial();
-    aiString matName("ZTL_Placeholder");
+    aiString matName("ZTL_Default");
     pScene->mMaterials[0]->AddProperty(&matName, AI_MATKEY_NAME);
 
     pScene->mMetaData = new aiMetadata();
@@ -373,32 +847,115 @@ void ZTLImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSy
     if (!header.version.empty()) {
         pScene->mMetaData->Add("ZTL_version", aiString(header.version));
     }
-    pScene->mMetaData->Add("ZTL_blockCount", static_cast<uint64_t>(blocks.size()));
-    pScene->mMetaData->Add("ZTL_meshChunkCount", static_cast<uint64_t>(meshes.size()));
-    pScene->mMetaData->Add("ZTL_geometryDecoded", false);
+    pScene->mMetaData->Add("ZTL_codedArrayCount", static_cast<uint64_t>(arrays.size()));
+    pScene->mMetaData->Add("ZTL_meshChunkCount", static_cast<uint64_t>(meshChunks.size()));
+    pScene->mMetaData->Add("ZTL_decodedSubToolCount", static_cast<uint64_t>(subtools.size()));
+    pScene->mMetaData->Add("ZTL_geometryDecoded", !subtools.empty());
 
-    if (!meshes.empty()) {
-        pScene->mRootNode->mNumChildren = static_cast<unsigned int>(meshes.size());
-        pScene->mRootNode->mChildren = new aiNode *[meshes.size()];
-        for (size_t mi = 0; mi < meshes.size(); ++mi) {
-            const MeshChunk &chunk = meshes[mi];
-            aiNode *node = new aiNode();
-            {
-                std::ostringstream name;
-                name << "ZTL_SubTool_" << mi;
-                node->mName.Set(name.str());
+    if (subtools.empty()) {
+        pScene->mFlags |= AI_SCENE_FLAGS_INCOMPLETE;
+        pScene->mNumMeshes = 0;
+        pScene->mMeshes = nullptr;
+
+        if (!meshChunks.empty()) {
+            pScene->mRootNode->mNumChildren = static_cast<unsigned int>(meshChunks.size());
+            pScene->mRootNode->mChildren = new aiNode *[meshChunks.size()];
+            for (size_t mi = 0; mi < meshChunks.size(); ++mi) {
+                const MeshChunk &chunk = meshChunks[mi];
+                aiNode *node = new aiNode();
+                {
+                    std::ostringstream name;
+                    name << "ZTL_SubTool_" << mi;
+                    node->mName.Set(name.str());
+                }
+                node->mParent = pScene->mRootNode;
+                node->mMetaData = new aiMetadata();
+                node->mMetaData->Add("ZTL_vertexCount", static_cast<uint64_t>(chunk.vertexCount));
+                node->mMetaData->Add("ZTL_uncompressedBytes", static_cast<uint64_t>(chunk.uncompressedBytes));
+                node->mMetaData->Add("ZTL_payloadBytes", static_cast<uint64_t>(chunk.payloadBytes));
+                node->mMetaData->Add("ZTL_elementBytes", static_cast<uint32_t>(chunk.elementBytes));
+                node->mMetaData->Add("ZTL_strideBytes", static_cast<uint32_t>(chunk.strideBytes));
+                node->mMetaData->Add("ZTL_outerOffset", static_cast<uint64_t>(chunk.outerOffset));
+                node->mMetaData->Add("ZTL_payloadOffset", static_cast<uint64_t>(chunk.payloadOffset));
+                pScene->mRootNode->mChildren[mi] = node;
             }
-            node->mParent = pScene->mRootNode;
-            node->mMetaData = new aiMetadata();
-            node->mMetaData->Add("ZTL_vertexCount", static_cast<uint64_t>(chunk.vertexCount));
-            node->mMetaData->Add("ZTL_uncompressedBytes", static_cast<uint64_t>(chunk.uncompressedBytes));
-            node->mMetaData->Add("ZTL_payloadBytes", static_cast<uint64_t>(chunk.payloadBytes));
-            node->mMetaData->Add("ZTL_elementBytes", static_cast<uint32_t>(chunk.elementBytes));
-            node->mMetaData->Add("ZTL_strideBytes", static_cast<uint32_t>(chunk.strideBytes));
-            node->mMetaData->Add("ZTL_outerOffset", static_cast<uint64_t>(chunk.outerOffset));
-            node->mMetaData->Add("ZTL_payloadOffset", static_cast<uint64_t>(chunk.payloadOffset));
-            pScene->mRootNode->mChildren[mi] = node;
         }
+        return;
+    }
+
+    pScene->mNumMeshes = static_cast<unsigned int>(subtools.size());
+    pScene->mMeshes = new aiMesh *[subtools.size()];
+    pScene->mRootNode->mNumChildren = static_cast<unsigned int>(subtools.size());
+    pScene->mRootNode->mChildren = new aiNode *[subtools.size()];
+
+    for (size_t mi = 0; mi < subtools.size(); ++mi) {
+        const DecodedSubTool &tool = subtools[mi];
+        aiMesh *mesh = new aiMesh();
+        mesh->mName.Set(tool.name);
+        mesh->mMaterialIndex = 0;
+        mesh->mPrimitiveTypes = aiPrimitiveType_TRIANGLE;
+        mesh->mNumVertices = static_cast<unsigned int>(tool.vertices.size());
+        mesh->mVertices = new aiVector3D[mesh->mNumVertices];
+        std::memcpy(mesh->mVertices, tool.vertices.data(), sizeof(aiVector3D) * mesh->mNumVertices);
+
+        // Count triangles after triangulating quads / dropping broken faces.
+        unsigned int triCount = 0;
+        for (uint32_t fi = 0; fi < tool.faceCount; ++fi) {
+            const uint32_t v0 = tool.faceIndices[fi * 4 + 0];
+            const uint32_t v1 = tool.faceIndices[fi * 4 + 1];
+            const uint32_t v2 = tool.faceIndices[fi * 4 + 2];
+            const uint32_t v3 = tool.faceIndices[fi * 4 + 3];
+            if (v0 >= mesh->mNumVertices || v1 >= mesh->mNumVertices || v2 >= mesh->mNumVertices) {
+                continue;
+            }
+            if (v3 == kFaceSentinel || v3 == v2) {
+                ++triCount;
+            } else if (v3 < mesh->mNumVertices) {
+                triCount += 2;
+            }
+        }
+        mesh->mNumFaces = triCount;
+        mesh->mFaces = new aiFace[triCount];
+        unsigned int outFace = 0;
+        for (uint32_t fi = 0; fi < tool.faceCount; ++fi) {
+            const uint32_t v0 = tool.faceIndices[fi * 4 + 0];
+            const uint32_t v1 = tool.faceIndices[fi * 4 + 1];
+            const uint32_t v2 = tool.faceIndices[fi * 4 + 2];
+            const uint32_t v3 = tool.faceIndices[fi * 4 + 3];
+            if (v0 >= mesh->mNumVertices || v1 >= mesh->mNumVertices || v2 >= mesh->mNumVertices) {
+                continue;
+            }
+            auto emitTri = [&](uint32_t a, uint32_t b, uint32_t c) {
+                aiFace &face = mesh->mFaces[outFace++];
+                face.mNumIndices = 3;
+                face.mIndices = new unsigned int[3];
+                face.mIndices[0] = a;
+                face.mIndices[1] = b;
+                face.mIndices[2] = c;
+            };
+            if (v3 == kFaceSentinel || v3 == v2) {
+                emitTri(v0, v1, v2);
+            } else if (v3 < mesh->mNumVertices) {
+                emitTri(v0, v1, v2);
+                emitTri(v0, v2, v3);
+            }
+        }
+
+        pScene->mMeshes[mi] = mesh;
+
+        aiNode *node = new aiNode();
+        node->mName.Set(tool.name);
+        node->mParent = pScene->mRootNode;
+        node->mNumMeshes = 1;
+        node->mMeshes = new unsigned int[1];
+        node->mMeshes[0] = static_cast<unsigned int>(mi);
+        node->mMetaData = new aiMetadata();
+        node->mMetaData->Add("ZTL_vertexCount", static_cast<uint64_t>(tool.vertices.size()));
+        node->mMetaData->Add("ZTL_faceCount", static_cast<uint64_t>(tool.faceCount));
+        node->mMetaData->Add("ZTL_triangleCount", static_cast<uint64_t>(mesh->mNumFaces));
+        node->mMetaData->Add("ZTL_vertexArrayOffset", static_cast<uint64_t>(tool.vertexArrayOffset));
+        node->mMetaData->Add("ZTL_faceArrayOffset", static_cast<uint64_t>(tool.faceArrayOffset));
+        pScene->mRootNode->mChildren[mi] = node;
     }
 }
 
