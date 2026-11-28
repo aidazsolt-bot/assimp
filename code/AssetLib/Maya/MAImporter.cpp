@@ -67,7 +67,7 @@ static const aiImporterDesc desc = {
     "Maya ASCII Importer (experimental)",
     "",
     "",
-    "Maya ASCII .ma: hierarchy, polymesh .vt/.ed/.fc, uvsp/mu UVs, lambert/mia materials. See doc/MAYA.md.",
+    "Maya ASCII .ma: hierarchy, polymesh .vt/.ed/.fc, uvsp/mu UVs, lambert/phong/blinn/mia colors. See doc/MAYA.md.",
     aiImporterFlags_SupportTextFlavour,
     0,
     0,
@@ -116,6 +116,44 @@ static bool ParseFloat3(const std::string &s, aiColor3D &out) {
     }
     out = aiColor3D(a, b, c);
     return true;
+}
+
+/** True when setAttr targets the exact quoted short name (e.g. ".c", ".S01"). */
+static bool AttrQuoted(const std::string &cmd, const char *attr) {
+    const std::string key = std::string("\"") + attr + "\"";
+    return cmd.find(key) != std::string::npos;
+}
+
+/** Parse `setAttr ".name" <float>` (no -type). */
+static bool ParseFloatScalar(const std::string &cmd, const char *attr, float &out) {
+    if (!AttrQuoted(cmd, attr) || cmd.find("-type ") != std::string::npos) {
+        return false;
+    }
+    const std::string key = std::string("\"") + attr + "\"";
+    const size_t p = cmd.find(key);
+    if (p == std::string::npos) {
+        return false;
+    }
+    const char *s = cmd.c_str() + p + key.size();
+    float v = 0.f;
+    if (std::sscanf(s, " %f", &v) != 1) {
+        return false;
+    }
+    out = v;
+    return true;
+}
+
+static bool SplitPlug(const std::string &plug, std::string &node, std::string &attr) {
+    const size_t dot = plug.rfind('.');
+    if (dot == std::string::npos || dot == 0 || dot + 1 >= plug.size()) {
+        return false;
+    }
+    node = plug.substr(0, dot);
+    attr = plug.substr(dot); // includes leading '.'
+    if (!node.empty() && node[0] == ':') {
+        node.erase(0, 1);
+    }
+    return !node.empty() && attr.size() >= 2;
 }
 
 static std::string StripSuffix(const std::string &s, const char *suffix) {
@@ -302,6 +340,7 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
     XformData *curXform = nullptr;
     MeshData *curMesh = nullptr;
     ShaderData *curShader = nullptr;
+    std::string curNodeName;
     AttrMode mode = AttrMode::None;
     FcParseState fcState;
     std::vector<float> vtAcc;
@@ -311,6 +350,8 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
     std::vector<ShaderData> shaders;
     std::unordered_map<std::string, std::string> sgToShader; ///< shadingEngine -> surface shader
     std::unordered_map<std::string, std::string> meshToSG; ///< mesh shape -> shadingEngine
+    /// Authored float3 plugs on any node (for resolving color connectAttr).
+    std::unordered_map<std::string, std::unordered_map<std::string, aiColor3D>> nodeColorAttrs;
 
     std::string mayaVersion;
     std::string product;
@@ -605,17 +646,85 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
             }
         }
 
-        // Shader colors: lambert .c / .color; mia_material_x .S01 (diffuse color)
+        // Cache authored float3 on the current node (any type) for connectAttr resolve.
+        aiColor3D anyCol;
+        if (!curNodeName.empty() && ParseFloat3(cmd, anyCol)) {
+            for (const char *a : { ".c", ".color", ".S01", ".S02", ".S04", ".ambc", ".sc", ".it", ".tr" }) {
+                if (AttrQuoted(cmd, a)) {
+                    nodeColorAttrs[curNodeName][a] = anyCol;
+                    break;
+                }
+            }
+        }
+
+        // Surface-shader color / scalar channels (only when values are authored).
         if (curShader != nullptr) {
             aiColor3D col;
-            if ((cmd.find("\".c\"") != std::string::npos || cmd.find("\".color\"") != std::string::npos) &&
-                    ParseFloat3(cmd, col)) {
-                curShader->diffuse = col;
-                curShader->hasDiffuse = true;
-            } else if (curShader->type == "mia_material_x" && cmd.find("\".S01\"") != std::string::npos &&
-                       ParseFloat3(cmd, col)) {
-                curShader->diffuse = col;
-                curShader->hasDiffuse = true;
+            float f = 0.f;
+            const bool isMia = (curShader->type == "mia_material_x" || curShader->type == "mia_material");
+
+            if ((AttrQuoted(cmd, ".c") || AttrQuoted(cmd, ".color")) && ParseFloat3(cmd, col)) {
+                curShader->diffuse.has = true;
+                curShader->diffuse.v = col;
+            }
+            if ((AttrQuoted(cmd, ".ambc") || AttrQuoted(cmd, ".ambientColor")) && ParseFloat3(cmd, col)) {
+                curShader->ambient.has = true;
+                curShader->ambient.v = col;
+            }
+            if ((AttrQuoted(cmd, ".sc") || AttrQuoted(cmd, ".specularColor")) && ParseFloat3(cmd, col)) {
+                curShader->specular.has = true;
+                curShader->specular.v = col;
+            }
+            if ((AttrQuoted(cmd, ".it") || AttrQuoted(cmd, ".incandescence")) && ParseFloat3(cmd, col)) {
+                curShader->emissive.has = true;
+                curShader->emissive.v = col;
+            }
+            if ((AttrQuoted(cmd, ".tr") || AttrQuoted(cmd, ".transparency")) && ParseFloat3(cmd, col)) {
+                curShader->transparent.has = true;
+                curShader->transparent.v = col;
+            }
+            if (AttrQuoted(cmd, ".rfl") && ParseFloatScalar(cmd, ".rfl", f)) {
+                curShader->reflectivity.has = true;
+                curShader->reflectivity.v = f;
+            } else if (AttrQuoted(cmd, ".reflectivity") && ParseFloatScalar(cmd, ".reflectivity", f)) {
+                curShader->reflectivity.has = true;
+                curShader->reflectivity.v = f;
+            }
+            if (AttrQuoted(cmd, ".cp") && ParseFloatScalar(cmd, ".cp", f)) {
+                curShader->shininess.has = true;
+                curShader->shininess.v = f;
+            } else if (AttrQuoted(cmd, ".cosinePower") && ParseFloatScalar(cmd, ".cosinePower", f)) {
+                curShader->shininess.has = true;
+                curShader->shininess.v = f;
+            }
+
+            // mia_material_x short names (Mental Ray architectural):
+            // S00 diffuse_weight, S01 diffuse, S03 reflectivity, S04 refl_color, S05 refl_gloss
+            if (isMia) {
+                if (AttrQuoted(cmd, ".S01") && ParseFloat3(cmd, col)) {
+                    curShader->diffuse.has = true;
+                    curShader->diffuse.v = col;
+                }
+                if (AttrQuoted(cmd, ".S04") && ParseFloat3(cmd, col)) {
+                    curShader->reflective.has = true;
+                    curShader->reflective.v = col;
+                    if (!curShader->specular.has) {
+                        curShader->specular.has = true;
+                        curShader->specular.v = col;
+                    }
+                }
+                if (ParseFloatScalar(cmd, ".S00", f)) {
+                    curShader->diffuseWeight.has = true;
+                    curShader->diffuseWeight.v = f;
+                }
+                if (ParseFloatScalar(cmd, ".S03", f)) {
+                    curShader->reflectivity.has = true;
+                    curShader->reflectivity.v = f;
+                }
+                if (ParseFloatScalar(cmd, ".S05", f)) {
+                    curShader->reflGloss.has = true;
+                    curShader->reflGloss.v = f;
+                }
             }
         }
     };
@@ -666,6 +775,60 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
             }
             if (!sg.empty()) {
                 sgToShader[sg] = shaderMsg;
+                return;
+            }
+        }
+
+        // Color plug wiring: resolve only when the source plug has an authored float3.
+        // Computed outputs (e.g. mib_cie_d.S02) stay unresolved - no invent.
+        std::string dstNode, dstAttr, srcNode, srcAttr;
+        if (SplitPlug(dst, dstNode, dstAttr) && SplitPlug(src, srcNode, srcAttr)) {
+            ShaderData *dstShader = nullptr;
+            for (ShaderData &sh : shaders) {
+                if (sh.name == dstNode) {
+                    dstShader = &sh;
+                    break;
+                }
+            }
+            if (dstShader != nullptr) {
+                const bool isDiffusePlug = (dstAttr == ".c" || dstAttr == ".color" || dstAttr == ".S01");
+                const bool isSpecularPlug = (dstAttr == ".sc" || dstAttr == ".specularColor" || dstAttr == ".S04");
+                const bool isAmbientPlug = (dstAttr == ".ambc" || dstAttr == ".ambientColor");
+                const bool isEmissivePlug = (dstAttr == ".it" || dstAttr == ".incandescence");
+                const bool isTransparentPlug = (dstAttr == ".tr" || dstAttr == ".transparency");
+                auto srcIt = nodeColorAttrs.find(srcNode);
+                const aiColor3D *resolved = nullptr;
+                if (srcIt != nodeColorAttrs.end()) {
+                    auto aIt = srcIt->second.find(srcAttr);
+                    if (aIt != srcIt->second.end()) {
+                        resolved = &aIt->second;
+                    }
+                }
+                if (resolved != nullptr) {
+                    if (isDiffusePlug) {
+                        dstShader->diffuse.has = true;
+                        dstShader->diffuse.v = *resolved;
+                        dstShader->diffuseConnectedFrom = src;
+                    } else if (isSpecularPlug) {
+                        dstShader->specular.has = true;
+                        dstShader->specular.v = *resolved;
+                        if (dstAttr == ".S04") {
+                            dstShader->reflective.has = true;
+                            dstShader->reflective.v = *resolved;
+                        }
+                    } else if (isAmbientPlug) {
+                        dstShader->ambient.has = true;
+                        dstShader->ambient.v = *resolved;
+                    } else if (isEmissivePlug) {
+                        dstShader->emissive.has = true;
+                        dstShader->emissive.v = *resolved;
+                    } else if (isTransparentPlug) {
+                        dstShader->transparent.has = true;
+                        dstShader->transparent.v = *resolved;
+                    }
+                } else if (isDiffusePlug && !dstShader->diffuse.has) {
+                    dstShader->diffuseConnectedFrom = src;
+                }
             }
         }
     };
@@ -727,6 +890,7 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
                     curXform = nullptr;
                     curMesh = nullptr;
                     curShader = nullptr;
+                    curNodeName.clear();
                     std::string type;
                     {
                         const char *p = one.c_str() + 11;
@@ -746,6 +910,7 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
                         ++createNodeOtherCount;
                         continue;
                     }
+                    curNodeName = name;
                     if (type == "transform") {
                         XformData xf;
                         xf.name = name;
@@ -767,7 +932,7 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
                         shaders.push_back(std::move(sh));
                         curShader = &shaders.back();
                     } else {
-                        // shadingEngine and other nodes: no current target
+                        // shadingEngine / utilities / other: keep curNodeName for float3 cache
                         ++createNodeOtherCount;
                     }
                 } else if (one.compare(0, 7, "setAttr") == 0) {
@@ -845,6 +1010,9 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
     // ---- Materials (default + authored shaders) ----
     std::unordered_map<std::string, unsigned int> shaderToMatIndex;
     std::vector<aiMaterial *> aiMats;
+    uint64_t materialsWithDiffuse = 0;
+    uint64_t materialsWithSpecular = 0;
+    uint64_t materialsWithConnectedDiffuse = 0;
     {
         aiMaterial *def = new aiMaterial();
         aiString matName("MA_Default");
@@ -855,11 +1023,68 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
         aiMaterial *mat = new aiMaterial();
         aiString matName(sh.name);
         mat->AddProperty(&matName, AI_MATKEY_NAME);
-        if (sh.hasDiffuse) {
-            aiColor3D c = sh.diffuse;
+        {
+            aiString shType(sh.type);
+            mat->AddProperty(&shType, "$mat.mayaShaderType", 0, 0);
+        }
+
+        if (sh.diffuse.has) {
+            aiColor3D c = sh.diffuse.v;
+            // mia: diffuse_weight (S00) multiplies authored diffuse color when both present.
+            if (sh.diffuseWeight.has) {
+                c.r *= sh.diffuseWeight.v;
+                c.g *= sh.diffuseWeight.v;
+                c.b *= sh.diffuseWeight.v;
+            }
             mat->AddProperty(&c, 1, AI_MATKEY_COLOR_DIFFUSE);
             mat->AddProperty(&c, 1, AI_MATKEY_BASE_COLOR);
+            ++materialsWithDiffuse;
         }
+        if (sh.ambient.has) {
+            aiColor3D c = sh.ambient.v;
+            mat->AddProperty(&c, 1, AI_MATKEY_COLOR_AMBIENT);
+        }
+        if (sh.specular.has) {
+            aiColor3D c = sh.specular.v;
+            mat->AddProperty(&c, 1, AI_MATKEY_COLOR_SPECULAR);
+            ++materialsWithSpecular;
+        }
+        if (sh.emissive.has) {
+            aiColor3D c = sh.emissive.v;
+            mat->AddProperty(&c, 1, AI_MATKEY_COLOR_EMISSIVE);
+        }
+        if (sh.reflective.has) {
+            aiColor3D c = sh.reflective.v;
+            mat->AddProperty(&c, 1, AI_MATKEY_COLOR_REFLECTIVE);
+        }
+        if (sh.transparent.has) {
+            aiColor3D c = sh.transparent.v;
+            mat->AddProperty(&c, 1, AI_MATKEY_COLOR_TRANSPARENT);
+            const float opacity = 1.f - (c.r + c.g + c.b) / 3.f;
+            mat->AddProperty(&opacity, 1, AI_MATKEY_OPACITY);
+        }
+        if (sh.reflectivity.has) {
+            float r = sh.reflectivity.v;
+            mat->AddProperty(&r, 1, AI_MATKEY_REFLECTIVITY);
+        }
+        if (sh.shininess.has) {
+            float s = sh.shininess.v;
+            mat->AddProperty(&s, 1, AI_MATKEY_SHININESS);
+        }
+        if (sh.diffuseWeight.has) {
+            float w = sh.diffuseWeight.v;
+            mat->AddProperty(&w, 1, "$mat.mayaDiffuseWeight", 0, 0);
+        }
+        if (sh.reflGloss.has) {
+            float g = sh.reflGloss.v;
+            mat->AddProperty(&g, 1, "$mat.mayaReflGloss", 0, 0);
+        }
+        if (!sh.diffuseConnectedFrom.empty()) {
+            aiString src(sh.diffuseConnectedFrom);
+            mat->AddProperty(&src, "$mat.mayaDiffuseConnectedFrom", 0, 0);
+            ++materialsWithConnectedDiffuse;
+        }
+
         shaderToMatIndex[sh.name] = static_cast<unsigned int>(aiMats.size());
         aiMats.push_back(mat);
     }
@@ -1252,6 +1477,9 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
     pScene->mMetaData->Add("MA_meshesWithUVs", meshesWithUVs);
     pScene->mMetaData->Add("MA_shaderCount", static_cast<uint64_t>(shaders.size()));
     pScene->mMetaData->Add("MA_materialCount", static_cast<uint64_t>(aiMats.size()));
+    pScene->mMetaData->Add("MA_materialsWithDiffuse", materialsWithDiffuse);
+    pScene->mMetaData->Add("MA_materialsWithSpecular", materialsWithSpecular);
+    pScene->mMetaData->Add("MA_materialsWithConnectedDiffuse", materialsWithConnectedDiffuse);
     pScene->mMetaData->Add("MA_meshShadingBindings", static_cast<uint64_t>(meshToSG.size()));
 
     {
@@ -1261,7 +1489,8 @@ void MAImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSys
             << " vt/ed/fcChunks=" << vtChunkCount << "/" << edChunkCount << "/" << fcChunkCount
             << " meshesEmitted=" << aiMeshes.size() << " verts=" << totalVerts << " tris=" << totalTris
             << " facesDropped=" << facesDropped << " (" << faceDiscardPct << "%)"
-            << " meshesWithUVs=" << meshesWithUVs << " materials=" << aiMats.size();
+            << " meshesWithUVs=" << meshesWithUVs << " materials=" << aiMats.size()
+            << " withDiffuse=" << materialsWithDiffuse << " withSpecular=" << materialsWithSpecular;
         ASSIMP_LOG_INFO(oss.str());
     }
 }
