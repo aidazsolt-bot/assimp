@@ -402,6 +402,61 @@ int CMaterialManager::FindValidPath(aiString* p_szString)
     return 1;
 }
 //-------------------------------------------------------------------------------
+// Create a D3D texture from an aiScene embedded texture. Returns false if decode fails.
+static bool CreateD3DTextureFromEmbedded(IDirect3DTexture9** p_ppiOut, const aiTexture* emb,
+        const char* szLabel) {
+    ai_assert(nullptr != p_ppiOut);
+    ai_assert(nullptr != emb);
+
+    if (0 == emb->mHeight) {
+        D3DXIMAGE_INFO info;
+        if (FAILED(D3DXCreateTextureFromFileInMemoryEx(g_piDevice,
+                emb->pcData,
+                emb->mWidth,
+                D3DX_DEFAULT,
+                D3DX_DEFAULT,
+                1,
+                D3DUSAGE_AUTOGENMIPMAP,
+                D3DFMT_UNKNOWN,
+                D3DPOOL_MANAGED,
+                D3DX_DEFAULT,
+                D3DX_DEFAULT,
+                0,
+                &info,
+                nullptr,
+                p_ppiOut))) {
+            std::string sz = "[ERROR] Unable to load embedded texture (#1): ";
+            sz.append(szLabel ? szLabel : "?");
+            CLogDisplay::Instance().AddEntry(sz, D3DCOLOR_ARGB(0xFF, 0xFF, 0x0, 0x0));
+            return false;
+        }
+        return true;
+    }
+
+    if (FAILED(g_piDevice->CreateTexture(
+            emb->mWidth,
+            emb->mHeight,
+            0, D3DUSAGE_AUTOGENMIPMAP, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, p_ppiOut, nullptr))) {
+        std::string sz = "[ERROR] Unable to load embedded texture (#2): ";
+        sz.append(szLabel ? szLabel : "?");
+        CLogDisplay::Instance().AddEntry(sz, D3DCOLOR_ARGB(0xFF, 0xFF, 0x0, 0x0));
+        return false;
+    }
+
+    D3DLOCKED_RECT sLock;
+    (*p_ppiOut)->LockRect(0, &sLock, nullptr, 0);
+    const aiTexel* pcData = emb->pcData;
+    for (unsigned int y = 0; y < emb->mHeight; ++y) {
+        memcpy(sLock.pBits, pcData, emb->mWidth * sizeof(aiTexel));
+        sLock.pBits = (char*)sLock.pBits + sLock.Pitch;
+        pcData += emb->mWidth;
+    }
+    (*p_ppiOut)->UnlockRect(0);
+    (*p_ppiOut)->GenerateMipSubLevels();
+    return true;
+}
+
+//-------------------------------------------------------------------------------
 int CMaterialManager::LoadTexture(IDirect3DTexture9** p_ppiOut,aiString* szPath)
 {
     ai_assert(nullptr != p_ppiOut);
@@ -417,90 +472,58 @@ int CMaterialManager::LoadTexture(IDirect3DTexture9** p_ppiOut,aiString* szPath)
         return 1;
     }
 
-    // first get a valid path to the texture
-    if( 5 == FindValidPath(szPath))
-    {
-        // embedded file. Find its index
-        unsigned int iIndex = atoi(szPath->data+1);
-        if (iIndex < g_pcAsset->pcScene->mNumTextures)
-        {
-            if (0 == g_pcAsset->pcScene->mTextures[iIndex]->mHeight)
-            {
-                // it is an embedded file ... don't need the file format hint,
-                // simply let D3DX load the file
-                D3DXIMAGE_INFO info;
-                if (FAILED(D3DXCreateTextureFromFileInMemoryEx(g_piDevice,
-                    g_pcAsset->pcScene->mTextures[iIndex]->pcData,
-                    g_pcAsset->pcScene->mTextures[iIndex]->mWidth,
-                    D3DX_DEFAULT,
-                    D3DX_DEFAULT,
-                    1,
-                    D3DUSAGE_AUTOGENMIPMAP,
-                    D3DFMT_UNKNOWN,
-                    D3DPOOL_MANAGED,
-                    D3DX_DEFAULT,
-                    D3DX_DEFAULT,
-                    0,
-                    &info,
-                    nullptr,
-                    p_ppiOut)))
-                {
-                    std::string sz = "[ERROR] Unable to load embedded texture (#1): ";
-                    sz.append(szPath->data);
-                    CLogDisplay::Instance().AddEntry(sz,D3DCOLOR_ARGB(0xFF,0xFF,0x0,0x0));
-
-                    this->SetDefaultTexture(p_ppiOut);
-                    return 1;
-                }
-            }
-            else
-            {
-                // fill a new texture ...
-                if(FAILED(g_piDevice->CreateTexture(
-                    g_pcAsset->pcScene->mTextures[iIndex]->mWidth,
-                    g_pcAsset->pcScene->mTextures[iIndex]->mHeight,
-                    0,D3DUSAGE_AUTOGENMIPMAP,D3DFMT_A8R8G8B8,D3DPOOL_MANAGED,p_ppiOut,nullptr)))
-                {
-                    std::string sz = "[ERROR] Unable to load embedded texture (#2): ";
-                    sz.append(szPath->data);
-                    CLogDisplay::Instance().AddEntry(sz,D3DCOLOR_ARGB(0xFF,0xFF,0x0,0x0));
-
-                    this->SetDefaultTexture(p_ppiOut);
-                    return 1;
-                }
-
-                // now copy the data to it ... (assume non pow2 to be supported)
-                D3DLOCKED_RECT sLock;
-                (*p_ppiOut)->LockRect(0,&sLock,nullptr,0);
-
-                const aiTexel* pcData = g_pcAsset->pcScene->mTextures[iIndex]->pcData;
-
-                for (unsigned int y = 0; y < g_pcAsset->pcScene->mTextures[iIndex]->mHeight;++y)
-                {
-                    memcpy(sLock.pBits,pcData,g_pcAsset->pcScene->mTextures[iIndex]->
-                        mWidth *sizeof(aiTexel));
-                    sLock.pBits = (char*)sLock.pBits + sLock.Pitch;
-                    pcData += g_pcAsset->pcScene->mTextures[iIndex]->mWidth;
-                }
-                (*p_ppiOut)->UnlockRect(0);
-                (*p_ppiOut)->GenerateMipSubLevels();
-            }
-            sCachedTextures[s] = *p_ppiOut;
-            (*p_ppiOut)->AddRef();
-            return 1;
-        }
-        else
-        {
-            std::string sz = "[ERROR] Invalid index for embedded texture: ";
-            sz.append(szPath->data);
-            CLogDisplay::Instance().AddEntry(sz,D3DCOLOR_ARGB(0xFF,0xFF,0x0,0x0));
-
-            SetDefaultTexture(p_ppiOut);
-            return 1;
-        }
+    if (!g_pcAsset || !g_pcAsset->pcScene) {
+        SetDefaultTexture(p_ppiOut);
+        return 1;
     }
 
-    // then call D3DX to load the texture
+    // Resolve embedded textures before external file IO:
+    // - Mat slot "*N" (glTF / BLEND / …)
+    // - Mat slot still naming the original path while bytes live in mTextures[] (FBX)
+    const aiTexture* emb = nullptr;
+    if ('*' == szPath->data[0]) {
+        const int iIndex = atoi(szPath->data + 1);
+        if (iIndex >= 0 && static_cast<unsigned>(iIndex) < g_pcAsset->pcScene->mNumTextures) {
+            emb = g_pcAsset->pcScene->mTextures[iIndex];
+        } else {
+            std::string sz = "[ERROR] Invalid index for embedded texture: ";
+            sz.append(szPath->data);
+            CLogDisplay::Instance().AddEntry(sz, D3DCOLOR_ARGB(0xFF, 0xFF, 0x0, 0x0));
+            SetDefaultTexture(p_ppiOut);
+            sCachedTextures[s] = *p_ppiOut;
+            if (*p_ppiOut) {
+                (*p_ppiOut)->AddRef();
+            }
+            return 1;
+        }
+    } else {
+        emb = g_pcAsset->pcScene->GetEmbeddedTexture(szPath->data);
+    }
+
+    if (emb) {
+        if (!CreateD3DTextureFromEmbedded(p_ppiOut, emb, szPath->data)) {
+            SetDefaultTexture(p_ppiOut);
+        }
+        sCachedTextures[s] = *p_ppiOut;
+        if (*p_ppiOut) {
+            (*p_ppiOut)->AddRef();
+        }
+        return 1;
+    }
+
+    // External file: only the checker / red-X default when the file is missing or unloadable.
+    if (0 == FindValidPath(szPath)) {
+        std::string sz = "[ERROR] Unable to load texture: ";
+        sz.append(s);
+        CLogDisplay::Instance().AddEntry(sz, D3DCOLOR_ARGB(0xFF, 0xFF, 0x0, 0x0));
+        SetDefaultTexture(p_ppiOut);
+        sCachedTextures[s] = *p_ppiOut;
+        if (*p_ppiOut) {
+            (*p_ppiOut)->AddRef();
+        }
+        return 1;
+    }
+
     if (FAILED(D3DXCreateTextureFromFileEx(
         g_piDevice,
         szPath->data,
@@ -517,7 +540,6 @@ int CMaterialManager::LoadTexture(IDirect3DTexture9** p_ppiOut,aiString* szPath)
         nullptr,
         p_ppiOut)))
     {
-        // error ... use the default texture instead
         std::string sz = "[ERROR] Unable to load texture: ";
         sz.append(szPath->data);
         CLogDisplay::Instance().AddEntry(sz,D3DCOLOR_ARGB(0xFF,0xFF,0x0,0x0));
@@ -525,7 +547,9 @@ int CMaterialManager::LoadTexture(IDirect3DTexture9** p_ppiOut,aiString* szPath)
         this->SetDefaultTexture(p_ppiOut);
     }
     sCachedTextures[s] = *p_ppiOut;
-    (*p_ppiOut)->AddRef();
+    if (*p_ppiOut) {
+        (*p_ppiOut)->AddRef();
+    }
 
     return 1;
 }
