@@ -95,3 +95,66 @@ TEST(utTextureTransform, uvTransformPropertyShorterThanTheTransform) {
 
     SUCCEED();
 }
+
+TEST(utTextureTransform, sharedUV0IdentityAndScaledKeepSourceChannel) {
+    // Tiger-style: Diffuse samples UV0 untransformed, Normals sample UV0 with
+    // scale. TransformUVCoords must keep the untransformed UV0 intact while
+    // writing the scaled set to another channel (not free UV0 before copy).
+    auto *mat = new aiMaterial;
+    aiString diffPath("diffuse.png");
+    aiString nrmPath("normal.png");
+    mat->AddProperty(&diffPath, AI_MATKEY_TEXTURE_DIFFUSE(0));
+    mat->AddProperty(&nrmPath, AI_MATKEY_TEXTURE_NORMALS(0));
+    int uv0 = 0;
+    mat->AddProperty(&uv0, 1, AI_MATKEY_UVWSRC_DIFFUSE(0));
+    mat->AddProperty(&uv0, 1, AI_MATKEY_UVWSRC_NORMALS(0));
+    aiUVTransform nrmTrafo;
+    nrmTrafo.mScaling = aiVector2D(0.05f, 0.05f);
+    mat->AddProperty(&nrmTrafo, 1, AI_MATKEY_UVTRANSFORM_NORMALS(0));
+
+    auto *mesh = new aiMesh;
+    mesh->mNumVertices = 3;
+    mesh->mVertices = new aiVector3D[3]{
+            { 0.f, 0.f, 0.f }, { 1.f, 0.f, 0.f }, { 0.f, 1.f, 0.f }
+    };
+    mesh->mNumFaces = 1;
+    mesh->mFaces = new aiFace[1];
+    mesh->mFaces[0].mNumIndices = 3;
+    mesh->mFaces[0].mIndices = new unsigned int[3]{ 0, 1, 2 };
+    mesh->mMaterialIndex = 0;
+    mesh->mTextureCoords[0] = new aiVector3D[3]{
+            { 0.2f, 0.3f, 0.f }, { 0.8f, 0.3f, 0.f }, { 0.5f, 0.9f, 0.f }
+    };
+    mesh->mNumUVComponents[0] = 2;
+
+    auto *scene = new aiScene;
+    scene->mNumMaterials = 1;
+    scene->mMaterials = new aiMaterial *[1]{ mat };
+    scene->mNumMeshes = 1;
+    scene->mMeshes = new aiMesh *[1]{ mesh };
+    scene->mRootNode = new aiNode;
+    scene->mRootNode->mNumMeshes = 1;
+    scene->mRootNode->mMeshes = new unsigned int[1]{ 0 };
+
+    Importer importer;
+    TextureTransformStep step;
+    step.SetupProperties(&importer);
+    step.Execute(scene);
+
+    ASSERT_NE(nullptr, mesh->mTextureCoords[0]);
+    EXPECT_FLOAT_EQ(0.2f, mesh->mTextureCoords[0][0].x);
+    EXPECT_FLOAT_EQ(0.3f, mesh->mTextureCoords[0][0].y);
+    EXPECT_FLOAT_EQ(0.8f, mesh->mTextureCoords[0][1].x);
+    EXPECT_FLOAT_EQ(0.5f, mesh->mTextureCoords[0][2].x);
+
+    // Scaled channel must exist and differ from identity UV0
+    ASSERT_NE(nullptr, mesh->mTextureCoords[1]);
+    EXPECT_NEAR(0.5f + (0.2f - 0.5f) * 0.05f, mesh->mTextureCoords[1][0].x, 1e-4f);
+    EXPECT_NEAR(0.5f + (0.3f - 0.5f) * 0.05f, mesh->mTextureCoords[1][0].y, 1e-4f);
+
+    int nrmUV = -1;
+    ASSERT_EQ(AI_SUCCESS, mat->Get(AI_MATKEY_UVWSRC_NORMALS(0), nrmUV));
+    EXPECT_EQ(1, nrmUV);
+
+    delete scene;
+}
