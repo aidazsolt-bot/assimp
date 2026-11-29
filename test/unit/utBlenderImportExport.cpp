@@ -370,4 +370,10 @@ TEST(utBlenderImporter, shaderNetworkOutputTargetAndFlags) {
     EXPECT_NE(nullptr, std::strstr(j, "\"name\":\"Displacement\""));
     EXPECT_NE(nullptr, std::strstr(j, "\"name\":\"Thickness\""));
     EXPECT_NE(nullptr, std::strstr(j, "\"toSock\":\"Surface\""));
+
+    ASSERT_NE(0, aiSceneHasSceneSidecar(scene));
+    const aiSceneSidecar *ssc = aiGetSceneSidecar(scene);
+    ASSERT_NE(nullptr, ssc);
+    ASSERT_NE(nullptr, ssc->mExtensionsJson);
+    EXPECT_NE(nullptr, std::strstr(ssc->mExtensionsJson, "\"lineStyles\""));
 }

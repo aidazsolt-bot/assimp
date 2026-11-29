@@ -415,6 +415,12 @@ struct ConversionData {
 
     /** Compact BLEND_scene.worldEnv JSON object (Presence - omit when empty). */
     std::string worldEnvJson;
+    /** Full HostEval bag for World.nodetree (ShaderNodeOutputWorld). */
+    std::string worldShaderNetworkJson;
+    /** Per aiLight name: BLEND_shader_network JSON object (Light.nodetree). */
+    std::unordered_map<std::string, std::string> lightSidecarExtras;
+    /** FreestyleLineStyle shader bags (ShaderNodeOutputLineStyle). */
+    std::vector<std::string> lineStyleJsonEntries;
 
     /**
      * 0al4: ParticleSettings with resolved MTex Images - typed materials emitted

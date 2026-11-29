@@ -1505,6 +1505,7 @@ void Structure::Convert<Lamp>(
     ReadField<ErrorPolicy_Igno>(dest.area_sizey, "area_sizey", db);
     ReadField<ErrorPolicy_Igno>(dest.area_sizez, "area_sizez", db);
     ReadField<ErrorPolicy_Igno>(dest.area_shape, "area_shape", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.nodetree, "*nodetree", db);
 
     db.reader->IncPtr(size);
 }
@@ -1873,6 +1874,25 @@ void Structure::Convert<NodeMapRange>(
 
 //--------------------------------------------------------------------------------
 template <>
+void Structure::Convert<NodeShaderOutputAOV>(
+        NodeShaderOutputAOV &dest,
+        const FileDatabase &db) const {
+    ReadFieldArray<ErrorPolicy_Igno>(dest.name, "name", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<FreestyleLineStyle>(
+        FreestyleLineStyle &dest,
+        const FileDatabase &db) const {
+    ReadField<ErrorPolicy_Fail>(dest.id, "id", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.nodetree, "*nodetree", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
 void Structure::Convert<NodeTexNoise>(
         NodeTexNoise &dest,
         const FileDatabase &db) const {
@@ -2029,6 +2049,9 @@ void Structure::Convert<bNode>(
                 (dest.idname[0] != '\0' && std::strcmp(dest.idname, "ShaderNodeMix") == 0);
         const bool isMapRangeNode =
                 (dest.idname[0] != '\0' && std::strcmp(dest.idname, "ShaderNodeMapRange") == 0);
+        const bool isOutputAovNode =
+                (dest.idname[0] != '\0' && std::strcmp(dest.idname, "ShaderNodeOutputAOV") == 0) ||
+                dest.type == 707; // SH_NODE_OUTPUT_AOV
         const char *forceStorageType = nullptr;
         if (isUvMapNode) {
             forceStorageType = "NodeShaderUVMap";
@@ -2044,6 +2067,8 @@ void Structure::Convert<bNode>(
             forceStorageType = "NodeShaderMix";
         } else if (isMapRangeNode) {
             forceStorageType = "NodeMapRange";
+        } else if (isOutputAovNode) {
+            forceStorageType = "NodeShaderOutputAOV";
         }
         if (ptrval.val && forceStorageType != nullptr) {
             const FileBlockHead *block = LocateFileBlockForAddress(ptrval, db);
@@ -2845,6 +2870,9 @@ void DNA::RegisterConverters() {
     converters["bDeformGroup"] = DNA::FactoryPair(&Structure::Allocate<bDeformGroup>, &Structure::Convert<bDeformGroup>);
     converters["MFace"] = DNA::FactoryPair(&Structure::Allocate<MFace>, &Structure::Convert<MFace>);
     converters["Lamp"] = DNA::FactoryPair(&Structure::Allocate<Lamp>, &Structure::Convert<Lamp>);
+    converters["Light"] = DNA::FactoryPair(&Structure::Allocate<Lamp>, &Structure::Convert<Lamp>);
+    converters["NodeShaderOutputAOV"] = DNA::FactoryPair(&Structure::Allocate<NodeShaderOutputAOV>, &Structure::Convert<NodeShaderOutputAOV>);
+    converters["FreestyleLineStyle"] = DNA::FactoryPair(&Structure::Allocate<FreestyleLineStyle>, &Structure::Convert<FreestyleLineStyle>);
     converters["MDeformWeight"] = DNA::FactoryPair(&Structure::Allocate<MDeformWeight>, &Structure::Convert<MDeformWeight>);
     converters["PackedFile"] = DNA::FactoryPair(&Structure::Allocate<PackedFile>, &Structure::Convert<PackedFile>);
     converters["ImagePackedFile"] = DNA::FactoryPair(&Structure::Allocate<ImagePackedFile>, &Structure::Convert<ImagePackedFile>);

@@ -567,6 +567,15 @@ struct NodeMapRange final : ElemBase {
             clamp(0) {}
 };
 
+/** DNA NodeShaderOutputAOV (bNode.storage for ShaderNodeOutputAOV). */
+struct NodeShaderOutputAOV final : ElemBase {
+    char name[64];
+
+    NodeShaderOutputAOV() {
+        memset(name, 0, sizeof name);
+    }
+};
+
 /** Subset of DNA ColorBand / CBData (ShaderNodeValToRGB storage). */
 struct CBData final : ElemBase {
     float r, g, b, a, pos;
@@ -902,6 +911,14 @@ struct Lamp final : ElemBase {
     //  short pr_texture;
 
     // struct PreviewImage *preview;
+    /** Cycles/EEVEE light shader tree (ShaderNodeOutputLight). DNA Light/Lamp.nodetree. */
+    std::shared_ptr<struct bNodeTree> nodetree;
+};
+
+/** DNA FreestyleLineStyle (ID_LS) - shader tree for ShaderNodeOutputLineStyle. */
+struct FreestyleLineStyle final : ElemBase {
+    ID id FAIL;
+    std::shared_ptr<struct bNodeTree> nodetree;
 };
 
 // -------------------------------------------------------------------------------
