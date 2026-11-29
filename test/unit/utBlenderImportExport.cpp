@@ -348,3 +348,26 @@ TEST(utBlenderImporter, categorySidecarsS1toS8Test) {
     // Default cube fixture has no Soft/Cloth/Fluid modifiers -> physics sidecar absent
     EXPECT_EQ(0, aiSceneHasPhysicsSidecar(scene));
 }
+
+TEST(utBlenderImporter, shaderNetworkOutputTargetAndFlags) {
+    Assimp::Importer importer;
+    const aiScene *scene = importer.ReadFile(
+            ASSIMP_TEST_MODELS_DIR "/BLEND/uvwsrc_named_uvmirror.blend",
+            0);
+    ASSERT_NE(nullptr, scene);
+    ASSERT_GE(scene->mNumMaterials, 1u);
+    ASSERT_NE(0, aiSceneHasMaterialSidecar(scene));
+    const aiMaterialSidecar *matSc = aiGetMaterialSidecar(scene, 0);
+    ASSERT_NE(nullptr, matSc);
+    ASSERT_NE(nullptr, matSc->mExtensionsJson);
+    const char *j = matSc->mExtensionsJson;
+    ASSERT_NE(nullptr, std::strstr(j, "BLEND_shader_network"));
+    EXPECT_NE(nullptr, std::strstr(j, "\"kind\":\"OutputMaterial\""));
+    EXPECT_NE(nullptr, std::strstr(j, "\"targetCode\":0"));
+    EXPECT_NE(nullptr, std::strstr(j, "\"target\":\"ALL\""));
+    EXPECT_NE(nullptr, std::strstr(j, "\"isActiveOutput\":true"));
+    EXPECT_NE(nullptr, std::strstr(j, "\"flag\":"));
+    EXPECT_NE(nullptr, std::strstr(j, "\"name\":\"Displacement\""));
+    EXPECT_NE(nullptr, std::strstr(j, "\"name\":\"Thickness\""));
+    EXPECT_NE(nullptr, std::strstr(j, "\"toSock\":\"Surface\""));
+}

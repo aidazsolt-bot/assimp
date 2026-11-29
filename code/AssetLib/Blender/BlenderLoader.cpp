@@ -2785,6 +2785,18 @@ bool BlendClassifySocketUsage(const char *sockName, const Assimp::Blender::bNode
         out.usage = "displacement";
         return true;
     }
+    if (BlendNodeIsOutput(toNode) &&
+            (std::strcmp(sockName, "Thickness") == 0 || std::strcmp(sockName, "thickness") == 0)) {
+        out.type = aiTextureType_UNKNOWN;
+        out.usage = "thickness";
+        return true;
+    }
+    if (BlendNodeIsOutput(toNode) &&
+            (std::strcmp(sockName, "Volume") == 0 || std::strcmp(sockName, "volume") == 0)) {
+        out.type = aiTextureType_UNKNOWN;
+        out.usage = "volume";
+        return true;
+    }
     return false;
 }
 
@@ -3351,7 +3363,40 @@ void BlendEmitWorldEnv(const Assimp::Blender::Scene &in, Assimp::Blender::Conver
     conv.worldEnvJson = wj.str();
 }
 
-/** DNA Presence: HostEval procedural kinds on a nodetree (no invent). */
+/** DNA NodeShaderOutputTarget (bNode.custom1 on Material/World Output). nullptr when unknown. */
+const char *BlendShdOutputTargetName(int code) {
+    switch (code) {
+    case 0: return "ALL";
+    case 1: return "EEVEE";
+    case 2: return "CYCLES";
+    default: return nullptr;
+    }
+}
+
+/** DNA eNode_Flag NODE_DO_OUTPUT (active Material/World Output). */
+constexpr int kBlendNodeDoOutput = 1 << 6;
+
+void BlendEmitOutputPresence(std::ostringstream &nj, const Assimp::Blender::bNode &n) {
+    using namespace Assimp::Blender;
+    if (BlendNodeIsOutput(n)) {
+        nj << ",\"kind\":\"OutputMaterial\"";
+    } else if (BlendNodeIsOutputWorld(n)) {
+        nj << ",\"kind\":\"OutputWorld\"";
+    } else {
+        return;
+    }
+    if (n.hasCustom1) {
+        nj << ",\"targetCode\":" << static_cast<int>(n.custom1);
+        if (const char *tg = BlendShdOutputTargetName(static_cast<int>(n.custom1))) {
+            nj << ",\"target\":\"" << tg << '"';
+        }
+    }
+    if (n.hasFlag) {
+        nj << ",\"flag\":" << n.flag;
+        nj << ",\"isActiveOutput\":" << ((n.flag & kBlendNodeDoOutput) ? "true" : "false");
+    }
+}
+
 /** DNA MA_RAMP_* (MixRGB custom1 / NodeShaderMix.blend_type). nullptr when unknown. */
 const char *BlendMaRampBlendTypeName(int code) {
     switch (code) {
@@ -3583,6 +3628,7 @@ bool BlendNetworkSocketsMatch(const Assimp::Blender::bNodeSocket &a,
     return false;
 }
 
+/** DNA Presence: HostEval procedural kinds on a nodetree (no invent). */
 struct BlendHostProceduralKinds {
     bool brick = false;
     bool ramp = false;
@@ -3956,6 +4002,8 @@ std::string BlendBuildShaderNetworkJson(const Assimp::Blender::Material &mat,
             nj << ",\"procedural\":\"TexMusgrave\"";
         } else if (BlendNodeIsMapping(*n)) {
             nj << ",\"kind\":\"Mapping\"";
+        } else if (BlendNodeIsOutput(*n) || BlendNodeIsOutputWorld(*n)) {
+            BlendEmitOutputPresence(nj, *n);
         } else if (BlendNodeIsAddShader(*n)) {
             nj << ",\"kind\":\"AddShader\"";
         } else if (BlendNodeIsEmission(*n)) {

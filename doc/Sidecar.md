@@ -468,6 +468,16 @@ Assimp does **not** CPU-eval Brick/ColorRamp into typed maps.
     `operationCode`/`operation` from `custom1`, `clamp` from `custom2`;
     `ShaderNodeMapRange` → `kind:"MapRange"`, `interpolation(+Code)`, `clamp`,
     optional `dataTypeCode` from `NodeMapRange` storage. Both `hostEval:"optional"`.
+  - **Material Output target + sockets (2026-11-29):** `ShaderNodeOutputMaterial`
+    → `kind:"OutputMaterial"`. When DNA resolves: `targetCode` + `target`
+    (`ALL`/`EEVEE`/`CYCLES` from `bNode.custom1` / `SHD_OUTPUT_*`); `flag` +
+    `isActiveOutput` from `bNode.flag` / `NODE_DO_OUTPUT`. Omit those keys when
+    the DNA field is unread (no invent `ALL` / `isActiveOutput:true`).
+    Surface / Volume / Displacement / Thickness stay in `inputs[]` + `links[]`
+    `toSock` (generic socket walk; unlinked defaults only if socket DNA read).
+    World Output in a bag: `kind:"OutputWorld"` + same target/flag keys.
+    Image → Output Thickness: typed `$tex.blend.usage=thickness`; Displacement
+    already `displacement`. Mix Shader Fac/A/B unchanged (`shaderMixFac`).
   - **ColorBand aliases (2026-11-28c):** beside numeric `ipotype`, emit
     `ipotypeName` / `ipotypeHue`+`ipotypeHueName` / `colorMode`+`colorModeName`
     when enum known (`LINEAR`/`EASE`/…, `RGB`/`HSV`/`HSL`, `NEAR`/…).
