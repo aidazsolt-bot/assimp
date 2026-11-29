@@ -487,9 +487,9 @@ int CDisplay::AddTextureToDisplayList(unsigned int iType,
     }
 
     if (bIsExtraOpacity) {
-        ai_snprintf(chTemp,512,"%s %i (<copy of diffuse #1>)",szType,iIndex+1);
+        ai_snprintf(chTemp,512,"%s %i (<copy of diffuse #1>) UV%u",szType,iIndex+1,iUVIndex);
     } else {
-        ai_snprintf(chTemp,512,"%s %i (%s)",szType,iIndex+1,sz);
+        ai_snprintf(chTemp,512,"%s %i (%s) UV%u",szType,iIndex+1,sz,iUVIndex);
     }
 
     TVITEMEX tvi;

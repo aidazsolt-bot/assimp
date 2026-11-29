@@ -159,8 +159,8 @@ public:
 
         /// shader to be used
         ID3DXEffect *piEffect{ nullptr };
-        
-        /// We will share the same effect for all meshes that use the same material. 
+
+        /// We will share the same effect for all meshes that use the same material.
         /// This is to avoid creating a new effect for every mesh, which would be wasteful.
         bool bSharedFX{ false };
 
@@ -173,6 +173,20 @@ public:
         IDirect3DTexture9 *piOpacityTexture{ nullptr };
         IDirect3DTexture9 *piShininessTexture{ nullptr };
         IDirect3DTexture9 *piLightmapTexture{ nullptr };
+
+        /// Per-slot UVWSRC indices (aiMesh texture-coord channel)
+        unsigned int iDiffuseUV{ 0 };
+        unsigned int iSpecularUV{ 0 };
+        unsigned int iAmbientUV{ 0 };
+        unsigned int iEmissiveUV{ 0 };
+        unsigned int iNormalUV{ 0 };
+        unsigned int iOpacityUV{ 0 };
+        unsigned int iShininessUV{ 0 };
+        unsigned int iLightmapUV{ 0 };
+
+        /// Mesh UV channel packed into vertex TexCoord1 (when bTwoUV)
+        unsigned int iUV1Source{ 1 };
+        bool bTwoUV{ false };
 
         /// Material colors
         D3DXVECTOR4 vDiffuseColor{ 0.0f, 0.0f, 0.0f, 1.0f };
