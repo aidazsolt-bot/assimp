@@ -45,9 +45,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <map>
 
 #ifdef __MINGW32__
-#   include <mmsystem.h>
+#include <mmsystem.h>
 #else
-#   include <timeapi.h>
+#include <timeapi.h>
 #endif
 
 using namespace std;
@@ -113,7 +113,7 @@ aiVector3D g_vRotateSpeed = aiVector3D(0.5f, 0.5f, 0.5f);
 // NOTE: The second light direction is now computed from the first
 aiVector3D g_avLightDirs[1] = { aiVector3D(-0.5f, 0.6f, 0.2f) };
 
- D3DCOLOR g_avLightColors[3] = {
+D3DCOLOR g_avLightColors[3] = {
     D3DCOLOR_ARGB(0xFF, 0xFF, 0xFF, 0xFF),
     D3DCOLOR_ARGB(0xFF, 0xFF, 0x00, 0x00),
     D3DCOLOR_ARGB(0xFF, 0x05, 0x05, 0x05),
@@ -325,7 +325,7 @@ int AssimpViewer::CalculateBounds(aiNode *piNode, aiVector3D *p_avOut, const aiM
     if (nullptr == piNode) {
         return 0;
     }
-    
+
     if (nullptr == p_avOut) {
         return 0;
     }
@@ -396,7 +396,7 @@ int AssimpViewer::GenerateNormalsAsLineList(AssetHelper::MeshHelper *pcMesh, con
     if (!pcMesh || !pcSource || !pcSource->mNormals) {
         return 0;
     }
-    
+
     // create vertex buffer
     if (FAILED(g_piDevice->CreateVertexBuffer(sizeof(AssetHelper::LineVertex) *
                                                       pcSource->mNumVertices * 2,
@@ -579,12 +579,20 @@ int AssimpViewer::CreateAssetData() {
             } else
                 pbData2->vTextureUV = aiVector2D(0.5f, 0.5f);
 
-            if (mesh->HasTextureCoords(1)) {
-                pbData2->vTextureUV2 = aiVector2D(
-                        mesh->mTextureCoords[1][x].x,
-                        mesh->mTextureCoords[1][x].y);
-            } else
-                pbData2->vTextureUV2 = aiVector2D(0.5f, 0.5f);
+            // TexCoord1 carries the secondary UVWSRC channel (often UV1; may be higher)
+            {
+                const unsigned int uv1 = g_pcAsset->apcMeshes[i]->iUV1Source;
+                if (mesh->HasTextureCoords(uv1)) {
+                    pbData2->vTextureUV2 = aiVector2D(
+                            mesh->mTextureCoords[uv1][x].x,
+                            mesh->mTextureCoords[uv1][x].y);
+                } else if (mesh->HasTextureCoords(1)) {
+                    pbData2->vTextureUV2 = aiVector2D(
+                            mesh->mTextureCoords[1][x].x,
+                            mesh->mTextureCoords[1][x].y);
+                } else
+                    pbData2->vTextureUV2 = aiVector2D(0.5f, 0.5f);
+            }
 
             // Bone indices and weights
             if (mesh->HasBones()) {
@@ -637,7 +645,7 @@ int AssimpViewer::DeleteAssetData(bool bNoMaterials) {
         // TODO ... unfixed memory leak
         // delete storage eventually allocated to hold a copy
         // of the original vertex normals
-        //if (g_pcAsset->apcMeshes[i]->pvOriginalNormals)
+        // if (g_pcAsset->apcMeshes[i]->pvOriginalNormals)
         //{
         //	delete[] g_pcAsset->apcMeshes[i]->pvOriginalNormals;
         //}
@@ -956,7 +964,7 @@ int AssimpViewer::CreateDevice(bool p_bMultiSample, bool p_bSuperSample, bool bH
         piBuffer = nullptr;
     }
 
-    //MessageBox( g_hDlg, "Failed to create vertex declaration", "Init", MB_OK);
+    // MessageBox( g_hDlg, "Failed to create vertex declaration", "Init", MB_OK);
 
     // use Fixed Function effect when working with shaderless cards
     if (g_sCaps.PixelShaderVersion < D3DPS_VERSION(2, 0))

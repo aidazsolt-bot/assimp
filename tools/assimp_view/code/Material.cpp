@@ -833,6 +833,38 @@ bool CMaterialManager::HasAlphaPixels(IDirect3DTexture9* piTexture)
     return false;
 }
 //-------------------------------------------------------------------------------
+namespace {
+
+unsigned int ReadTextureUVWSRC(const aiMaterial *pcMat, aiTextureType type, unsigned int index) {
+    int idx = 0;
+    if (AI_SUCCESS != aiGetMaterialInteger(pcMat, AI_MATKEY_UVWSRC(type, index), &idx) || idx < 0) {
+        return 0;
+    }
+    return static_cast<unsigned int>(idx);
+}
+
+const char *UvCoordMacro(unsigned int uvIndex, const aiMesh *pcSource) {
+    if (uvIndex >= 1 && pcSource->HasTextureCoords(uvIndex)) {
+        return "IN.TexCoord1";
+    }
+    return "IN.TexCoord0";
+}
+
+void NoteSecondaryUV(AssetHelper::MeshHelper *pcMesh, const aiMesh *pcSource, unsigned int uvIndex) {
+    if (uvIndex < 1 || !pcSource->HasTextureCoords(uvIndex)) {
+        return;
+    }
+    if (!pcMesh->bTwoUV) {
+        pcMesh->iUV1Source = uvIndex;
+        pcMesh->bTwoUV = true;
+        return;
+    }
+    // Viewer VBO only carries two UV sets; keep the first secondary channel.
+}
+
+} // namespace
+
+//-------------------------------------------------------------------------------
 int CMaterialManager::CreateMaterial(
     AssetHelper::MeshHelper* pcMesh,const aiMesh* pcSource)
 {
@@ -845,6 +877,11 @@ int CMaterialManager::CreateMaterial(
 
     // extract all properties from the ASSIMP material structure
     const aiMaterial* pcMat = g_pcAsset->pcScene->mMaterials[pcSource->mMaterialIndex];
+
+    pcMesh->iDiffuseUV = pcMesh->iSpecularUV = pcMesh->iAmbientUV = pcMesh->iEmissiveUV = 0;
+    pcMesh->iNormalUV = pcMesh->iOpacityUV = pcMesh->iShininessUV = pcMesh->iLightmapUV = 0;
+    pcMesh->iUV1Source = 1;
+    pcMesh->bTwoUV = false;
 
     //
     // DIFFUSE COLOR --------------------------------------------------
@@ -935,113 +972,140 @@ int CMaterialManager::CreateMaterial(
     aiTextureMapMode mapU(aiTextureMapMode_Wrap),mapV(aiTextureMapMode_Wrap);
 
     bool bib =false;
-    if (pcSource->mTextureCoords[0])
+
+    //
+    // DIFFUSE TEXTURE ------------------------------------------------
+    // Prefer Diffuse; fall back to BaseColor (PBR dual-emit / glTF-style mats).
+    //
+    if(AI_SUCCESS == aiGetMaterialString(pcMat,AI_MATKEY_TEXTURE_DIFFUSE(0),&szPath))
     {
+        LoadTexture(&pcMesh->piDiffuseTexture,&szPath);
+        pcMesh->iDiffuseUV = ReadTextureUVWSRC(pcMat, aiTextureType_DIFFUSE, 0);
+        NoteSecondaryUV(pcMesh, pcSource, pcMesh->iDiffuseUV);
 
-        //
-        // DIFFUSE TEXTURE ------------------------------------------------
-        //
-        if(AI_SUCCESS == aiGetMaterialString(pcMat,AI_MATKEY_TEXTURE_DIFFUSE(0),&szPath))
+        aiGetMaterialInteger(pcMat,AI_MATKEY_MAPPINGMODE_U_DIFFUSE(0),(int*)&mapU);
+        aiGetMaterialInteger(pcMat,AI_MATKEY_MAPPINGMODE_V_DIFFUSE(0),(int*)&mapV);
+    }
+    else if(AI_SUCCESS == aiGetMaterialString(pcMat,AI_MATKEY_TEXTURE(aiTextureType_BASE_COLOR, 0),&szPath))
+    {
+        LoadTexture(&pcMesh->piDiffuseTexture,&szPath);
+        pcMesh->iDiffuseUV = ReadTextureUVWSRC(pcMat, aiTextureType_BASE_COLOR, 0);
+        NoteSecondaryUV(pcMesh, pcSource, pcMesh->iDiffuseUV);
+
+        aiGetMaterialInteger(pcMat,AI_MATKEY_MAPPINGMODE_U(aiTextureType_BASE_COLOR, 0),(int*)&mapU);
+        aiGetMaterialInteger(pcMat,AI_MATKEY_MAPPINGMODE_V(aiTextureType_BASE_COLOR, 0),(int*)&mapV);
+    }
+
+    //
+    // SPECULAR TEXTURE ------------------------------------------------
+    //
+    if(AI_SUCCESS == aiGetMaterialString(pcMat,AI_MATKEY_TEXTURE_SPECULAR(0),&szPath))
+    {
+        LoadTexture(&pcMesh->piSpecularTexture,&szPath);
+        pcMesh->iSpecularUV = ReadTextureUVWSRC(pcMat, aiTextureType_SPECULAR, 0);
+        NoteSecondaryUV(pcMesh, pcSource, pcMesh->iSpecularUV);
+    }
+
+    //
+    // OPACITY TEXTURE ------------------------------------------------
+    //
+    if(AI_SUCCESS == aiGetMaterialString(pcMat,AI_MATKEY_TEXTURE_OPACITY(0),&szPath))
+    {
+        LoadTexture(&pcMesh->piOpacityTexture,&szPath);
+        pcMesh->iOpacityUV = ReadTextureUVWSRC(pcMat, aiTextureType_OPACITY, 0);
+        NoteSecondaryUV(pcMesh, pcSource, pcMesh->iOpacityUV);
+    }
+    else
+    {
+        int flags = 0;
+        aiGetMaterialInteger(pcMat,AI_MATKEY_TEXFLAGS_DIFFUSE(0),&flags);
+
+        // try to find out whether the diffuse texture has any
+        // non-opaque pixels. If we find a few, use it as opacity texture
+        if (pcMesh->piDiffuseTexture && !(flags & aiTextureFlags_IgnoreAlpha) && HasAlphaPixels(pcMesh->piDiffuseTexture))
         {
-            LoadTexture(&pcMesh->piDiffuseTexture,&szPath);
+            int iVal;
 
-            aiGetMaterialInteger(pcMat,AI_MATKEY_MAPPINGMODE_U_DIFFUSE(0),(int*)&mapU);
-            aiGetMaterialInteger(pcMat,AI_MATKEY_MAPPINGMODE_V_DIFFUSE(0),(int*)&mapV);
-        }
-
-        //
-        // SPECULAR TEXTURE ------------------------------------------------
-        //
-        if(AI_SUCCESS == aiGetMaterialString(pcMat,AI_MATKEY_TEXTURE_SPECULAR(0),&szPath))
-        {
-            LoadTexture(&pcMesh->piSpecularTexture,&szPath);
-        }
-
-        //
-        // OPACITY TEXTURE ------------------------------------------------
-        //
-        if(AI_SUCCESS == aiGetMaterialString(pcMat,AI_MATKEY_TEXTURE_OPACITY(0),&szPath))
-        {
-            LoadTexture(&pcMesh->piOpacityTexture,&szPath);
-        }
-        else
-        {
-            int flags = 0;
-            aiGetMaterialInteger(pcMat,AI_MATKEY_TEXFLAGS_DIFFUSE(0),&flags);
-
-            // try to find out whether the diffuse texture has any
-            // non-opaque pixels. If we find a few, use it as opacity texture
-            if (pcMesh->piDiffuseTexture && !(flags & aiTextureFlags_IgnoreAlpha) && HasAlphaPixels(pcMesh->piDiffuseTexture))
+            // NOTE: This special value is set by the tree view if the user
+            // manually removes the alpha texture from the view ...
+            if (AI_SUCCESS != aiGetMaterialInteger(pcMat,"no_a_from_d",0,0,&iVal))
             {
-                int iVal;
-
-                // NOTE: This special value is set by the tree view if the user
-                // manually removes the alpha texture from the view ...
-                if (AI_SUCCESS != aiGetMaterialInteger(pcMat,"no_a_from_d",0,0,&iVal))
-                {
-                    pcMesh->piOpacityTexture = pcMesh->piDiffuseTexture;
-                    pcMesh->piOpacityTexture->AddRef();
-                }
+                pcMesh->piOpacityTexture = pcMesh->piDiffuseTexture;
+                pcMesh->piOpacityTexture->AddRef();
+                pcMesh->iOpacityUV = pcMesh->iDiffuseUV;
+                NoteSecondaryUV(pcMesh, pcSource, pcMesh->iOpacityUV);
             }
         }
+    }
 
-        //
-        // AMBIENT TEXTURE ------------------------------------------------
-        //
-        if(AI_SUCCESS == aiGetMaterialString(pcMat,AI_MATKEY_TEXTURE_AMBIENT(0),&szPath))
-        {
-            LoadTexture(&pcMesh->piAmbientTexture,&szPath);
-        }
+    //
+    // AMBIENT TEXTURE ------------------------------------------------
+    //
+    if(AI_SUCCESS == aiGetMaterialString(pcMat,AI_MATKEY_TEXTURE_AMBIENT(0),&szPath))
+    {
+        LoadTexture(&pcMesh->piAmbientTexture,&szPath);
+        pcMesh->iAmbientUV = ReadTextureUVWSRC(pcMat, aiTextureType_AMBIENT, 0);
+        NoteSecondaryUV(pcMesh, pcSource, pcMesh->iAmbientUV);
+    }
 
-        //
-        // EMISSIVE TEXTURE ------------------------------------------------
-        //
-        if(AI_SUCCESS == aiGetMaterialString(pcMat,AI_MATKEY_TEXTURE_EMISSIVE(0),&szPath))
-        {
-            LoadTexture(&pcMesh->piEmissiveTexture,&szPath);
-        }
+    //
+    // EMISSIVE TEXTURE ------------------------------------------------
+    //
+    if(AI_SUCCESS == aiGetMaterialString(pcMat,AI_MATKEY_TEXTURE_EMISSIVE(0),&szPath))
+    {
+        LoadTexture(&pcMesh->piEmissiveTexture,&szPath);
+        pcMesh->iEmissiveUV = ReadTextureUVWSRC(pcMat, aiTextureType_EMISSIVE, 0);
+        NoteSecondaryUV(pcMesh, pcSource, pcMesh->iEmissiveUV);
+    }
 
-        //
-        // Shininess TEXTURE ------------------------------------------------
-        //
-        if(AI_SUCCESS == aiGetMaterialString(pcMat,AI_MATKEY_TEXTURE_SHININESS(0),&szPath))
-        {
-            LoadTexture(&pcMesh->piShininessTexture,&szPath);
-        }
+    //
+    // Shininess TEXTURE ------------------------------------------------
+    //
+    if(AI_SUCCESS == aiGetMaterialString(pcMat,AI_MATKEY_TEXTURE_SHININESS(0),&szPath))
+    {
+        LoadTexture(&pcMesh->piShininessTexture,&szPath);
+        pcMesh->iShininessUV = ReadTextureUVWSRC(pcMat, aiTextureType_SHININESS, 0);
+        NoteSecondaryUV(pcMesh, pcSource, pcMesh->iShininessUV);
+    }
 
-        //
-        // Lightmap TEXTURE ------------------------------------------------
-        //
-        if(AI_SUCCESS == aiGetMaterialString(pcMat,AI_MATKEY_TEXTURE_LIGHTMAP(0),&szPath))
-        {
-            LoadTexture(&pcMesh->piLightmapTexture,&szPath);
-        }
+    //
+    // Lightmap TEXTURE ------------------------------------------------
+    //
+    if(AI_SUCCESS == aiGetMaterialString(pcMat,AI_MATKEY_TEXTURE_LIGHTMAP(0),&szPath))
+    {
+        LoadTexture(&pcMesh->piLightmapTexture,&szPath);
+        pcMesh->iLightmapUV = ReadTextureUVWSRC(pcMat, aiTextureType_LIGHTMAP, 0);
+        NoteSecondaryUV(pcMesh, pcSource, pcMesh->iLightmapUV);
+    }
 
 
-        //
-        // NORMAL/HEIGHT MAP ------------------------------------------------
-        //
-        bool bHM = false;
-        if(AI_SUCCESS == aiGetMaterialString(pcMat,AI_MATKEY_TEXTURE_NORMALS(0),&szPath))
+    //
+    // NORMAL/HEIGHT MAP ------------------------------------------------
+    //
+    bool bHM = false;
+    if(AI_SUCCESS == aiGetMaterialString(pcMat,AI_MATKEY_TEXTURE_NORMALS(0),&szPath))
+    {
+        LoadTexture(&pcMesh->piNormalTexture,&szPath);
+        pcMesh->iNormalUV = ReadTextureUVWSRC(pcMat, aiTextureType_NORMALS, 0);
+        NoteSecondaryUV(pcMesh, pcSource, pcMesh->iNormalUV);
+    }
+    else
+    {
+        if(AI_SUCCESS == aiGetMaterialString(pcMat,AI_MATKEY_TEXTURE_HEIGHT(0),&szPath))
         {
             LoadTexture(&pcMesh->piNormalTexture,&szPath);
+            pcMesh->iNormalUV = ReadTextureUVWSRC(pcMat, aiTextureType_HEIGHT, 0);
+            NoteSecondaryUV(pcMesh, pcSource, pcMesh->iNormalUV);
         }
-        else
-        {
-            if(AI_SUCCESS == aiGetMaterialString(pcMat,AI_MATKEY_TEXTURE_HEIGHT(0),&szPath))
-            {
-                LoadTexture(&pcMesh->piNormalTexture,&szPath);
-            }
-            else bib = true;
-            bHM = true;
-        }
+        else bib = true;
+        bHM = true;
+    }
 
-        // normal/height maps are sometimes mixed up. Try to detect the type
-        // of the texture automatically
-        if (pcMesh->piNormalTexture)
-        {
-            HMtoNMIfNecessary(pcMesh->piNormalTexture, &pcMesh->piNormalTexture,bHM);
-        }
+    // normal/height maps are sometimes mixed up. Try to detect the type
+    // of the texture automatically
+    if (pcMesh->piNormalTexture)
+    {
+        HMtoNMIfNecessary(pcMesh->piNormalTexture, &pcMesh->piNormalTexture,bHM);
     }
 
     // check whether a global background texture is contained
@@ -1104,6 +1168,16 @@ int CMaterialManager::CreateMaterial(
         if ((pcMesh->fOpacity != 1.0f ? true : false) != (pc->fOpacity != 1.0f ? true : false))
             continue;
 
+        if (pcMesh->bTwoUV != pc->bTwoUV ||
+                pcMesh->iDiffuseUV != pc->iDiffuseUV ||
+                pcMesh->iSpecularUV != pc->iSpecularUV ||
+                pcMesh->iAmbientUV != pc->iAmbientUV ||
+                pcMesh->iEmissiveUV != pc->iEmissiveUV ||
+                pcMesh->iNormalUV != pc->iNormalUV ||
+                pcMesh->iOpacityUV != pc->iOpacityUV ||
+                pcMesh->iLightmapUV != pc->iLightmapUV)
+            continue;
+
         if (pcSource->HasBones() != g_pcAsset->pcScene->mMeshes[i]->HasBones())
             continue;
 
@@ -1120,10 +1194,20 @@ int CMaterialManager::CreateMaterial(
 
     // build macros for the HLSL compiler
     unsigned int iCurrent = 0;
+    if (pcMesh->bTwoUV)
+    {
+        sMacro[iCurrent].Name = "AV_TWO_UV";
+        sMacro[iCurrent].Definition = "1";
+        ++iCurrent;
+    }
     if (pcMesh->piDiffuseTexture)
     {
         sMacro[iCurrent].Name = "AV_DIFFUSE_TEXTURE";
         sMacro[iCurrent].Definition = "1";
+        ++iCurrent;
+
+        sMacro[iCurrent].Name = "AV_DIFFUSE_TEXTURE_UV_COORD";
+        sMacro[iCurrent].Definition = UvCoordMacro(pcMesh->iDiffuseUV, pcSource);
         ++iCurrent;
 
         if (mapU == aiTextureMapMode_Wrap)
@@ -1152,17 +1236,29 @@ int CMaterialManager::CreateMaterial(
         sMacro[iCurrent].Name = "AV_SPECULAR_TEXTURE";
         sMacro[iCurrent].Definition = "1";
         ++iCurrent;
+
+        sMacro[iCurrent].Name = "AV_SPECULAR_TEXTURE_UV_COORD";
+        sMacro[iCurrent].Definition = UvCoordMacro(pcMesh->iSpecularUV, pcSource);
+        ++iCurrent;
     }
     if (pcMesh->piAmbientTexture)
     {
         sMacro[iCurrent].Name = "AV_AMBIENT_TEXTURE";
         sMacro[iCurrent].Definition = "1";
         ++iCurrent;
+
+        sMacro[iCurrent].Name = "AV_AMBIENT_TEXTURE_UV_COORD";
+        sMacro[iCurrent].Definition = UvCoordMacro(pcMesh->iAmbientUV, pcSource);
+        ++iCurrent;
     }
     if (pcMesh->piEmissiveTexture)
     {
         sMacro[iCurrent].Name = "AV_EMISSIVE_TEXTURE";
         sMacro[iCurrent].Definition = "1";
+        ++iCurrent;
+
+        sMacro[iCurrent].Name = "AV_EMISSIVE_TEXTURE_UV_COORD";
+        sMacro[iCurrent].Definition = UvCoordMacro(pcMesh->iEmissiveUV, pcSource);
         ++iCurrent;
     }
     char buff[32];
@@ -1172,18 +1268,11 @@ int CMaterialManager::CreateMaterial(
         sMacro[iCurrent].Definition = "1";
         ++iCurrent;
 
-        int idx;
-        if(AI_SUCCESS == aiGetMaterialInteger(pcMat,AI_MATKEY_UVWSRC_LIGHTMAP(0),&idx) && idx >= 1 && pcSource->mTextureCoords[idx])    {
-            sMacro[iCurrent].Name = "AV_TWO_UV";
-            sMacro[iCurrent].Definition = "1";
-            ++iCurrent;
-
-            sMacro[iCurrent].Definition = "IN.TexCoord1";
-        }
-        else sMacro[iCurrent].Definition = "IN.TexCoord0";
         sMacro[iCurrent].Name = "AV_LIGHTMAP_TEXTURE_UV_COORD";
+        sMacro[iCurrent].Definition = UvCoordMacro(pcMesh->iLightmapUV, pcSource);
+        ++iCurrent;
 
-        ++iCurrent;float f= 1.f;
+        float f= 1.f;
         aiGetMaterialFloat(pcMat,AI_MATKEY_TEXBLEND_LIGHTMAP(0),&f);
         sprintf(buff,"%f",f);
 
@@ -1196,11 +1285,19 @@ int CMaterialManager::CreateMaterial(
         sMacro[iCurrent].Name = "AV_NORMAL_TEXTURE";
         sMacro[iCurrent].Definition = "1";
         ++iCurrent;
+
+        sMacro[iCurrent].Name = "AV_NORMAL_TEXTURE_UV_COORD";
+        sMacro[iCurrent].Definition = UvCoordMacro(pcMesh->iNormalUV, pcSource);
+        ++iCurrent;
     }
     if (pcMesh->piOpacityTexture)
     {
         sMacro[iCurrent].Name = "AV_OPACITY_TEXTURE";
         sMacro[iCurrent].Definition = "1";
+        ++iCurrent;
+
+        sMacro[iCurrent].Name = "AV_OPACITY_TEXTURE_UV_COORD";
+        sMacro[iCurrent].Definition = UvCoordMacro(pcMesh->iOpacityUV, pcSource);
         ++iCurrent;
 
         if (pcMesh->piOpacityTexture == pcMesh->piDiffuseTexture)
