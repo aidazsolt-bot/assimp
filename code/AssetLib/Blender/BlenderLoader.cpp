@@ -7573,6 +7573,33 @@ void BlenderImporter::SetupProperties(const Importer * /*pImp*/) {
 void BlenderImporter::InternReadFile(const std::string &pFile,
         aiScene *pScene, IOSystem *pIOHandler) {
     FileDatabase file;
+    char blenderVersionStr[16] = { 0 };
+    OpenBlendDatabase(pFile, pIOHandler, file, blenderVersionStr, sizeof(blenderVersionStr));
+
+    Scene scene;
+    ExtractScene(scene, file);
+
+    // Relative // paths (textures + linked .blend): resolve against the host blend dir,
+    // same pattern as ObjFileImporter MTL PushDirectory.
+    bool pushed = false;
+    {
+        const size_t slash = pFile.find_last_of("/\\");
+        if (slash != std::string::npos && pIOHandler != nullptr) {
+            pushed = pIOHandler->PushDirectory(pFile.substr(0, slash));
+        }
+    }
+    ConvertBlendFile(pScene, scene, file, blenderVersionStr, pFile, pIOHandler);
+    if (pushed) {
+        pIOHandler->PopDirectory();
+    }
+}
+
+void BlenderImporter::OpenBlendDatabase(const std::string &pFile, IOSystem *pIOHandler,
+        FileDatabase &file, char *blenderVersionStr, size_t versionCap) {
+    if (blenderVersionStr == nullptr || versionCap == 0) {
+        ThrowException("BLEND: version buffer missing");
+    }
+    blenderVersionStr[0] = '\0';
     StreamOrError streamOrError = ParseMagicToken(pFile, pIOHandler);
     if (!streamOrError.error.empty()) {
         ThrowException(streamOrError.error);
@@ -7586,7 +7613,6 @@ void BlenderImporter::InternReadFile(const std::string &pFile,
         ThrowException("BLEND: truncated file header");
     }
 
-    char blenderVersionStr[16] = { 0 };
     if (hdr[0] == '_' || hdr[0] == '-') {
         // Format v0: ptr, endian, 3-digit BLENDER_FILE_VERSION
         file.file_format_version = 0;
@@ -7601,11 +7627,13 @@ void BlenderImporter::InternReadFile(const std::string &pFile,
             ThrowException("BLEND: invalid version digits in v0 header");
         }
         file.blender_file_version = (hdr[2] - '0') * 100 + (hdr[3] - '0') * 10 + (hdr[4] - '0');
-        blenderVersionStr[0] = hdr[2];
-        blenderVersionStr[1] = '.';
-        blenderVersionStr[2] = hdr[3];
-        blenderVersionStr[3] = hdr[4];
-        blenderVersionStr[4] = '\0';
+        if (versionCap >= 5) {
+            blenderVersionStr[0] = hdr[2];
+            blenderVersionStr[1] = '.';
+            blenderVersionStr[2] = hdr[3];
+            blenderVersionStr[3] = hdr[4];
+            blenderVersionStr[4] = '\0';
+        }
     } else if (std::isdigit(static_cast<unsigned char>(hdr[0])) &&
                std::isdigit(static_cast<unsigned char>(hdr[1]))) {
         // Format v1: ASCII header size ("17"), then 5 more bytes already partially read...
@@ -7653,7 +7681,7 @@ void BlenderImporter::InternReadFile(const std::string &pFile,
                 (hdr_rest[1] - '0') * 1000 + (hdr_rest[2] - '0') * 100 +
                 (hdr_rest[3] - '0') * 10 + (hdr_rest[4] - '0');
         // "0500" -> "5.00" for generator string
-        std::snprintf(blenderVersionStr, sizeof(blenderVersionStr), "%d.%02d",
+        std::snprintf(blenderVersionStr, versionCap, "%d.%02d",
                 file.blender_file_version / 100, file.blender_file_version % 100);
     } else {
         char dump[8];
@@ -7668,11 +7696,6 @@ void BlenderImporter::InternReadFile(const std::string &pFile,
             ", little endian: ", file.little ? "true" : "false", ")");
 
     ParseBlendFile(file, std::move(stream));
-
-    Scene scene;
-    ExtractScene(scene, file);
-
-    ConvertBlendFile(pScene, scene, file, blenderVersionStr, pFile, pIOHandler);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -7789,6 +7812,43 @@ static void BlendCollectCollectionObjects(const std::shared_ptr<Collection> &col
             BlendCollectCollectionObjects(cur->collection, out);
         }
     }
+}
+
+template <typename T>
+static void BlendIndexDnaStructs(const FileDatabase &file, const char *structName,
+        std::vector<std::shared_ptr<T>> &out) {
+    const auto it = file.dna.indices.find(structName);
+    if (it == file.dna.indices.end()) {
+        return;
+    }
+    const Structure &ss = file.dna.structures[it->second];
+    for (const FileBlockHead &bl : file.entries) {
+        if (bl.dna_index != it->second) {
+            continue;
+        }
+        auto obj = std::make_shared<T>();
+        file.reader->SetCurrentPos(bl.start);
+        file.active_id_scope = bl.address;
+        ss.Convert(*obj, file);
+        file.active_id_scope.val = 0;
+        out.push_back(std::move(obj));
+    }
+}
+
+/** DNA Library path string (same idea as Image filepath for textures). */
+static const char *BlendLibraryDnaPath(const Library &lib) {
+    // Blender relative paths are "//...". Prefer that over an absolute authoring path
+    // when both exist (classroom stores both).
+    if (lib.name[0] == '/' && lib.name[1] == '/') {
+        return lib.name;
+    }
+    if (lib.filename[0] == '/' && lib.filename[1] == '/') {
+        return lib.filename;
+    }
+    if (lib.filename[0] != '\0') {
+        return lib.filename;
+    }
+    return lib.name;
 }
 
 /** Collect (collectionName -> object names) from a collection tree for C13 bind. */
@@ -7956,6 +8016,20 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         }
     }
 
+    {
+        BlendIndexDnaStructs<Library>(file, "Library", conv.hostLibraries);
+        for (const auto &lib : conv.hostLibraries) {
+            if (!lib) {
+                continue;
+            }
+            // Same as texture paths: emit BlendNormalizeRelativePath result (no leading //).
+            const std::string norm = BlendNormalizeRelativePath(BlendLibraryDnaPath(*lib));
+            if (!norm.empty()) {
+                conv.hostLibraryFilenames.push_back(norm);
+            }
+        }
+    }
+
     aiNode *root = out->mRootNode = new aiNode("<BlenderRoot>");
     // Blender 2.8+: objects live in master_collection. Hierarchy must follow Object.parent
     // (glTF/exporter style) - not flat Collection membership.
@@ -7993,6 +8067,21 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
     }
 
     BuildMaterials(conv);
+
+    {
+        const unsigned matBase = static_cast<unsigned>(conv.materials->size());
+        for (aiMaterial *mat : conv.linkedBuiltMaterials) {
+            conv.materials->push_back(mat);
+        }
+        conv.linkedBuiltMaterials.clear();
+        for (aiMesh *mesh : conv.meshes.get()) {
+            if (mesh != nullptr && conv.linkedMeshes.count(mesh) != 0 &&
+                    mesh->mMaterialIndex != static_cast<unsigned int>(-1)) {
+                mesh->mMaterialIndex += matBase;
+            }
+        }
+    }
+
     // 0al4: ParticleSettings.mtex[] -> typed $tex.file + meta (after mesh mats exist for UV resolve).
     BlendEmitParticleTypedMTexMaterials(conv);
     BlendEmitWorldEnv(in, conv);
@@ -8705,6 +8794,21 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
     out->mMetaData->Add(AI_METADATA_SOURCE_FORMAT, aiString("blend"));
     // Presence: DNA AssetMetaData on Scene ID (not Text datablocks).
     BlendEmitAssetBrowserMetadata(out->mMetaData, in.id.asset_data.get(), true);
+    for (size_t i = 0; i < conv.hostLibraryFilenames.size(); ++i) {
+        char key[64];
+        std::snprintf(key, sizeof(key), "BLEND.library.%zu.filename", i);
+        out->mMetaData->Add(key, aiString(conv.hostLibraryFilenames[i]));
+    }
+    size_t li = 0;
+    for (const auto &kv : conv.linkedBlends) {
+        if (!kv.second) {
+            continue;
+        }
+        char key[64];
+        std::snprintf(key, sizeof(key), "BLEND.library.%zu.resolved", li);
+        out->mMetaData->Add(key, aiString(kv.second->resolvedPath));
+        ++li;
+    }
     const bool flag = true;
     if (aiSceneHasMeshSidecar(out)) {
         out->mMetaData->Add(AI_METADATA_MESH_SIDECAR, flag);
@@ -10129,6 +10233,273 @@ void BlendCopyMat4ToAi(aiMatrix4x4 &out, const float m[4][4]) {
 } // namespace
 
 // ------------------------------------------------------------------------------------------------
+namespace {
+
+const char *BlendIdBody(const char *idName) {
+    if (idName == nullptr || idName[0] == '\0') {
+        return "";
+    }
+    if (idName[1] != '\0') {
+        return idName + 2;
+    }
+    return idName;
+}
+
+void BlendCollectGroupObjects(const Group *g, std::vector<Object *> &out) {
+    if (g == nullptr) {
+        return;
+    }
+    for (std::shared_ptr<GroupObject> cur = g->gobject; cur; cur = cur->next) {
+        if (cur->ob) {
+            out.push_back(cur->ob.get());
+        }
+    }
+}
+
+void BlendStealConversionProducts(ConversionData &host, ConversionData &lib) {
+    const unsigned matPending = static_cast<unsigned>(host.linkedBuiltMaterials.size());
+    for (aiMesh *mesh : lib.meshes.get()) {
+        if (mesh != nullptr && mesh->mMaterialIndex != static_cast<unsigned int>(-1)) {
+            mesh->mMaterialIndex += matPending;
+        }
+        if (mesh != nullptr) {
+            host.linkedMeshes.insert(mesh);
+        }
+        host.meshes->push_back(mesh);
+    }
+    lib.meshes.dismiss();
+    for (aiMaterial *mat : lib.materials.get()) {
+        host.linkedBuiltMaterials.push_back(mat);
+    }
+    lib.materials.dismiss();
+    for (aiTexture *tex : lib.textures.get()) {
+        host.textures->push_back(tex);
+    }
+    lib.textures.dismiss();
+    for (aiLight *light : lib.lights.get()) {
+        host.lights->push_back(light);
+    }
+    lib.lights.dismiss();
+    for (aiCamera *cam : lib.cameras.get()) {
+        host.cameras->push_back(cam);
+    }
+    lib.cameras.dismiss();
+}
+
+} // namespace
+
+void BlenderImporter::ExpandDupliInstance(const Scene &in, const Object *obj,
+        ConversionData &conv_data, std::vector<aiNode *> &extraKids) {
+    if (obj == nullptr) {
+        return;
+    }
+    const Group *group = obj->dup_group.get();
+    const Collection *collection = obj->instance_collection.get();
+    if (group == nullptr && collection == nullptr) {
+        return;
+    }
+
+    const Library *lib = nullptr;
+    const char *dupName = "";
+    const char *rawIdName = "";
+    if (collection != nullptr) {
+        rawIdName = collection->id.name;
+        dupName = BlendIdBody(collection->id.name);
+        lib = collection->id.lib.get();
+    } else {
+        rawIdName = group->id.name;
+        dupName = BlendIdBody(group->id.name);
+        lib = group->id.lib.get();
+    }
+    if (dupName[0] == '\0') {
+        LogWarn("dupli id.name empty/unusable raw='", rawIdName, "' lib=",
+                lib ? BlendLibraryDnaPath(*lib) : "(null)");
+        return;
+    }
+
+    auto loadLinked = [&](const Library &L) -> std::shared_ptr<ConversionData::LinkedBlendFile> {
+        // Same as textures: BlendNormalizeRelativePath drops "//".
+        // Assimp must Open the .blend itself -> prefix CurrentDirectory (Obj MTL pattern;
+        // PushDirectory set in InternReadFile). DefaultIOSystem::Exists ignores the stack alone.
+        const std::string rel = BlendNormalizeRelativePath(BlendLibraryDnaPath(L));
+        if (rel.empty()) {
+            LogWarn("BLEND: linked library path empty for dupli '", dupName, "'");
+            return nullptr;
+        }
+        std::string openPath = rel;
+        const bool absUnix = rel[0] == '/';
+        const bool absWin = rel.size() > 1 && rel[1] == ':';
+        if (!absUnix && !absWin && conv_data.io != nullptr) {
+            std::string base = conv_data.io->CurrentDirectory();
+            if (base.empty()) {
+                base = conv_data.blendDirectory;
+            }
+            if (!base.empty()) {
+                const char sep = Assimp::DefaultIOSystem().getOsSeparator();
+                if (base.back() != '/' && base.back() != '\\') {
+                    base.push_back(sep);
+                }
+                openPath = base + rel;
+            }
+        }
+        auto cached = conv_data.linkedBlends.find(openPath);
+        if (cached != conv_data.linkedBlends.end()) {
+            return cached->second;
+        }
+        for (const std::string &s : conv_data.linkedLoadStack) {
+            if (s == openPath) {
+                LogWarn("BLEND: cyclic linked library ", openPath);
+                return nullptr;
+            }
+        }
+        if (conv_data.io == nullptr || !conv_data.io->Exists(openPath)) {
+            LogWarn("BLEND: linked library not found: ", openPath, " (norm ", rel, ")");
+            return nullptr;
+        }
+        conv_data.linkedLoadStack.push_back(openPath);
+        auto linked = std::make_shared<ConversionData::LinkedBlendFile>();
+        linked->resolvedPath = openPath;
+        try {
+            OpenBlendDatabase(openPath, conv_data.io, linked->db, linked->versionStr, sizeof(linked->versionStr));
+            ExtractScene(linked->scene, linked->db);
+            BlendIndexDnaStructs<Group>(linked->db, "Group", linked->groups);
+            BlendIndexDnaStructs<Collection>(linked->db, "Collection", linked->collections);
+            BlendIndexDnaStructs<Library>(linked->db, "Library", linked->libraries);
+            conv_data.linkedBlends.emplace(openPath, linked);
+        } catch (const DeadlyImportError &ex) {
+            conv_data.linkedLoadStack.pop_back();
+            LogWarn("BLEND: failed to read linked library ", openPath, ": ", ex.what());
+            return nullptr;
+        }
+        conv_data.linkedLoadStack.pop_back();
+        return linked;
+    };
+
+    auto bindFromLinked = [&](const std::shared_ptr<ConversionData::LinkedBlendFile> &linked) {
+        if (!linked) {
+            return;
+        }
+        if (collection != nullptr) {
+            collection = nullptr;
+            for (const auto &c : linked->collections) {
+                if (c && std::strcmp(BlendIdBody(c->id.name), dupName) == 0) {
+                    collection = c.get();
+                    break;
+                }
+            }
+        } else {
+            group = nullptr;
+            for (const auto &g : linked->groups) {
+                if (g && std::strcmp(BlendIdBody(g->id.name), dupName) == 0) {
+                    group = g.get();
+                    break;
+                }
+            }
+        }
+    };
+
+    ConversionData *useConv = &conv_data;
+    std::unique_ptr<ConversionData> libConv;
+    std::shared_ptr<ConversionData::LinkedBlendFile> linked;
+    const Scene *useScene = &in;
+
+    if (lib != nullptr) {
+        linked = loadLinked(*lib);
+        bindFromLinked(linked);
+    }
+
+    std::vector<Object *> members;
+    if (collection != nullptr) {
+        BlendCollectCollectionObjects(
+                std::shared_ptr<Collection>(const_cast<Collection *>(collection), [](Collection *) {}), members);
+    } else if (group != nullptr) {
+        BlendCollectGroupObjects(group, members);
+    }
+
+    // Linked stubs often have empty gobject in the host; scan host Libraries by group name.
+    if (members.empty() && linked == nullptr) {
+        for (const auto &hl : conv_data.hostLibraries) {
+            if (!hl) {
+                continue;
+            }
+            linked = loadLinked(*hl);
+            if (!linked) {
+                continue;
+            }
+            bindFromLinked(linked);
+            members.clear();
+            if (collection != nullptr) {
+                BlendCollectCollectionObjects(
+                        std::shared_ptr<Collection>(const_cast<Collection *>(collection), [](Collection *) {}), members);
+            } else if (group != nullptr) {
+                BlendCollectGroupObjects(group, members);
+            }
+            if (!members.empty()) {
+                break;
+            }
+            linked.reset();
+            group = obj->dup_group.get();
+            collection = obj->instance_collection.get();
+        }
+    }
+
+    if (members.empty()) {
+        LogWarn("BLEND: dupli '", dupName, "' has no objects");
+        return;
+    }
+
+    if (linked) {
+        useScene = &linked->scene;
+        libConv.reset(new ConversionData(linked->db));
+        libConv->io = conv_data.io;
+        const size_t slash = linked->resolvedPath.find_last_of("/\\");
+        if (slash != std::string::npos) {
+            libConv->blendDirectory.assign(linked->resolvedPath, 0, slash);
+        }
+        useConv = libConv.get();
+    }
+
+    std::set<const Object *> memberSet(members.begin(), members.end());
+    std::deque<const Object *> roots;
+    for (Object *m : members) {
+        if (m == nullptr) {
+            continue;
+        }
+        if (m->parent != nullptr && memberSet.count(m->parent) != 0) {
+            useConv->objects.insert(m);
+        } else {
+            roots.push_back(m);
+        }
+    }
+
+    const unsigned meshBase = static_cast<unsigned>(conv_data.meshes->size());
+    for (const Object *rootObj : roots) {
+        extraKids.push_back(ConvertNode(*useScene, rootObj, *useConv, aiMatrix4x4()));
+    }
+
+    if (libConv) {
+        BuildMaterials(*libConv);
+        BlendStealConversionProducts(conv_data, *libConv);
+        auto remap = [&](aiNode *n) {
+            std::function<void(aiNode *)> walk = [&](aiNode *cur) {
+                if (cur == nullptr) {
+                    return;
+                }
+                for (unsigned int i = 0; i < cur->mNumMeshes; ++i) {
+                    cur->mMeshes[i] += meshBase;
+                }
+                for (unsigned int i = 0; i < cur->mNumChildren; ++i) {
+                    walk(cur->mChildren[i]);
+                }
+            };
+            walk(n);
+        };
+        for (aiNode *n : extraKids) {
+            remap(n);
+        }
+    }
+}
+
 aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, ConversionData &conv_data, const aiMatrix4x4 &parentTransform) {
     std::deque<const Object *> children;
     for (ObjectSet::iterator it = conv_data.objects.begin(); it != conv_data.objects.end();) {
@@ -10267,8 +10638,11 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
         BlendAttachArmatureBones(node.get(), *obj, conv_data, boneRoots);
     }
 
+    std::vector<aiNode *> extraKids;
+    ExpandDupliInstance(in, obj, conv_data, extraKids);
+
     const size_t nChildObj = children.size();
-    const size_t nChildAll = nChildObj + boneRoots.size();
+    const size_t nChildAll = nChildObj + boneRoots.size() + extraKids.size();
     if (nChildAll) {
         node->mNumChildren = static_cast<unsigned int>(nChildAll);
         aiNode **nd = node->mChildren = new aiNode *[node->mNumChildren]();
@@ -10278,6 +10652,10 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
         }
         for (const Object *nobj : children) {
             *nd = ConvertNode(in, nobj, conv_data, node->mTransformation * parentTransform);
+            (*nd++)->mParent = node.get();
+        }
+        for (aiNode *ek : extraKids) {
+            *nd = ek;
             (*nd++)->mParent = node.get();
         }
     }

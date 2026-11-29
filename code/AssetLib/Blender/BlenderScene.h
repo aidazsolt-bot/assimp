@@ -109,6 +109,7 @@ struct Object;
 struct MTex;
 struct Image;
 struct Collection;
+struct Library;
 
 #include <memory>
 
@@ -130,6 +131,8 @@ struct ID final : ElemBase {
     short flag;
     /** Presence: only when SDNA has *asset_data (Asset Browser mark). */
     std::shared_ptr<AssetMetaData> asset_data WARN;
+    /** Linked .blend (DNA ID.lib). Null when the ID is local. */
+    std::shared_ptr<Library> lib WARN;
 };
 
 // -------------------------------------------------------------------------------
@@ -170,8 +173,14 @@ struct GroupObject final : ElemBase {
 struct Group final : ElemBase {
     ID id FAIL;
     int layer;
+    float dupli_ofs[3] WARN;
 
     std::shared_ptr<GroupObject> gobject;
+
+    Group() :
+            layer(0) {
+        dupli_ofs[0] = dupli_ofs[1] = dupli_ofs[2] = 0.f;
+    }
 };
 
 // -------------------------------------------------------------------------------
@@ -192,6 +201,11 @@ struct Collection final : ElemBase {
     ID id FAIL;
     ListBase gobject; // CollectionObject
     ListBase children; // CollectionChild
+    float instance_offset[3] WARN;
+
+    Collection() {
+        instance_offset[0] = instance_offset[1] = instance_offset[2] = 0.f;
+    }
 };
 
 // -------------------------------------------------------------------------------
@@ -768,8 +782,8 @@ struct AttributeStorageDna final : ElemBase {
 struct Library final : ElemBase {
     ID id FAIL;
 
-    char name[240] WARN;
-    char filename[240] FAIL;
+    char name[MaxNameLen] WARN;
+    char filename[MaxNameLen] WARN;
     std::shared_ptr<Library> parent WARN;
 };
 
@@ -2034,6 +2048,8 @@ struct Object final : ElemBase {
 
     std::shared_ptr<Object> proxy, proxy_from, proxy_group WARN;
     std::shared_ptr<Group> dup_group WARN;
+    /** Blender 2.8+ DNA name; Group instances used *dup_group. */
+    std::shared_ptr<Collection> instance_collection WARN;
     std::shared_ptr<ElemBase> data FAIL;
     std::shared_ptr<struct AnimData> adt WARN; // object animation (Actions / NLA)
 

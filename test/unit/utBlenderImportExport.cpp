@@ -251,6 +251,15 @@ TEST(utBlenderImporter, importFleurOptonl) {
     ASSERT_NE(nullptr, scene);
 }
 
+TEST(utBlenderImporter, importBoxHasNoLinkedLibraryMetadata) {
+    Assimp::Importer importer;
+    const aiScene *scene = importer.ReadFile(ASSIMP_TEST_MODELS_DIR "/BLEND/box.blend", aiProcess_ValidateDataStructure);
+    ASSERT_NE(nullptr, scene);
+    if (scene->mMetaData != nullptr) {
+        EXPECT_FALSE(scene->mMetaData->HasKey("BLEND.library.0.filename"));
+    }
+}
+
 /// This test contains a default cube with subdivision surface modifier and a default cube with subdivision surface applied.
 /// Vertices should be identical.
 TEST_F(utBlenderImporterExporter, importBlendWithSubdivisionSurface) {

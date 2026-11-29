@@ -48,9 +48,37 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BlenderCustomData.h"
 #include "BlenderDNA.h"
 #include "BlenderSceneGen.h"
+#include <cstring>
 
 namespace Assimp {
 namespace Blender {
+
+void BlendFillIdFromStubForType(ElemBase *obj, const char *wantType, const FileDatabase &db) {
+    if (obj == nullptr || wantType == nullptr) {
+        return;
+    }
+    const Structure &idStrc = db.dna["ID"];
+    ID *id = nullptr;
+    if (std::strcmp(wantType, "Group") == 0) {
+        id = &static_cast<Group *>(obj)->id;
+    } else if (std::strcmp(wantType, "Collection") == 0) {
+        id = &static_cast<Collection *>(obj)->id;
+    } else if (std::strcmp(wantType, "Object") == 0) {
+        id = &static_cast<Object *>(obj)->id;
+    } else if (std::strcmp(wantType, "Mesh") == 0) {
+        id = &static_cast<Mesh *>(obj)->id;
+    } else if (std::strcmp(wantType, "Material") == 0) {
+        id = &static_cast<Material *>(obj)->id;
+    } else if (std::strcmp(wantType, "Image") == 0) {
+        id = &static_cast<Image *>(obj)->id;
+    } else if (std::strcmp(wantType, "Library") == 0) {
+        id = &static_cast<Library *>(obj)->id;
+    }
+    if (id == nullptr) {
+        throw DeadlyImportError("BLEND: linked ID stub unsupported for type ", wantType);
+    }
+    idStrc.Convert(*id, db);
+}
 
 //--------------------------------------------------------------------------------
 template <>
@@ -109,6 +137,9 @@ void Structure::Convert<Object>(
     ReadFieldPtr<ErrorPolicy_Warn>(dest.proxy_from, "*proxy_from", db);
     ReadFieldPtr<ErrorPolicy_Warn>(dest.proxy_group, "*proxy_group", db);
     ReadFieldPtr<ErrorPolicy_Warn>(dest.dup_group, "*dup_group", db);
+    if (Get("*instance_collection") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Warn>(dest.instance_collection, "*instance_collection", db);
+    }
     ReadFieldPtr<ErrorPolicy_Fail>(dest.data, "*data", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.adt, "*adt", db);
     ReadField<ErrorPolicy_Igno>(dest.modifiers, "modifiers", db);
@@ -393,7 +424,16 @@ void Structure::Convert<Group>(
 
     ReadField<ErrorPolicy_Fail>(dest.id, "id", db);
     ReadField<ErrorPolicy_Igno>(dest.layer, "layer", db);
-    ReadFieldPtr<ErrorPolicy_Igno>(dest.gobject, "*gobject", db);
+    if (Get("dupli_ofs") != nullptr) {
+        ReadFieldArray<ErrorPolicy_Igno>(dest.dupli_ofs, "dupli_ofs", db);
+    }
+    if (Get("gobject") != nullptr) {
+        ListBase lb;
+        ReadField<ErrorPolicy_Igno>(lb, "gobject", db);
+        dest.gobject = std::static_pointer_cast<GroupObject>(lb.first);
+    } else {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.gobject, "*gobject", db);
+    }
 
     db.reader->IncPtr(size);
 }
@@ -436,6 +476,9 @@ void Structure::Convert<Collection>(
     ReadField<ErrorPolicy_Fail>(dest.id, "id", db);
     ReadField<ErrorPolicy_Fail>(dest.gobject, "gobject", db);
     ReadField<ErrorPolicy_Fail>(dest.children, "children", db);
+    if (Get("instance_offset") != nullptr) {
+        ReadFieldArray<ErrorPolicy_Igno>(dest.instance_offset, "instance_offset", db);
+    }
 
     db.reader->IncPtr(size);
 }
@@ -2468,6 +2511,7 @@ void Structure::Convert<ID>(
     if (Get("*asset_data") != nullptr) {
         ReadFieldPtr<ErrorPolicy_Igno>(dest.asset_data, "*asset_data", db);
     }
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.lib, "*lib", db);
 
     db.reader->IncPtr(size);
 }
@@ -2609,7 +2653,13 @@ void Structure::Convert<Library>(
 
     ReadField<ErrorPolicy_Fail>(dest.id, "id", db);
     ReadFieldArray<ErrorPolicy_Warn>(dest.name, "name", db);
-    ReadFieldArray<ErrorPolicy_Fail>(dest.filename, "filename", db);
+    dest.filename[0] = '\0';
+    if (Get("filename") != nullptr) {
+        ReadFieldArray<ErrorPolicy_Warn>(dest.filename, "filename", db);
+    }
+    if (dest.filename[0] == '\0' && Get("filepath") != nullptr) {
+        ReadFieldArray<ErrorPolicy_Warn>(dest.filename, "filepath", db);
+    }
     ReadFieldPtr<ErrorPolicy_Warn>(dest.parent, "*parent", db);
 
     db.reader->IncPtr(size);

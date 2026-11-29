@@ -491,8 +491,13 @@ bool Structure::ResolvePointer(TOUT<T> &out, const Pointer &ptrval, const FileDa
     }
     const Structure &s = *declared;
 
+    // Linked placeholders in the host .blend are often written as bare `ID`
+    // blocks (code "ID", e.g. GRschoolDesk) while the field type is Group /
+    // Collection / Mesh / .... Full data lives in the Library file.
+    const bool linkedIdStub = (ss.name == "ID" && s.name != "ID");
+
     // also check if it matches the type which we expect.
-    if (ss != s) {
+    if (ss != s && !linkedIdStub) {
         throw Error("Expected target to be of type `", s.name,
                 "` but seemingly it is a `", ss.name, "` instead");
     }
@@ -531,7 +536,7 @@ bool Structure::ResolvePointer(TOUT<T> &out, const Pointer &ptrval, const FileDa
     // I really ought to improve StreamReader to work with 64 bit indices exclusively.
 
     // continue conversion after allocating the required storage
-    size_t num = block->size / ss.size;
+    size_t num = linkedIdStub ? 1 : (block->size / ss.size);
     T *o = _allocate(out, num);
 
     // cache the object before we convert it to avoid cyclic recursion.
@@ -540,10 +545,19 @@ bool Structure::ResolvePointer(TOUT<T> &out, const Pointer &ptrval, const FileDa
     // if the non_recursive flag is set, we don't do anything but leave
     // the cursor at the correct position to resolve the object.
     if (!non_recursive) {
-        for (size_t i = 0; i < num; ++i, ++o) {
-            s.Convert(*o, db);
-            // Typed pointees: converted hull matches file SDNA (ss == s).
-            BlendElemBindConvertedHull(static_cast<ElemBase &>(*o), s.name.c_str(), s.name.c_str());
+        if (linkedIdStub) {
+            // Host file has only the DNA ID of a linked datablock. Fill T::id
+            // (ElemBase header is C++-only and must not be overwritten).
+            for (size_t i = 0; i < num; ++i, ++o) {
+                BlendFillIdFromStubForType(static_cast<ElemBase *>(o), s.name.c_str(), db);
+                BlendElemBindConvertedHull(static_cast<ElemBase &>(*o), s.name.c_str(), "ID");
+            }
+        } else {
+            for (size_t i = 0; i < num; ++i, ++o) {
+                s.Convert(*o, db);
+                // Typed pointees: converted hull matches file SDNA (ss == s).
+                BlendElemBindConvertedHull(static_cast<ElemBase &>(*o), s.name.c_str(), s.name.c_str());
+            }
         }
 
         db.reader->SetCurrentPos(pold);
@@ -705,8 +719,8 @@ bool Structure::ResolvePointer<std::shared_ptr, ElemBase>(std::shared_ptr<ElemBa
     {
         const auto genIt = db.dna.converters.find("GenericModifierData");
         const bool usedGeneric = genIt != db.dna.converters.end() &&
-                builders.first == genIt->second.first &&
-                s.name != "GenericModifierData";
+                                 builders.first == genIt->second.first &&
+                                 s.name != "GenericModifierData";
         BlendElemBindConvertedHull(*out, s.name.c_str(),
                 usedGeneric ? "GenericModifierData" : s.name.c_str());
     }

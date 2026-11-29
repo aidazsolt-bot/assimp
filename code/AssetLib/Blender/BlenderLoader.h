@@ -49,6 +49,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <assimp/BaseImporter.h>
 #include <assimp/LogAux.h>
 #include <memory>
+#include <vector>
 
 struct aiNode;
 struct aiMesh;
@@ -115,6 +116,8 @@ protected:
     const aiImporterDesc *GetInfo() const override;
     void SetupProperties(const Importer *pImp) override;
     void InternReadFile(const std::string &pFile, aiScene *pScene, IOSystem *pIOHandler) override;
+    void OpenBlendDatabase(const std::string &pFile, IOSystem *pIOHandler, Blender::FileDatabase &file,
+            char *blenderVersionStr, size_t versionCap);
     void ParseBlendFile(Blender::FileDatabase &out, std::shared_ptr<IOStream> stream);
     void ExtractScene(Blender::Scene &out, const Blender::FileDatabase &file);
     void ParseSubCollection(const Blender::Scene &in, aiNode *root, const std::shared_ptr<Blender::Collection> &collection, Blender::ConversionData &conv_data);
@@ -127,6 +130,10 @@ private:
             const Blender::Object *obj,
             Blender::ConversionData &conv_info,
             const aiMatrix4x4 &parentTransform);
+    void ExpandDupliInstance(const Blender::Scene &in,
+            const Blender::Object *obj,
+            Blender::ConversionData &conv_data,
+            std::vector<aiNode *> &extraKids);
 
     // --------------------
     void ConvertMesh(const Blender::Scene &in,

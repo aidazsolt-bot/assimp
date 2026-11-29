@@ -59,6 +59,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace Assimp {
@@ -206,6 +207,29 @@ struct ConversionData {
      * (unique: "ArmatureObj|BoneName") for pose channel targeting.
      */
     std::unordered_map<std::string, std::unordered_map<std::string, std::string>> armatureBoneNodeNames;
+
+    /** Parsed linked .blend (stable FileDatabase address). */
+    struct LinkedBlendFile {
+        FileDatabase db;
+        Scene scene;
+        std::string resolvedPath;
+        char versionStr[16];
+        std::vector<std::shared_ptr<Group>> groups;
+        std::vector<std::shared_ptr<Collection>> collections;
+        std::vector<std::shared_ptr<Library>> libraries;
+
+        LinkedBlendFile() {
+            versionStr[0] = '\0';
+        }
+    };
+    std::unordered_map<std::string, std::shared_ptr<LinkedBlendFile>> linkedBlends;
+    std::vector<std::string> linkedLoadStack;
+    /** DNA Library.filename values from the opened file (Presence). */
+    std::vector<std::string> hostLibraryFilenames;
+    std::vector<std::shared_ptr<Library>> hostLibraries;
+    /** aiMaterial already built from a linked FileDatabase (append after host BuildMaterials). */
+    std::vector<aiMaterial *> linkedBuiltMaterials;
+    std::unordered_set<aiMesh *> linkedMeshes;
 
     // original file data
     const FileDatabase &db;
