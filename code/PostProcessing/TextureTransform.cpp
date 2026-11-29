@@ -463,49 +463,47 @@ void TextureTransformStep::Execute( aiScene* pScene) {
                 ASSIMP_LOG_INFO(buffer);
             }
 
-            // Check whether we need a new buffer here
-            if (mesh->mTextureCoords[n])    {
+            // Source UVs come from the pre-pass snapshot in old[]. Keep those
+            // buffers alive until every output channel for this mesh is written.
+            // (A prior "leak fix" deleted mesh->mTextureCoords[n] before memcpy
+            // when a later transform still needed that channel as uvIndex - that
+            // zeroed/corrupted UV0 for tiger-style Diffuse+Normals sharing UV0.)
+            aiVector3D *src = old[(*it).uvIndex];
+            ai_assert(nullptr != src);
 
-                it2 = it;
-		++it2;
-                for (unsigned int m = n+1; m < size;++m, ++it2) {
-                    if ((*it2).uvIndex == n){
-                        it2 = trafo.begin();
-                        break;
-                    }
-                }
-                if (it2 == trafo.begin()) { 	            
-		    {
-                        std::unique_ptr<aiVector3D[]> oldTextureCoords(mesh->mTextureCoords[n]);
-                    }
-                    mesh->mTextureCoords[n] = new aiVector3D[mesh->mNumVertices];
+            bool laterNeedsSlotAsSource = false;
+            it2 = it;
+            ++it2;
+            for (unsigned int m = n + 1; m < size; ++m, ++it2) {
+                if ((*it2).uvIndex == n) {
+                    laterNeedsSlotAsSource = true;
+                    break;
                 }
             }
-            else mesh->mTextureCoords[n] = new aiVector3D[mesh->mNumVertices];
 
-            aiVector3D* src = old[(*it).uvIndex];
-            aiVector3D* dest, *end;
-            dest = mesh->mTextureCoords[n];
+            if (!mesh->mTextureCoords[n] || laterNeedsSlotAsSource) {
+                // Fresh dest; do not delete old[n] here - still referenced via old[].
+                mesh->mTextureCoords[n] = new aiVector3D[mesh->mNumVertices];
+            }
 
-            ai_assert(nullptr != src);
+            aiVector3D *dest = mesh->mTextureCoords[n];
+            aiVector3D *end = dest + mesh->mNumVertices;
 
             // Copy the data to the destination array
             if (dest != src) {
-                ::memcpy(dest,src,sizeof(aiVector3D)*mesh->mNumVertices);
+                ::memcpy(dest, src, sizeof(aiVector3D) * mesh->mNumVertices);
             }
-
-            end = dest + mesh->mNumVertices;
 
             // Build a transformation matrix and transform all UV coords with it
             if (!(*it).IsUntransformed()) {
-                const aiVector2D& trl = (*it).mTranslation;
-                const aiVector2D& scl = (*it).mScaling;
+                const aiVector2D &trl = (*it).mTranslation;
+                const aiVector2D &scl = (*it).mScaling;
 
                 // fixme: simplify ..
                 ++transformedChannels;
                 aiMatrix3x3 matrix;
 
-                aiMatrix3x3 m2,m3,m4,m5;
+                aiMatrix3x3 m2, m3, m4, m5;
 
                 m4.a1 = scl.x;
                 m4.b2 = scl.y;
@@ -513,23 +511,41 @@ void TextureTransformStep::Execute( aiScene* pScene) {
                 m2.a3 = m2.b3 = 0.5f;
                 m3.a3 = m3.b3 = -0.5f;
 
-                if ((*it).mRotation > AI_TT_ROTATION_EPSILON )
-                    aiMatrix3x3::RotationZ((*it).mRotation,matrix);
+                if ((*it).mRotation > AI_TT_ROTATION_EPSILON)
+                    aiMatrix3x3::RotationZ((*it).mRotation, matrix);
 
-                m5.a3 += trl.x; m5.b3 += trl.y;
+                m5.a3 += trl.x;
+                m5.b3 += trl.y;
                 matrix = m2 * m4 * matrix * m3 * m5;
 
-                for (src = dest; src != end; ++src) { /* manual homogeneous divide */
-                    src->z = 1.f;
-                    *src = matrix * *src;
-                    src->x /= src->z;
-                    src->y /= src->z;
-                    src->z = 0.f;
+                for (aiVector3D *p = dest; p != end; ++p) { /* manual homogeneous divide */
+                    p->z = 1.f;
+                    *p = matrix * *p;
+                    p->x /= p->z;
+                    p->y /= p->z;
+                    p->z = 0.f;
                 }
             }
 
             // Update all UV indices
-            UpdateUVIndex((*it).updateList,n);
+            UpdateUVIndex((*it).updateList, n);
+        }
+
+        // Free source UV buffers that are no longer referenced by the mesh.
+        for (unsigned int n = 0; n < AI_MAX_NUMBER_OF_TEXTURECOORDS; ++n) {
+            if (!old[n]) {
+                continue;
+            }
+            bool stillUsed = false;
+            for (unsigned int m = 0; m < AI_MAX_NUMBER_OF_TEXTURECOORDS; ++m) {
+                if (mesh->mTextureCoords[m] == old[n]) {
+                    stillUsed = true;
+                    break;
+                }
+            }
+            if (!stillUsed) {
+                delete[] old[n];
+            }
         }
     }
 
