@@ -301,6 +301,10 @@ IDB_BROOT               BITMAP                  "..\\root.bmp"
 
 IDB_BTXI                BITMAP                  "..\\txi.bmp"
 
+IDB_BTXE                BITMAP                  "..\\txe.bmp"
+
+IDB_BTXP                BITMAP                  "..\\txp.bmp"
+
 
 /////////////////////////////////////////////////////////////////////////////
 //

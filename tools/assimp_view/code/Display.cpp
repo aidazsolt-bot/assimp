@@ -499,6 +499,27 @@ int CDisplay::AddTextureToDisplayList(unsigned int iType,
     tvi.mask = TVIF_TEXT | TVIF_SELECTEDIMAGE | TVIF_IMAGE | TVIF_HANDLE;
     tvi.lParam = (LPARAM)20;
 
+    // Tree icon: invalid (missing external) / embedded / PBR / classic file texture.
+    unsigned int iIcon = AI_VIEW_IMGLIST_TEXTURE;
+    const bool bEmbedded = ('*' == szPath->data[0]) ||
+            (g_pcAsset && g_pcAsset->pcScene && nullptr != g_pcAsset->pcScene->GetEmbeddedTexture(szPath->data));
+    const bool bPbr = (aiTextureType_BASE_COLOR == iPlainType ||
+            aiTextureType_NORMAL_CAMERA == iPlainType ||
+            aiTextureType_EMISSION_COLOR == iPlainType ||
+            aiTextureType_METALNESS == iPlainType ||
+            aiTextureType_DIFFUSE_ROUGHNESS == iPlainType ||
+            aiTextureType_AMBIENT_OCCLUSION == iPlainType ||
+            aiTextureType_SHEEN == iPlainType ||
+            aiTextureType_CLEARCOAT == iPlainType ||
+            aiTextureType_TRANSMISSION == iPlainType ||
+            aiTextureType_ANISOTROPY == iPlainType ||
+            aiTextureType_GLTF_METALLIC_ROUGHNESS == iPlainType);
+    if (bEmbedded) {
+        iIcon = AI_VIEW_IMGLIST_TEXTURE_EMBED;
+    } else if (bPbr) {
+        iIcon = AI_VIEW_IMGLIST_TEXTURE_PBR;
+    }
+
     if (piTexture) {
         // {9785DA94-1D96-426b-B3CB-BADC36347F5E}
         static const GUID guidPrivateData =
@@ -511,20 +532,15 @@ int CDisplay::AddTextureToDisplayList(unsigned int iType,
 
         if (0xFFFFFFFF == iData)
         {
-            tvi.iImage = m_aiImageList[AI_VIEW_IMGLIST_TEXTURE_INVALID];
-            tvi.iSelectedImage = m_aiImageList[AI_VIEW_IMGLIST_TEXTURE_INVALID];
-        }
-        else
-        {
-            tvi.iImage = m_aiImageList[AI_VIEW_IMGLIST_TEXTURE];
-            tvi.iSelectedImage = m_aiImageList[AI_VIEW_IMGLIST_TEXTURE];
+            iIcon = AI_VIEW_IMGLIST_TEXTURE_INVALID;
         }
     }
     else
     {
-        tvi.iImage = m_aiImageList[AI_VIEW_IMGLIST_TEXTURE_INVALID];
-        tvi.iSelectedImage = m_aiImageList[AI_VIEW_IMGLIST_TEXTURE_INVALID];
+        iIcon = AI_VIEW_IMGLIST_TEXTURE_INVALID;
     }
+    tvi.iImage = m_aiImageList[iIcon];
+    tvi.iSelectedImage = m_aiImageList[iIcon];
 
     sNew.itemex = tvi;
     sNew.hInsertAfter = TVI_LAST;
@@ -672,7 +688,7 @@ int CDisplay::LoadImageList() {
     if (!m_hImageList) {
         // First, create the image list we will need.
         // FIX: Need RGB888 color space to display all colors correctly
-        HIMAGELIST hIml = ImageList_Create( 16,16,ILC_COLOR24, 5, 0 );
+        HIMAGELIST hIml = ImageList_Create( 16,16,ILC_COLOR24, AI_VIEW_IMGLIST_COUNT, 0 );
 
         // Load the bitmaps and add them to the image lists.
         HBITMAP hBmp = LoadBitmap(g_hInstance, MAKEINTRESOURCE(IDB_BFX));
@@ -693,6 +709,14 @@ int CDisplay::LoadImageList() {
 
         hBmp = LoadBitmap(g_hInstance, MAKEINTRESOURCE(IDB_BROOT));
         m_aiImageList[AI_VIEW_IMGLIST_MODEL] = ImageList_Add(hIml, hBmp, nullptr);
+        DeleteObject(hBmp);
+
+        hBmp = LoadBitmap(g_hInstance, MAKEINTRESOURCE(IDB_BTXE));
+        m_aiImageList[AI_VIEW_IMGLIST_TEXTURE_EMBED] = ImageList_Add(hIml, hBmp, nullptr);
+        DeleteObject(hBmp);
+
+        hBmp = LoadBitmap(g_hInstance, MAKEINTRESOURCE(IDB_BTXP));
+        m_aiImageList[AI_VIEW_IMGLIST_TEXTURE_PBR] = ImageList_Add(hIml, hBmp, nullptr);
         DeleteObject(hBmp);
 
         // Associate the image list with the tree.

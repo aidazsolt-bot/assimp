@@ -52,6 +52,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define AI_VIEW_IMGLIST_TEXTURE         0x2
 #define AI_VIEW_IMGLIST_TEXTURE_INVALID 0x3
 #define AI_VIEW_IMGLIST_MODEL           0x4
+#define AI_VIEW_IMGLIST_TEXTURE_EMBED   0x5
+#define AI_VIEW_IMGLIST_TEXTURE_PBR     0x6
+#define AI_VIEW_IMGLIST_COUNT           0x7
 
 namespace AssimpView
 {
@@ -87,11 +90,9 @@ namespace AssimpView
             m_hRoot( NULL ),
             m_fTextureZoom( 1000.0f )
         {
-            this->m_aiImageList[ 0 ] = 0;
-            this->m_aiImageList[ 1 ] = 1;
-            this->m_aiImageList[ 2 ] = 2;
-            this->m_aiImageList[ 3 ] = 3;
-            this->m_aiImageList[ 4 ] = 4;
+            for (unsigned int i = 0; i < AI_VIEW_IMGLIST_COUNT; ++i) {
+                this->m_aiImageList[i] = i;
+            }
 
             this->m_avCheckerColors[ 0 ].x = this->m_avCheckerColors[ 0 ].y = this->m_avCheckerColors[ 0 ].z = 0.4f;
             this->m_avCheckerColors[ 1 ].x = this->m_avCheckerColors[ 1 ].y = this->m_avCheckerColors[ 1 ].z = 0.6f;
@@ -521,7 +522,7 @@ namespace AssimpView
         MaterialInfo* m_pcCurrentMaterial;
 
         // indices into the image list of the "display" tree view control
-        unsigned int m_aiImageList[ 5 ]; /* = {0,1,2,3,4};*/
+        unsigned int m_aiImageList[ AI_VIEW_IMGLIST_COUNT ];
 
         // Image list
         HIMAGELIST m_hImageList;
