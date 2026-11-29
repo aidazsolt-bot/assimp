@@ -65,12 +65,23 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <unordered_map>
 #include <unordered_set>
 
-#if defined(__GNUC__) || defined(__clang__)
-#include <string.h> // memmem
-#endif
-
 namespace Assimp {
 namespace {
+
+/** Portable needle search (MinGW has no memmem despite __GNUC__). */
+static const void *ZtlMemMem(const void *haystack, size_t hayLen, const void *needle, size_t needleLen) {
+    if (haystack == nullptr || needle == nullptr || needleLen == 0 || hayLen < needleLen) {
+        return nullptr;
+    }
+    const char *h = static_cast<const char *>(haystack);
+    const char *n = static_cast<const char *>(needle);
+    for (size_t i = 0; i + needleLen <= hayLen; ++i) {
+        if (std::memcmp(h + i, n, needleLen) == 0) {
+            return h + i;
+        }
+    }
+    return nullptr;
+}
 
 // File magic observed on ZBrush 4.x tools (ASCII, null-padded copyright follows).
 static constexpr char kMagic[] = "ZBrush File";
@@ -184,18 +195,7 @@ static size_t FindNextBlockStart(const char *buffer, size_t length, size_t offse
     if (offset >= length || length < 4) {
         return length;
     }
-    const void *hit = nullptr;
-#if defined(__GNUC__) || defined(__clang__)
-    // memmem is a GNU extension; available on this Linux host.
-    hit = memmem(buffer + offset, length - offset, kPat, 4);
-#else
-    for (size_t i = offset; i + 4 <= length; ++i) {
-        if (std::memcmp(buffer + i, kPat, 4) == 0) {
-            hit = buffer + i;
-            break;
-        }
-    }
-#endif
+    const void *hit = ZtlMemMem(buffer + offset, length - offset, kPat, 4);
     if (hit == nullptr) {
         return length;
     }
@@ -745,24 +745,11 @@ std::vector<ZTLImporter::WorldTransform> ZTLImporter::FindWorldTransforms(const 
         return out;
     }
     for (size_t i = 0; i + 32 <= length;) {
-#if defined(__GNUC__) || defined(__clang__)
-        const void *hit = memmem(buffer + i, length - i, kTransformSig, sizeof(kTransformSig));
+        const void *hit = ZtlMemMem(buffer + i, length - i, kTransformSig, sizeof(kTransformSig));
         if (hit == nullptr) {
             break;
         }
         i = static_cast<size_t>(static_cast<const char *>(hit) - buffer);
-#else
-        bool found = false;
-        for (; i + 32 <= length; ++i) {
-            if (std::memcmp(buffer + i, kTransformSig, sizeof(kTransformSig)) == 0) {
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            break;
-        }
-#endif
         const size_t p = i + sizeof(kTransformSig);
         if (p + 24 > length) {
             break;
