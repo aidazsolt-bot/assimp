@@ -617,8 +617,12 @@ struct bNode final : ElemBase {
     char name[64];
     char idname[64];
     short type; // DNA "type" / "type_legacy"
-    short custom1; // MixRGB blend type (MA_RAMP_*), ShaderNodeMix data_type, etc.
+    short custom1; // MixRGB blend type (MA_RAMP_*), Output SHD_OUTPUT_*, ShaderNodeMix data_type
     short custom2; // MixRGB SHD_MIXRGB_USE_ALPHA / SHD_MIXRGB_CLAMP, etc.
+    int flag; // DNA eNode_Flag (NODE_DO_OUTPUT, NODE_MUTED, ...)
+    /** Assimp Presence: DNA field existed (not Blender SDNA names). */
+    bool hasCustom1;
+    bool hasFlag;
     std::shared_ptr<ElemBase> id; // e.g. Image* for ShaderNodeTexImage
     std::shared_ptr<ElemBase> storage; // e.g. NodeShaderUVMap for ShaderNodeUVMap
 
@@ -628,6 +632,9 @@ struct bNode final : ElemBase {
         type = 0;
         custom1 = 0;
         custom2 = 0;
+        flag = 0;
+        hasCustom1 = false;
+        hasFlag = false;
     }
 };
 
@@ -1107,9 +1114,7 @@ struct OceanModifierData final : SharedModifierData {
     bool hasCached WARN;
 
     OceanModifierData() :
-            resolution(0), spatial_size(0), depth(0.f), wave_scale(0.f), time(0.f), chop_amount(0.f), wind_velocity(0.f), cached(0),
-            hasResolution(false), hasSpatialSize(false), hasDepth(false), hasWaveScale(false), hasTime(false),
-            hasChopAmount(false), hasWindVelocity(false), hasCachepath(false), hasCached(false) {
+            resolution(0), spatial_size(0), depth(0.f), wave_scale(0.f), time(0.f), chop_amount(0.f), wind_velocity(0.f), cached(0), hasResolution(false), hasSpatialSize(false), hasDepth(false), hasWaveScale(false), hasTime(false), hasChopAmount(false), hasWindVelocity(false), hasCachepath(false), hasCached(false) {
         cachepath[0] = '\0';
     }
 };

@@ -1914,8 +1914,15 @@ void Structure::Convert<bNode>(
     if (typeLegacy != 0) {
         dest.type = typeLegacy;
     }
-    ReadField<ErrorPolicy_Igno>(dest.custom1, "custom1", db);
+    dest.hasCustom1 = (Get("custom1") != nullptr);
+    if (dest.hasCustom1) {
+        ReadField<ErrorPolicy_Igno>(dest.custom1, "custom1", db);
+    }
     ReadField<ErrorPolicy_Igno>(dest.custom2, "custom2", db);
+    dest.hasFlag = (Get("flag") != nullptr);
+    if (dest.hasFlag) {
+        ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    }
     ReadFieldPtr<ErrorPolicy_Igno>(dest.id, "*id", db);
     // DNA *storage is void*. DATA blocks often have SDNAnr 0 ("Link"), so typed
     // ResolvePointer fails - same as bNodeSocket.default_value. For UV Map nodes,
