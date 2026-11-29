@@ -453,8 +453,13 @@ Assimp does **not** CPU-eval Brick/ColorRamp into typed maps.
     neighbors from `bNodeLink` (omit empty). Socket-level refs remain in `links[]`.
     Not typed `aiNode` children - Sidecar only. Typed Principled / image slots stay
     on `aiMaterial` via the existing flatten path.
-  - nodes: idname/name, `procedural`/`kind` (incl. `Mapping`), **unlinked input defaults**
+  - nodes: idname/name, `procedural`/`kind` (incl. `Mapping`, `UVMap`, `TexCoord`,
+    `MixShader`, `Principled`/`Glass`/`Glossy`/`Diffuse`), **unlinked input defaults**
     (`value` / `rgba` / `vector`), **ColorBand** stops for `ShaderNodeValToRGB`
+  - **UVMap (2026-11-29):** `ShaderNodeUVMap` → `kind:"UVMap"` + `uv_map` from DNA
+    `NodeShaderUVMap.uv_map` when non-empty (empty = active/render UV - omit key).
+    Vector out stays in `links[]` (e.g. UVMap.UV → Mapping.Vector / TexImage.Vector).
+    Also still drives typed `$tex.uvwsrc` when a TexImage walks to that UVMap.
   - **MixRGB / Mix Color `blend_type` (2026-11-28b/c):** MixRGB / `ShaderNodeMixRGB`:
     `blend_typeCode` + `blend_type` from DNA `custom1` (`MA_RAMP_*`) + `useAlpha` /
     `clamp` from `custom2` bits. Modern `ShaderNodeMix` color: same keys from DNA

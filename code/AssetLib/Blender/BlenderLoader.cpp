@@ -4182,6 +4182,27 @@ std::string BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendShaderNetR
             nj << ",\"procedural\":\"TexMusgrave\"";
         } else if (BlendNodeIsMapping(*n)) {
             nj << ",\"kind\":\"Mapping\"";
+        } else if (BlendNodeIsUVMap(*n)) {
+            // DNA NodeShaderUVMap.uv_map (empty = active/render UV). Links stay in links[].
+            nj << ",\"kind\":\"UVMap\"";
+            if (n->storage && BlendElemConvertedHullIs(*(n->storage), "NodeShaderUVMap")) {
+                const auto *st = static_cast<const NodeShaderUVMap *>(n->storage.get());
+                if (st != nullptr && st->uv_map[0] != '\0') {
+                    nj << ",\"uv_map\":\"" << BlendJsonEscape(st->uv_map) << '"';
+                }
+            }
+        } else if (BlendNodeIsTexCoord(*n)) {
+            nj << ",\"kind\":\"TexCoord\"";
+        } else if (BlendNodeIsMixShader(*n)) {
+            nj << ",\"kind\":\"MixShader\"";
+        } else if (BlendNodeIsPrincipled(*n)) {
+            nj << ",\"kind\":\"Principled\"";
+        } else if (BlendNodeIsGlass(*n)) {
+            nj << ",\"kind\":\"Glass\"";
+        } else if (BlendNodeIsGlossy(*n)) {
+            nj << ",\"kind\":\"Glossy\"";
+        } else if (BlendNodeIsDiffuse(*n)) {
+            nj << ",\"kind\":\"Diffuse\"";
         } else if (BlendNodeIsAnyShaderOutput(*n)) {
             BlendEmitOutputPresence(nj, *n);
         } else if (BlendNodeIsAddShader(*n)) {
