@@ -491,6 +491,14 @@ bool BlendNodeIsMixShader(const Assimp::Blender::bNode &n) {
     return n.type == kSH_NODE_MIX_SHADER;
 }
 
+bool BlendNodeIsFresnel(const Assimp::Blender::bNode &n) {
+    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeFresnel") == 0) {
+        return true;
+    }
+    // SH_NODE_FRESNEL historically 302 in DNA_node_types.h; idname authoritative on 2.8+.
+    return n.type == 302;
+}
+
 bool BlendNodeIsRGB(const Assimp::Blender::bNode &n) {
     if (n.idname[0] != '\0' && (std::strcmp(n.idname, "ShaderNodeRGB") == 0 ||
                                        std::strcmp(n.idname, "ShaderNodeCombineRGB") == 0 ||
@@ -4195,6 +4203,9 @@ std::string BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendShaderNetR
             nj << ",\"kind\":\"TexCoord\"";
         } else if (BlendNodeIsMixShader(*n)) {
             nj << ",\"kind\":\"MixShader\"";
+        } else if (BlendNodeIsFresnel(*n)) {
+            // IOR / Normal sockets in inputs[]; Fac out via links[] (often MixShader Fac).
+            nj << ",\"kind\":\"Fresnel\"";
         } else if (BlendNodeIsPrincipled(*n)) {
             nj << ",\"kind\":\"Principled\"";
         } else if (BlendNodeIsGlass(*n)) {
