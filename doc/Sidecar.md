@@ -478,6 +478,15 @@ Assimp does **not** CPU-eval Brick/ColorRamp into typed maps.
     World Output in a bag: `kind:"OutputWorld"` + same target/flag keys.
     Image → Output Thickness: typed `$tex.blend.usage=thickness`; Displacement
     already `displacement`. Mix Shader Fac/A/B unchanged (`shaderMixFac`).
+  - **Other shader Outputs (2026-11-29b):** `ShaderNodeOutputLight` /
+    `OutputWorld` / `OutputLineStyle` / `OutputAOV` get `kind` in the bag.
+    Light/World: same `target`/`flag` as Material. LineStyle: `blend_type` from
+    `custom1` (`MA_RAMP_*`) + `useAlpha`/`clamp` from `custom2` (not engine
+    target). AOV: `aovName` from DNA `NodeShaderOutputAOV.name` when resolved;
+    no `target`. Material bag `roots[]` stay Material Output; AOV names in
+    `aovRoots[]`. Light bag on scene `lights[].BLEND_shader_network`; World bag
+    as scene `worldShaderNetwork`; Freestyle as scene `lineStyles[]`. Typed
+    usages: `lightSurface`, `aovColor`/`aovValue`, `lineStyleColor`/`Fac`/`Alpha`.
   - **ColorBand aliases (2026-11-28c):** beside numeric `ipotype`, emit
     `ipotypeName` / `ipotypeHue`+`ipotypeHueName` / `colorMode`+`colorModeName`
     when enum known (`LINEAR`/`EASE`/…, `RGB`/`HSV`/`HSL`, `NEAR`/…).

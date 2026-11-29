@@ -341,6 +341,16 @@ void Structure::Convert<NodeMapRange>(
         const FileDatabase &db) const;
 
 template <>
+void Structure::Convert<NodeShaderOutputAOV>(
+        NodeShaderOutputAOV &dest,
+        const FileDatabase &db) const;
+
+template <>
+void Structure::Convert<FreestyleLineStyle>(
+        FreestyleLineStyle &dest,
+        const FileDatabase &db) const;
+
+template <>
 void Structure::Convert<TexMapping>(
         TexMapping &dest,
         const FileDatabase &db) const;

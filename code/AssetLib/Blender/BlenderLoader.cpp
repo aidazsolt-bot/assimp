@@ -115,6 +115,9 @@ std::string BlendJsonEscape(const std::string &in) {
 enum BlendShaderNodeType : short {
     kSH_NODE_OUTPUT_MATERIAL = 124,
     kSH_NODE_OUTPUT_WORLD = 125,
+    kSH_NODE_OUTPUT_LIGHT = 126,
+    kSH_NODE_OUTPUT_LINESTYLE = 190,
+    kSH_NODE_OUTPUT_AOV = 707,
     kSH_NODE_MIX_SHADER = 128,
     kSH_NODE_BACKGROUND = 130,
     kSH_NODE_BSDF_GLOSSY = 131,
@@ -354,6 +357,32 @@ bool BlendNodeIsOutputWorld(const Assimp::Blender::bNode &n) {
     return n.type == kSH_NODE_OUTPUT_WORLD;
 }
 
+bool BlendNodeIsOutputLight(const Assimp::Blender::bNode &n) {
+    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeOutputLight") == 0) {
+        return true;
+    }
+    return n.type == kSH_NODE_OUTPUT_LIGHT;
+}
+
+bool BlendNodeIsOutputLineStyle(const Assimp::Blender::bNode &n) {
+    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeOutputLineStyle") == 0) {
+        return true;
+    }
+    return n.type == kSH_NODE_OUTPUT_LINESTYLE;
+}
+
+bool BlendNodeIsOutputAov(const Assimp::Blender::bNode &n) {
+    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeOutputAOV") == 0) {
+        return true;
+    }
+    return n.type == kSH_NODE_OUTPUT_AOV;
+}
+
+bool BlendNodeIsAnyShaderOutput(const Assimp::Blender::bNode &n) {
+    return BlendNodeIsOutput(n) || BlendNodeIsOutputWorld(n) || BlendNodeIsOutputLight(n) ||
+           BlendNodeIsOutputLineStyle(n) || BlendNodeIsOutputAov(n);
+}
+
 bool BlendNodeIsBackground(const Assimp::Blender::bNode &n) {
     if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeBackground") == 0) {
         return true;
@@ -562,8 +591,8 @@ bool BlendNodeIsFlattenable(const Assimp::Blender::bNode &n) {
 
 /** Nodes that end a Tex-Image upstream walk (shader roots / mix), not image filters. */
 bool BlendNodeIsTexWalkBarrier(const Assimp::Blender::bNode &n) {
-    return BlendNodeIsFlattenable(n) || BlendNodeIsOutput(n) || BlendNodeIsMixShader(n) ||
-           BlendNodeIsAddShader(n) || BlendNodeIsOutputWorld(n) || BlendNodeIsBackground(n);
+    return BlendNodeIsFlattenable(n) || BlendNodeIsAnyShaderOutput(n) || BlendNodeIsMixShader(n) ||
+           BlendNodeIsAddShader(n) || BlendNodeIsBackground(n);
 }
 
 /** Higher = try first when several inputs are linked (Fac/Scale last). */
@@ -1726,6 +1755,13 @@ void BlendEmitAllPackedImages(Assimp::Blender::ConversionData &conv_data,
 
 struct BlendNodeGraph;
 BlendNodeGraph BlendBuildGraph(const Assimp::Blender::bNodeTree &tree);
+enum class BlendShaderNetRoot {
+    Material = 0,
+    World,
+    Light,
+    LineStyle
+};
+std::string BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendShaderNetRoot rootKind);
 
 struct BlendNodeGraph {
     std::vector<const Assimp::Blender::bNode *> nodes;
@@ -3310,6 +3346,46 @@ bool BlendClassifySocketUsage(const char *sockName, const Assimp::Blender::bNode
         out.usage = "volume";
         return true;
     }
+    if (BlendNodeIsOutputLight(toNode) &&
+            (std::strcmp(sockName, "Surface") == 0 || std::strcmp(sockName, "surface") == 0)) {
+        out.type = aiTextureType_EMISSIVE;
+        out.usage = "lightSurface";
+        return true;
+    }
+    if (BlendNodeIsOutputAov(toNode)) {
+        if (std::strcmp(sockName, "Color") == 0 || std::strcmp(sockName, "color") == 0) {
+            out.type = aiTextureType_UNKNOWN;
+            out.usage = "aovColor";
+            return true;
+        }
+        if (std::strcmp(sockName, "Value") == 0 || std::strcmp(sockName, "value") == 0) {
+            out.type = aiTextureType_UNKNOWN;
+            out.usage = "aovValue";
+            return true;
+        }
+    }
+    if (BlendNodeIsOutputLineStyle(toNode)) {
+        if (std::strcmp(sockName, "Color") == 0) {
+            out.type = aiTextureType_UNKNOWN;
+            out.usage = "lineStyleColor";
+            return true;
+        }
+        if (std::strcmp(sockName, "Color Fac") == 0 || std::strcmp(sockName, "ColorFac") == 0) {
+            out.type = aiTextureType_UNKNOWN;
+            out.usage = "lineStyleColorFac";
+            return true;
+        }
+        if (std::strcmp(sockName, "Alpha") == 0) {
+            out.type = aiTextureType_UNKNOWN;
+            out.usage = "lineStyleAlpha";
+            return true;
+        }
+        if (std::strcmp(sockName, "Alpha Fac") == 0 || std::strcmp(sockName, "AlphaFac") == 0) {
+            out.type = aiTextureType_UNKNOWN;
+            out.usage = "lineStyleAlphaFac";
+            return true;
+        }
+    }
     return false;
 }
 
@@ -3831,8 +3907,13 @@ BlendWorldEnvFlat BlendFlattenWorldNodes(const Assimp::Blender::World &world) {
 void BlendEmitWorldEnv(const Assimp::Blender::Scene &in, Assimp::Blender::ConversionData &conv) {
     using namespace Assimp::Blender;
     conv.worldEnvJson.clear();
+    conv.worldShaderNetworkJson.clear();
     if (!in.world) {
         return;
+    }
+    if (in.world->nodetree) {
+        conv.worldShaderNetworkJson =
+                BlendBuildShaderNetworkJson(BlendBuildGraph(*in.world->nodetree), BlendShaderNetRoot::World);
     }
     const BlendWorldEnvFlat flat = BlendFlattenWorldNodes(*in.world);
     if (flat.img == nullptr) {
@@ -3876,6 +3957,52 @@ void BlendEmitWorldEnv(const Assimp::Blender::Scene &in, Assimp::Blender::Conver
     conv.worldEnvJson = wj.str();
 }
 
+void BlendEmitLineStyleNetworks(Assimp::Blender::ConversionData &conv) {
+    using namespace Assimp::Blender;
+    conv.lineStyleJsonEntries.clear();
+    const auto it = conv.db.dna.indices.find("FreestyleLineStyle");
+    if (it == conv.db.dna.indices.end()) {
+        return;
+    }
+    const Structure &ss = conv.db.dna.structures[it->second];
+    DNA::FactoryPair builders = conv.db.dna.GetBlobToStructureConverter(ss, conv.db);
+    if (!builders.first || !builders.second) {
+        return;
+    }
+    for (const FileBlockHead &bl : conv.db.entries) {
+        if (bl.id != "LS" || bl.dna_index != it->second) {
+            continue;
+        }
+        std::shared_ptr<FreestyleLineStyle> ls;
+        conv.db.cache(ls).get(ss, ls, bl.address, 0);
+        if (!ls) {
+            const auto pold = conv.db.reader->GetCurrentPos();
+            const Pointer prevScope = conv.db.active_id_scope;
+            conv.db.reader->SetCurrentPos(bl.start);
+            conv.db.active_id_scope = bl.address;
+            std::shared_ptr<ElemBase> base = (ss.*builders.first)();
+            ls = std::static_pointer_cast<FreestyleLineStyle>(base);
+            conv.db.cache(ls).set(ss, ls, bl.address, 0);
+            (ss.*builders.second)(base, conv.db);
+            BlendElemBindConvertedHull(*base, ss.name.c_str(), ss.name.c_str());
+            conv.db.active_id_scope = prevScope;
+            conv.db.reader->SetCurrentPos(pold);
+        }
+        if (!ls || !ls->nodetree) {
+            continue;
+        }
+        const std::string net =
+                BlendBuildShaderNetworkJson(BlendBuildGraph(*ls->nodetree), BlendShaderNetRoot::LineStyle);
+        if (net.empty()) {
+            continue;
+        }
+        std::ostringstream lj;
+        const char *lsName = (ls->id.name[0] != '\0' && ls->id.name[2] != '\0') ? ls->id.name + 2 : ls->id.name;
+        lj << "{\"name\":\"" << BlendJsonEscape(lsName) << "\",\"BLEND_shader_network\":" << net << '}';
+        conv.lineStyleJsonEntries.push_back(lj.str());
+    }
+}
+
 /** DNA NodeShaderOutputTarget (bNode.custom1 on Material/World Output). nullptr when unknown. */
 const char *BlendShdOutputTargetName(int code) {
     switch (code) {
@@ -3886,22 +4013,47 @@ const char *BlendShdOutputTargetName(int code) {
     }
 }
 
-/** DNA eNode_Flag NODE_DO_OUTPUT (active Material/World Output). */
+/** DNA eNode_Flag NODE_DO_OUTPUT (active Material/World/Light/LineStyle Output). */
 constexpr int kBlendNodeDoOutput = 1 << 6;
+
+const char *BlendMaRampBlendTypeName(int code);
 
 void BlendEmitOutputPresence(std::ostringstream &nj, const Assimp::Blender::bNode &n) {
     using namespace Assimp::Blender;
+    const bool hasTarget = BlendNodeIsOutput(n) || BlendNodeIsOutputWorld(n) || BlendNodeIsOutputLight(n);
     if (BlendNodeIsOutput(n)) {
         nj << ",\"kind\":\"OutputMaterial\"";
     } else if (BlendNodeIsOutputWorld(n)) {
         nj << ",\"kind\":\"OutputWorld\"";
+    } else if (BlendNodeIsOutputLight(n)) {
+        nj << ",\"kind\":\"OutputLight\"";
+    } else if (BlendNodeIsOutputLineStyle(n)) {
+        nj << ",\"kind\":\"OutputLineStyle\"";
+    } else if (BlendNodeIsOutputAov(n)) {
+        nj << ",\"kind\":\"OutputAOV\"";
     } else {
         return;
     }
-    if (n.hasCustom1) {
+    if (hasTarget && n.hasCustom1) {
         nj << ",\"targetCode\":" << static_cast<int>(n.custom1);
         if (const char *tg = BlendShdOutputTargetName(static_cast<int>(n.custom1))) {
             nj << ",\"target\":\"" << tg << '"';
+        }
+    }
+    if (BlendNodeIsOutputLineStyle(n) && n.hasCustom1) {
+        // RNA mix_rgb on Line Style Output: custom1 = MA_RAMP_* (not SHD_OUTPUT_*).
+        nj << ",\"blend_typeCode\":" << static_cast<int>(n.custom1);
+        if (const char *bt = BlendMaRampBlendTypeName(static_cast<int>(n.custom1))) {
+            nj << ",\"blend_type\":\"" << bt << '"';
+        }
+        nj << ",\"useAlpha\":" << ((n.custom2 & 1) ? "true" : "false");
+        nj << ",\"clamp\":" << ((n.custom2 & 2) ? "true" : "false");
+    }
+    if (BlendNodeIsOutputAov(n) && n.storage && n.storage->dna_type != nullptr &&
+            BlendElemConvertedHullIs(*(n.storage), "NodeShaderOutputAOV")) {
+        const auto *aov = static_cast<const NodeShaderOutputAOV *>(n.storage.get());
+        if (aov->name[0] != '\0') {
+            nj << ",\"aovName\":\"" << BlendJsonEscape(aov->name) << '"';
         }
     }
     if (n.hasFlag) {
@@ -4248,11 +4400,8 @@ void BlendEmitShaderNetworkHostEvalMatKeys(aiMaterial *mout, const BlendNodeGrap
     mout->AddProperty(&hostProc, "$mat.blend.hostProcedural", 0, 0);
 }
 
-std::string BlendBuildShaderNetworkJson(const Assimp::Blender::Material &mat,
-        Assimp::Blender::ConversionData &conv, const BlendNodeGraph &g) {
+std::string BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendShaderNetRoot rootKind) {
     using namespace Assimp::Blender;
-    (void)conv;
-    (void)mat;
 
     // HostEval bag: root nodetree + DNA-resolved ShaderNodeGroup trees inlined
     // under "GroupInstance/InnerNode" names, with bridge links across Group I/O.
@@ -4437,10 +4586,31 @@ std::string BlendBuildShaderNetworkJson(const Assimp::Blender::Material &mat,
     std::map<std::string, std::vector<std::string>> parentsOf;
     std::map<std::string, std::vector<std::string>> childrenOf;
     std::vector<std::string> roots;
+    std::vector<std::string> aovRoots;
     for (const FlatNode &fn : flatNodes) {
-        if (fn.node != nullptr && BlendNodeIsOutput(*fn.node) &&
-                fn.name.find('/') == std::string::npos) {
+        if (fn.node == nullptr || fn.name.find('/') != std::string::npos) {
+            continue;
+        }
+        bool isRoot = false;
+        switch (rootKind) {
+        case BlendShaderNetRoot::Material:
+            isRoot = BlendNodeIsOutput(*fn.node);
+            break;
+        case BlendShaderNetRoot::World:
+            isRoot = BlendNodeIsOutputWorld(*fn.node);
+            break;
+        case BlendShaderNetRoot::Light:
+            isRoot = BlendNodeIsOutputLight(*fn.node);
+            break;
+        case BlendShaderNetRoot::LineStyle:
+            isRoot = BlendNodeIsOutputLineStyle(*fn.node);
+            break;
+        }
+        if (isRoot) {
             pushUnique(roots, fn.name);
+        }
+        if (BlendNodeIsOutputAov(*fn.node)) {
+            pushUnique(aovRoots, fn.name);
         }
     }
     for (const FlatLink &l : flatLinks) {
@@ -4460,6 +4630,16 @@ std::string BlendBuildShaderNetworkJson(const Assimp::Blender::Material &mat,
                 nj << ',';
             }
             nj << '"' << BlendJsonEscape(roots[ri]) << '"';
+        }
+        nj << ']';
+    }
+    if (!aovRoots.empty()) {
+        nj << ",\"aovRoots\":[";
+        for (size_t ri = 0; ri < aovRoots.size(); ++ri) {
+            if (ri) {
+                nj << ',';
+            }
+            nj << '"' << BlendJsonEscape(aovRoots[ri]) << '"';
         }
         nj << ']';
     }
@@ -4515,7 +4695,7 @@ std::string BlendBuildShaderNetworkJson(const Assimp::Blender::Material &mat,
             nj << ",\"procedural\":\"TexMusgrave\"";
         } else if (BlendNodeIsMapping(*n)) {
             nj << ",\"kind\":\"Mapping\"";
-        } else if (BlendNodeIsOutput(*n) || BlendNodeIsOutputWorld(*n)) {
+        } else if (BlendNodeIsAnyShaderOutput(*n)) {
             BlendEmitOutputPresence(nj, *n);
         } else if (BlendNodeIsAddShader(*n)) {
             nj << ",\"kind\":\"AddShader\"";
@@ -4671,6 +4851,13 @@ std::string BlendBuildShaderNetworkJson(const Assimp::Blender::Material &mat,
     hostProc.AppendJsonArray(nj);
     nj << '}';
     return nj.str();
+}
+
+std::string BlendBuildShaderNetworkJson(const Assimp::Blender::Material &mat,
+        Assimp::Blender::ConversionData &conv, const BlendNodeGraph &g) {
+    (void)mat;
+    (void)conv;
+    return BlendBuildShaderNetworkJson(g, BlendShaderNetRoot::Material);
 }
 
 std::string BlendBuildShaderNetworkJson(const Assimp::Blender::Material &mat,
@@ -8277,6 +8464,7 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
     // 0al4: ParticleSettings.mtex[] -> typed $tex.file + meta (after mesh mats exist for UV resolve).
     BlendEmitParticleTypedMTexMaterials(conv);
     BlendEmitWorldEnv(in, conv);
+    BlendEmitLineStyleNetworks(conv);
 
     // Presence: emit every packed Image ID block, not only those reached via materials.
     std::vector<std::shared_ptr<Image>> ownedPackedImages;
@@ -8908,6 +9096,10 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
             ssep();
             json << "\"worldEnv\":" << conv.worldEnvJson;
         }
+        if (!conv.worldShaderNetworkJson.empty()) {
+            ssep();
+            json << "\"worldShaderNetwork\":" << conv.worldShaderNetworkJson;
+        }
     }
     json << '}';
 
@@ -8933,7 +9125,19 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         if (li) {
             json << ',';
         }
-        json << "{\"index\":" << li << ",\"name\":\"" << BlendJsonEscape(out->mLights[li]->mName.C_Str()) << "\"}";
+        json << "{\"index\":" << li << ",\"name\":\"" << BlendJsonEscape(out->mLights[li]->mName.C_Str()) << '"';
+        const auto itL = conv.lightSidecarExtras.find(out->mLights[li]->mName.C_Str());
+        if (itL != conv.lightSidecarExtras.end() && !itL->second.empty()) {
+            json << ',' << itL->second;
+        }
+        json << '}';
+    }
+    json << "],\"lineStyles\":[";
+    for (size_t lsi = 0; lsi < conv.lineStyleJsonEntries.size(); ++lsi) {
+        if (lsi) {
+            json << ',';
+        }
+        json << conv.lineStyleJsonEntries[lsi];
     }
     json << "],\"volumes\":[";
     for (size_t vi = 0; vi < conv.volumeJsonEntries.size(); ++vi) {
@@ -10082,7 +10286,7 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
 }
 
 // ------------------------------------------------------------------------------------------------
-aiLight *BlenderImporter::ConvertLight(const Scene & /*in*/, const Object *obj, const Lamp *lamp, ConversionData & /*conv_data*/) {
+aiLight *BlenderImporter::ConvertLight(const Scene & /*in*/, const Object *obj, const Lamp *lamp, ConversionData &conv_data) {
     std::unique_ptr<aiLight> out(new aiLight());
     out->mName = obj->id.name + 2;
 
@@ -10141,6 +10345,15 @@ aiLight *BlenderImporter::ConvertLight(const Scene & /*in*/, const Object *obj, 
         out->mAttenuationConstant = lamp->constant_coefficient;
         out->mAttenuationLinear = lamp->linear_coefficient;
         out->mAttenuationQuadratic = lamp->quadratic_coefficient;
+    }
+
+    if (lamp->nodetree) {
+        const std::string net = BlendBuildShaderNetworkJson(
+                BlendBuildGraph(*lamp->nodetree), BlendShaderNetRoot::Light);
+        if (!net.empty()) {
+            conv_data.lightSidecarExtras[out->mName.C_Str()] =
+                    std::string("\"BLEND_shader_network\":") + net;
+        }
     }
 
     return out.release();
@@ -10354,7 +10567,10 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
             }
         } break;
         case Object::Type_LAMP: {
-            CheckActualType(obj->data.get(), "Lamp");
+            const ElemBase *lampData = obj->data.get();
+            if (!BlendElemConvertedHullIs(*lampData, "Lamp") && !BlendElemConvertedHullIs(*lampData, "Light")) {
+                CheckActualType(lampData, "Lamp");
+            }
             aiLight *mesh = ConvertLight(in, obj, static_cast<const Lamp *>(obj->data.get()), conv_data);
 
             if (mesh) {
