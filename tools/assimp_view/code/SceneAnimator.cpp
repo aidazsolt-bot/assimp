@@ -395,7 +395,6 @@ void SceneAnimator::EvaluateVertexChannels(double timeInTicks) {
     }
 
     // --- Mesh channels (absolute attachment mesh keyframes) ---
-    // Morph takes precedence when both match the same mesh.
     for (unsigned int c = 0; c < anim->mNumMeshChannels; ++c) {
         const aiMeshAnim *channel = anim->mMeshChannels[c];
         if (!channel || channel->mNumKeys == 0 || !channel->mKeys) {
@@ -428,14 +427,11 @@ void SceneAnimator::EvaluateVertexChannels(double timeInTicks) {
             if (!ChannelMatchesMesh(channel->mName, meshIndex)) {
                 continue;
             }
-            MeshVertexAnimPose &pose = mVertexPoses[meshIndex];
-            if (pose.mode == MeshVertexAnimPose::MorphWeights) {
-                continue;
-            }
             const aiMesh *mesh = mScene->mMeshes[meshIndex];
             if (key.mValue >= mesh->mNumAnimMeshes) {
                 continue;
             }
+            MeshVertexAnimPose &pose = mVertexPoses[meshIndex];
             pose.mode = MeshVertexAnimPose::MeshKeys;
             pose.meshKeyA = static_cast<int>(key.mValue);
             pose.meshKeyB = (nextKey.mValue < mesh->mNumAnimMeshes) ? static_cast<int>(nextKey.mValue) : pose.meshKeyA;
