@@ -75,11 +75,11 @@ namespace AssimpView {
 
                 pbData2->vPosition = mMesh->mVertices[x] + vTangent;
 
-                ++pbData2;  
+                ++pbData2;
             }
+            meshHelper->piTangents->Unlock();
         }
-        meshHelper->piTangents->Unlock();
-        
+
         return 0;
     }
 

@@ -233,6 +233,20 @@ void UpdatePPSettings() {
 }
 
 //-------------------------------------------------------------------------------
+// Re-import the current file so post-processing menu changes take effect
+//-------------------------------------------------------------------------------
+static void ReloadCurrentAssetIfLoaded() {
+    if (!g_szFileName[0]) {
+        return;
+    }
+    char toReloadFileName[MAX_PATH];
+    strcpy(toReloadFileName, g_szFileName);
+    AssimpViewer::DeleteAsset();
+    strcpy(g_szFileName, toReloadFileName);
+    AssimpViewer::LoadAsset();
+}
+
+//-------------------------------------------------------------------------------
 // Toggle the "Display Normals" state
 //-------------------------------------------------------------------------------
 void ToggleNormals() {
@@ -1779,6 +1793,7 @@ INT_PTR CALLBACK MessageProc(HWND hwndDlg,UINT uMsg, WPARAM wParam,LPARAM lParam
                 ppsteps ^= aiProcess_GenUVCoords;
                 CheckMenuItem(hMenu,ID_VIEWER_PP_GUV,ppsteps & aiProcess_GenUVCoords ? MF_CHECKED : MF_UNCHECKED);
                 UpdatePPSettings();
+                ReloadCurrentAssetIfLoaded();
             } else if (ID_VIEWER_PP_ICL == LOWORD(wParam))    {
                 ppsteps ^= aiProcess_ImproveCacheLocality;
                 CheckMenuItem(hMenu,ID_VIEWER_PP_ICL,ppsteps & aiProcess_ImproveCacheLocality ? MF_CHECKED : MF_UNCHECKED);
@@ -1811,6 +1826,9 @@ INT_PTR CALLBACK MessageProc(HWND hwndDlg,UINT uMsg, WPARAM wParam,LPARAM lParam
                 ppsteps ^= aiProcess_TransformUVCoords;
                 CheckMenuItem(hMenu,ID_VIEWER_PP_TUV,ppsteps & aiProcess_TransformUVCoords ? MF_CHECKED : MF_UNCHECKED);
                 UpdatePPSettings();
+                // TransformUVCoords bakes AI_MATKEY_UVTRANSFORM into mesh UVs at import.
+                // Without reload the checkbox only changes the next Open/Reload.
+                ReloadCurrentAssetIfLoaded();
             } else if (ID_VIEWER_PP_DB == LOWORD(wParam)) {
                 ppsteps ^= aiProcess_Debone;
                 CheckMenuItem(hMenu,ID_VIEWER_PP_DB,ppsteps & aiProcess_Debone ? MF_CHECKED : MF_UNCHECKED);

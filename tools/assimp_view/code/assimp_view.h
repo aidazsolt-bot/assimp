@@ -150,8 +150,9 @@ public:
     static int LoadAsset();
 
     /// @brief Creates asset data for rendering.
+    /// @param bKeepMaterials When true, keep materials/textures/UI tree (VB/IB rebuild only).
     /// @returns An integer indicating the success or failure of the asset data creation.
-    static int CreateAssetData();
+    static int CreateAssetData(bool bKeepMaterials = false);
 
     /// @brief Deletes asset data from the viewer.
     /// @param bNoMaterials Indicates whether to delete materials along with the asset data.

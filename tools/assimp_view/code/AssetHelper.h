@@ -137,7 +137,10 @@ public:
         MeshHelper() = default;
 
         /// @brief Default destructor.
-        ~MeshHelper() = default;
+        ~MeshHelper() {
+            delete[] pvOriginalNormals;
+            pvOriginalNormals = nullptr;
+        }
 
         /// shading mode to use. Either Lambert or otherwise phong
         /// will be used in every case
@@ -208,6 +211,9 @@ public:
 
         /// Stores a pointer to the original normal set of the asset
         aiVector3D *pvOriginalNormals{ nullptr };
+
+        /// Vertex count that pvOriginalNormals was captured with (verbose mesh)
+        unsigned int uNumOriginalNormals{ 0 };
 
         /// Vertex buffer is DYNAMIC (mesh/morph animation targets this mesh)
         bool bVertexAnim{ false };

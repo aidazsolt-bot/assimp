@@ -585,12 +585,16 @@ void AssimpViewer::UploadAnimatedMeshes() {
 }
 
 //-------------------------------------------------------------------------------
-int AssimpViewer::CreateAssetData() {
+int AssimpViewer::CreateAssetData(bool bKeepMaterials) {
     if (!g_pcAsset) return 0;
 
-    // reset all subsystems
-    CMaterialManager::Instance().Reset();
-    CDisplay::Instance().Reset();
+    // Full load: reset texture cache + UI tree. Normal-set rebuild keeps them
+    // (DeleteAssetData(true) already left MeshHelper materials/textures intact;
+    // Reset would Release those live textures and wipe the tree).
+    if (!bKeepMaterials) {
+        CMaterialManager::Instance().Reset();
+        CDisplay::Instance().Reset();
+    }
 
     for (unsigned int i = 0; i < g_pcAsset->pcScene->mNumMeshes; ++i) {
         const aiMesh *mesh = g_pcAsset->pcScene->mMeshes[i];
