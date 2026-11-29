@@ -208,6 +208,9 @@ public:
 
         /// Stores a pointer to the original normal set of the asset
         aiVector3D *pvOriginalNormals{ nullptr };
+
+        /// Vertex buffer is DYNAMIC (mesh/morph animation targets this mesh)
+        bool bVertexAnim{ false };
     };
 
     /// One instance per aiMesh in the globally loaded asset

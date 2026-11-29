@@ -48,6 +48,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define AV_SCENEANIMATOR_H_INCLUDED
 
 #include <map>
+#include <vector>
 
 namespace AssimpView {
 
@@ -61,10 +62,10 @@ struct SceneAnimNode {
     std::string mName;
 
     /// Pointer to the parent node.
-    SceneAnimNode *mParent{nullptr};
+    SceneAnimNode *mParent{ nullptr };
 
     /// Pointers to the child nodes.
-    std::vector<SceneAnimNode*> mChildren;
+    std::vector<SceneAnimNode *> mChildren;
 
     /// Most recently calculated local transform
     aiMatrix4x4 mLocalTransform;
@@ -73,13 +74,14 @@ struct SceneAnimNode {
     aiMatrix4x4 mGlobalTransform;
 
     /// The index in the current animation's channel array. -1 if not animated.
-    int mChannelIndex{-1};
+    int mChannelIndex{ -1 };
 
     /// Default construction
     SceneAnimNode() = default;
 
     //! Construction from a given name
-    explicit SceneAnimNode(const std::string &pName) : mName(pName) {
+    explicit SceneAnimNode(const std::string &pName) :
+            mName(pName) {
         // empty
     }
 
@@ -92,123 +94,102 @@ struct SceneAnimNode {
 };
 
 // ---------------------------------------------------------------------------------
+/// Per-mesh pose evaluated from aiMeshAnim / aiMeshMorphAnim for the last Calculate().
+// ---------------------------------------------------------------------------------
+struct MeshVertexAnimPose {
+    enum Mode {
+        None = 0,
+        MorphWeights, ///< Blend base with mAnimMeshes via weights
+        MeshKeys ///< Replace/blend absolute aiAnimMesh attachments from aiMeshAnim
+    };
+
+    Mode mode{ None };
+
+    /// Morph: weight per aiMesh::mAnimMeshes entry (0 = unused)
+    std::vector<float> morphWeights;
+
+    /// Mesh-key: blend between two attachment indices
+    int meshKeyA{ -1 };
+    int meshKeyB{ -1 };
+    float meshKeyBlend{ 0.f };
+};
+
+// ---------------------------------------------------------------------------------
 /// @brief Calculates the animated node transformations for a given scene and timestamp.
 ///
-///  Create an instance for a aiScene you want to animate and set the current animation
-///  to play. You can then have the instance calculate the current pose for all nodes
-///  by calling Calculate() for a given timestamp. After this you can retrieve the
-///  present transformation for a given node by calling GetLocalTransform() or
-///  GetGlobalTransform(). A full set of bone matrices can be retrieved by
-///  GetBoneMatrices() for a given mesh.
+///  Also evaluates typed mesh / morph mesh animation channels into per-mesh poses
+///  that the viewer uploads into dynamic vertex buffers.
 // ---------------------------------------------------------------------------------
 class SceneAnimator {
- public:
+public:
     // ----------------------------------------------------------------------------
     /// @brief Constructor for a given scene.
-    ///
-    /// The object keeps a reference to the scene during its lifetime, but
-    /// ownership stays at the caller.
-    /// @param pScene The scene to animate.
-    /// @param pAnimIndex [optional] Index of the animation to play. Assumed to
-    ///        be 0 if not given.
     SceneAnimator(const aiScene *pScene, size_t pAnimIndex = 0);
 
     ///@brief Destructor
     ~SceneAnimator();
 
     // ----------------------------------------------------------------------------
-    /// @brief Sets the animation to use for playback. This also recreates the internal
-    /// mapping structures, which might take a few cycles.
-    /// @param pAnimIndex Index of the animation in the scene's animation array
+    /// @brief Sets the animation to use for playback.
     void SetAnimIndex(size_t pAnimIndex);
 
     // ----------------------------------------------------------------------------
-    /// @brief Calculates the node transformations for the scene. Call this to get
-    /// up-to-date results before calling one of the getters.
-    /// @param pTime Current time. Can be an arbitrary range.
+    /// @brief Calculates node transforms and mesh/morph vertex poses for pTime
+    ///        (seconds).
     void Calculate(double pTime);
 
     // ----------------------------------------------------------------------------
-    /// @brief Retrieves the most recent local transformation matrix for the given node.
-    ///
-    /// The returned matrix is in the node's parent's local space, just like the
-    /// original node's transformation matrix. If the node is not animated, the
-    /// node's original transformation is returned so that you can safely use or
-    /// assign it to the node itsself. If there is no node with the given name,
-    /// the identity matrix is returned. All transformations are updated whenever
-    /// Calculate() is called.
-    /// @param pNodeName Name of the node
-    /// @return A reference to the node's most recently calculated local transformation matrix.
     const aiMatrix4x4 &GetLocalTransform(const aiNode *node) const;
 
     // ----------------------------------------------------------------------------
-    /// @brief Retrieves the most recent global transformation matrix for the given node.
-    ///
-    /// The returned matrix is in world space, which is the same coordinate space
-    /// * as the transformation of the scene's root node. If the node is not animated,
-    /// the node's original transformation is returned so that you can safely use or
-    /// assign it to the node itsself. If there is no node with the given name, the
-    /// identity matrix is returned. All transformations are updated whenever
-    /// Calculate() is called.
-    /// @param pNodeName Name of the node
-    /// @return A reference to the node's most recently calculated global
-    /// transformation matrix.
     const aiMatrix4x4 &GetGlobalTransform(const aiNode *node) const;
 
     // ----------------------------------------------------------------------------
-    /// @brief Calculates the bone matrices for the given mesh.
-    ///
-    /// Each bone matrix transforms from mesh space in bind pose to mesh space in
-    /// skinned pose, it does not contain the mesh's world matrix. Thus the usual
-    /// matrix chain for using in the vertex shader is
-    /// @code
-    /// * boneMatrix * worldMatrix * viewMatrix * projMatrix
-    /// @endcode
-    /// @param pNode The node carrying the mesh.
-    /// @param pMeshIndex Index of the mesh in the node's mesh array. The NODE's
-    ///   mesh array, not  the scene's mesh array! Leave out to use the first mesh
-    ///   of the node, which is usually also the only one.
-    /// @return A reference to a vector of bone matrices. Stays stable till the
-    ///   next call to GetBoneMatrices();
     const std::vector<aiMatrix4x4> &GetBoneMatrices(const aiNode *pNode,
             size_t pMeshIndex = 0);
 
     // ----------------------------------------------------------------------------
-    /// @brief Get the current animation index
-    /// @return The current animation index
     size_t CurrentAnimIndex() const {
         return mCurrentAnimIndex;
     }
 
     // ----------------------------------------------------------------------------
-    /// @brief Get the current animation or NULL
     aiAnimation *CurrentAnim() const {
         return static_cast<unsigned int>(mCurrentAnimIndex) < mScene->mNumAnimations ? mScene->mAnimations[mCurrentAnimIndex] : nullptr;
     }
 
+    // ----------------------------------------------------------------------------
+    /// @brief Vertex-animation pose for a scene mesh index after the last Calculate().
+    const MeshVertexAnimPose &GetMeshVertexPose(unsigned int meshIndex) const;
+
+    // ----------------------------------------------------------------------------
+    /// @return true if the current animation has mesh or morph channels.
+    bool HasVertexAnimation() const;
+
+    // ----------------------------------------------------------------------------
+    /// @brief Dirty flag: Calculate() produced new vertex poses to upload.
+    bool ConsumeVertexPoseDirty() {
+        const bool dirty = mVertexPoseDirty;
+        mVertexPoseDirty = false;
+        return dirty;
+    }
+
 protected:
-    /// @brief Recursively creates an internal node structure matching the
-    ///  current scene and animation.
-    /// @param pNode The node to create an internal representation for
-    /// @param pParent The parent node in the internal structure
-    /// @return A pointer to the created internal node
     SceneAnimNode *CreateNodeTree(aiNode *pNode, SceneAnimNode *pParent);
-
-    /// @brief Recursively updates the internal node transformations from the
-    ///  given matrix array
-    /// @param pNode The node to update
-    /// @param pTransforms The array of transformation matrices
     void UpdateTransforms(SceneAnimNode *pNode, const std::vector<aiMatrix4x4> &pTransforms);
-
-    /// @brief Calculates the global transformation matrix for the given internal node
-    /// @param pInternalNode The internal node for which to calculate the global transformation
     void CalculateGlobalTransform(SceneAnimNode *pInternalNode);
 
+    void EvaluateVertexChannels(double timeInTicks);
+    void ClearVertexPoses();
+
+    bool ChannelMatchesMesh(const aiString &channelName, unsigned int meshIndex) const;
+    const aiNode *FindNodeByName(const aiNode *node, const char *name) const;
+
 protected:
-    const aiScene *mScene{nullptr};
-    int mCurrentAnimIndex{-1};
-    AnimEvaluator *mAnimEvaluator{nullptr};
-    SceneAnimNode *mRootNode{nullptr};
+    const aiScene *mScene{ nullptr };
+    int mCurrentAnimIndex{ -1 };
+    AnimEvaluator *mAnimEvaluator{ nullptr };
+    SceneAnimNode *mRootNode{ nullptr };
     using NodeMap = std::map<const aiNode *, SceneAnimNode *>;
     NodeMap mNodesByName;
     using BoneMap = std::map<const char *, const aiNode *>;
@@ -216,9 +197,11 @@ protected:
 
     /// Array to return transformations results inside.
     std::vector<aiMatrix4x4> mTransforms;
+
+    std::vector<MeshVertexAnimPose> mVertexPoses;
+    bool mVertexPoseDirty{ false };
 };
 
 } // end of namespace AssimpView
 
 #endif // AV_SCENEANIMATOR_H_INCLUDED
-

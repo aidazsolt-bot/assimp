@@ -801,6 +801,7 @@ int CDisplay::OnRender()
             g_pcAsset->mAnimator->Calculate( time );
         }
 
+        AssimpViewer::UploadAnimatedMeshes();
         lastRenderTime = currentTime;
     }
     // begin the frame

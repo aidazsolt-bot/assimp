@@ -1319,6 +1319,7 @@ INT_PTR CALLBACK MessageProc(HWND hwndDlg,UINT uMsg, WPARAM wParam,LPARAM lParam
                     double sliderValue = (double)SendDlgItemMessage(g_hDlg, IDC_SLIDERANIM, TBM_GETPOS, 0, 0);
                     g_dCurrent = (anim->mDuration / tps) * sliderValue / ANIM_SLIDER_MAX;
                     g_pcAsset->mAnimator->Calculate(g_dCurrent);
+                    AssimpViewer::UploadAnimatedMeshes();
                 }
             }
             break;
@@ -1690,6 +1691,9 @@ INT_PTR CALLBACK MessageProc(HWND hwndDlg,UINT uMsg, WPARAM wParam,LPARAM lParam
                     if(g_pcAsset) {
                         g_pcAsset->mAnimator->SetAnimIndex(sel);
                         SendDlgItemMessage(hwndDlg,IDC_SLIDERANIM,TBM_SETPOS,TRUE,0);
+                        g_dCurrent = 0.;
+                        g_pcAsset->mAnimator->Calculate(0.);
+                        AssimpViewer::UploadAnimatedMeshes();
                     }
 
                     const size_t count = static_cast<size_t>(ComboBox_GetCount(GetDlgItem(hwndDlg, IDC_COMBO1)));

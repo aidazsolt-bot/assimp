@@ -157,6 +157,9 @@ public:
     /// @param bNoMaterials Indicates whether to delete materials along with the asset data.
     /// @returns An integer indicating the success or failure of the asset data deletion.
     static int DeleteAssetData(bool bNoMaterials = false);
+
+    /// @brief Upload mesh/morph vertex animation poses into dynamic VBs (after Calculate).
+    static void UploadAnimatedMeshes();
     
     /// @brief Scales the loaded asset.
     /// @returns An integer indicating the success or failure of the scaling operation.
