@@ -406,8 +406,22 @@ int CDisplay::AddTextureToDisplayList(unsigned int iType,
     {
         if ('*' == *szPath->data)
         {
-            int iIndex2 = atoi(szPath->data+1);
-            ai_snprintf(chTempEmb,256,"Embedded #%i",iIndex2);
+            // Prefer original embed filename in the tree; fall back to Embedded #N.
+            const int iIndex2 = atoi(szPath->data + 1);
+            const char* orig = nullptr;
+            if (g_pcAsset && g_pcAsset->pcScene &&
+                    iIndex2 >= 0 &&
+                    static_cast<unsigned>(iIndex2) < g_pcAsset->pcScene->mNumTextures) {
+                const aiTexture* emb = g_pcAsset->pcScene->mTextures[iIndex2];
+                if (emb && emb->mFilename.length > 0) {
+                    orig = aiScene::GetShortFilename(emb->mFilename.C_Str());
+                }
+            }
+            if (orig && orig[0] != '\0') {
+                ai_snprintf(chTempEmb, 256, "%s (*%i)", orig, iIndex2);
+            } else {
+                ai_snprintf(chTempEmb, 256, "Embedded #%i", iIndex2);
+            }
             sz = chTempEmb;
         }
         else
