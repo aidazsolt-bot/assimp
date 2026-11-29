@@ -836,6 +836,9 @@ private:
  */
 bool readCustomData(std::shared_ptr<ElemBase> &out, int cdtype, size_t cnt, size_t dataSize, const FileDatabase &db);
 
+/** Fill DNA ID of a typed object (Group/Collection/...) from a linked ID-only stub. */
+void BlendFillIdFromStubForType(ElemBase *obj, const char *wantType, const FileDatabase &db);
+
 } // namespace Blender
 } // namespace Assimp
 
