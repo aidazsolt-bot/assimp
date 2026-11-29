@@ -158,10 +158,27 @@ TEST(utBlenderImporter, importHuman) {
     ASSERT_NE(nullptr, scene);
 }
 
+static bool BlendNodeTreeHasNamePrefix(const aiNode *n, const char *prefix) {
+    if (n == nullptr || prefix == nullptr) {
+        return false;
+    }
+    if (std::strncmp(n->mName.C_Str(), prefix, std::strlen(prefix)) == 0) {
+        return true;
+    }
+    for (unsigned i = 0; i < n->mNumChildren; ++i) {
+        if (BlendNodeTreeHasNamePrefix(n->mChildren[i], prefix)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 TEST(utBlenderImporter, importMirroredCube_252) {
     Assimp::Importer importer;
     const aiScene *scene = importer.ReadFile(ASSIMP_TEST_MODELS_DIR "/BLEND/MirroredCube_252.blend", aiProcess_ValidateDataStructure);
     ASSERT_NE(nullptr, scene);
+    // DNA Mirror modifier -> empty Modifier:* inventory child on the owning object.
+    ASSERT_TRUE(BlendNodeTreeHasNamePrefix(scene->mRootNode, "Modifier:"));
 }
 
 TEST(utBlenderImporter, importNoisyTexturedCube_VoronoiGlob_248) {

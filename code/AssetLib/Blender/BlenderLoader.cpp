@@ -6427,7 +6427,8 @@ static void BlendClassifyModifierEmit(int type, const char *modName, const char 
 
 /**
  * Owner Presence on typed aiNode: which DNA modifiers exist and how they bind.
- * No Modifier:* children (Host 0af). Deferred detail stays in Physics bags.
+ * Empty Modifier:* / ParticleSystem:* children are emitted separately
+ * (BlendEmitModifierMarkerChildren). Deferred detail stays in Physics bags.
  */
 static void BlendEmitModifierStackOnNode(aiNode *node, const Assimp::Blender::Object *obj,
         Assimp::Blender::ConversionData &conv) {
@@ -6485,6 +6486,77 @@ static void BlendEmitModifierStackOnNode(aiNode *node, const Assimp::Blender::Ob
         }
         node->mMetaData->Add("$mod.blend.meshes", aiString(meshes.str()));
     }
+}
+
+/**
+ * Typed inventory: empty Modifier:* then ParticleSystem:* children under the
+ * owning object node, DNA list order. Appended after existing children (bones /
+ * nested objects / dupli). Name unread -> skip (no invent). ShaderNodes stay out.
+ */
+static void BlendEmitModifierMarkerChildren(aiNode *node, const Assimp::Blender::Object *obj) {
+    using namespace Assimp::Blender;
+    if (node == nullptr || obj == nullptr) {
+        return;
+    }
+
+    std::vector<aiNode *> markerNodes;
+    int modIndex = 0;
+    for (const SharedModifierData *cur =
+                    static_cast<const SharedModifierData *>(obj->modifiers.first.get());
+            cur;
+            cur = static_cast<const SharedModifierData *>(cur->modifier.next.get()), ++modIndex) {
+        const ModifierData &dat = cur->modifier;
+        if (dat.name[0] == '\0') {
+            continue;
+        }
+        std::string nm = std::string("Modifier:") + dat.name;
+        auto *mn = new aiNode(nm);
+        mn->mParent = node;
+        mn->mMetaData = new aiMetadata();
+        char typeLab[32];
+        BlendModifierTypeLabel(dat.type, typeLab);
+        mn->mMetaData->Add("$node.blend.modifierType", aiString(typeLab));
+        mn->mMetaData->Add("$node.blend.modifierIndex", modIndex);
+        markerNodes.push_back(mn);
+    }
+
+    for (const ParticleSystem *ps =
+                    static_cast<const ParticleSystem *>(obj->particlesystem.first.get());
+            ps;
+            ps = static_cast<const ParticleSystem *>(ps->next.get())) {
+        if (ps->name[0] == '\0') {
+            continue;
+        }
+        std::string nm = std::string("ParticleSystem:") + ps->name;
+        auto *mn = new aiNode(nm);
+        mn->mParent = node;
+        mn->mMetaData = new aiMetadata();
+        mn->mMetaData->Add("$node.blend.particleSystem", aiString(ps->name));
+        if (ps->part && ps->part->id.name[2] != '\0') {
+            mn->mMetaData->Add("$node.blend.particleSettings", aiString(ps->part->id.name + 2));
+        }
+        if (ps->part) {
+            mn->mMetaData->Add("$node.blend.particleTotpart", static_cast<int32_t>(ps->part->totpart));
+            mn->mMetaData->Add("$node.blend.particleRenAs", static_cast<int32_t>(ps->part->ren_as));
+        }
+        markerNodes.push_back(mn);
+    }
+
+    if (markerNodes.empty()) {
+        return;
+    }
+    const unsigned oldN = node->mNumChildren;
+    const unsigned addN = static_cast<unsigned>(markerNodes.size());
+    aiNode **merged = new aiNode *[oldN + addN]();
+    for (unsigned i = 0; i < oldN; ++i) {
+        merged[i] = node->mChildren[i];
+    }
+    for (unsigned i = 0; i < addN; ++i) {
+        merged[oldN + i] = markerNodes[i];
+    }
+    delete[] node->mChildren;
+    node->mChildren = merged;
+    node->mNumChildren = oldN + addN;
 }
 
 void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Blender::ConversionData &conv,
@@ -10683,8 +10755,9 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
     // apply modifiers
     modifier_cache->ApplyModifiers(*node, conv_data, in, *obj);
     CollectBlendPhysicsModifiers(obj, conv_data, node.get());
-    // Owner Presence: $mod.blend.* on typed aiNode (no Modifier:* children - Host 0af).
+    // Owner Presence: $mod.blend.* plus empty Modifier:*/ParticleSystem:* kids.
     BlendEmitModifierStackOnNode(node.get(), obj, conv_data);
+    BlendEmitModifierMarkerChildren(node.get(), obj);
 
     // Asset Browser fields on Object ID (Presence).
     BlendEmitAssetBrowserMetadata(node->mMetaData, obj->id.asset_data.get(), false);
