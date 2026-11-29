@@ -45,6 +45,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "assimp_view.h"
 
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+
 using namespace AssimpView;
 
 const aiMatrix4x4 IdentityMatrix;
@@ -89,6 +93,7 @@ void SceneAnimator::SetAnimIndex(size_t pAnimIndex) {
     mNodesByName.clear();
 
     mCurrentAnimIndex = static_cast<int>(pAnimIndex);
+    ClearVertexPoses();
 
     // create the internal node tree. Do this even in case of invalid animation index
     // so that the transformation matrices are properly set up to mimic the current scene
@@ -106,16 +111,36 @@ void SceneAnimator::SetAnimIndex(size_t pAnimIndex) {
 // ------------------------------------------------------------------------------------------------
 // Calculates the node transformations for the scene.
 void SceneAnimator::Calculate(double pTime) {
-    // invalid anim
-    if (!mAnimEvaluator) {
-        return;
+    // Node channels (optional - morph-only animations have no aiNodeAnim tracks)
+    if (mAnimEvaluator) {
+        mAnimEvaluator->Evaluate(pTime);
+        UpdateTransforms(mRootNode, mAnimEvaluator->GetTransformations());
     }
 
-    // calculate current local transformations
-    mAnimEvaluator->Evaluate(pTime);
-
-    // and update all node transformations with the results
-    UpdateTransforms(mRootNode, mAnimEvaluator->GetTransformations());
+    // Mesh / morph channels -> per-mesh vertex poses
+    if (HasVertexAnimation()) {
+        const aiAnimation *anim = CurrentAnim();
+        double ticksPerSecond = (anim && anim->mTicksPerSecond != 0.0) ? anim->mTicksPerSecond : 25.0;
+        double timeInTicks = pTime * ticksPerSecond;
+        if (anim && anim->mDuration > 0.0) {
+            timeInTicks = fmod(timeInTicks, anim->mDuration);
+            if (timeInTicks < 0.0) {
+                timeInTicks += anim->mDuration;
+            }
+        }
+        EvaluateVertexChannels(timeInTicks);
+    } else {
+        bool anyPose = false;
+        for (const MeshVertexAnimPose &pose : mVertexPoses) {
+            if (pose.mode != MeshVertexAnimPose::None) {
+                anyPose = true;
+                break;
+            }
+        }
+        if (anyPose) {
+            ClearVertexPoses();
+        }
+    }
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -228,4 +253,195 @@ void SceneAnimator::CalculateGlobalTransform(SceneAnimNode *pInternalNode) {
         pInternalNode->mGlobalTransform = node->mLocalTransform * pInternalNode->mGlobalTransform;
         node = node->mParent;
     }
+}
+
+// ------------------------------------------------------------------------------------------------
+void SceneAnimator::ClearVertexPoses() {
+    mVertexPoses.assign(mScene ? mScene->mNumMeshes : 0, MeshVertexAnimPose{});
+    mVertexPoseDirty = true;
+}
+
+// ------------------------------------------------------------------------------------------------
+bool SceneAnimator::HasVertexAnimation() const {
+    const aiAnimation *anim = CurrentAnim();
+    return anim && (anim->mNumMeshChannels > 0 || anim->mNumMorphMeshChannels > 0);
+}
+
+// ------------------------------------------------------------------------------------------------
+const MeshVertexAnimPose &SceneAnimator::GetMeshVertexPose(unsigned int meshIndex) const {
+    static const MeshVertexAnimPose emptyPose;
+    if (meshIndex >= mVertexPoses.size()) {
+        return emptyPose;
+    }
+    return mVertexPoses[meshIndex];
+}
+
+// ------------------------------------------------------------------------------------------------
+const aiNode *SceneAnimator::FindNodeByName(const aiNode *node, const char *name) const {
+    if (!node || !name) {
+        return nullptr;
+    }
+    if (0 == strcmp(node->mName.C_Str(), name)) {
+        return node;
+    }
+    for (unsigned int i = 0; i < node->mNumChildren; ++i) {
+        if (const aiNode *found = FindNodeByName(node->mChildren[i], name)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+// ------------------------------------------------------------------------------------------------
+bool SceneAnimator::ChannelMatchesMesh(const aiString &channelName, unsigned int meshIndex) const {
+    if (!mScene || meshIndex >= mScene->mNumMeshes || channelName.length == 0) {
+        return false;
+    }
+
+    const aiMesh *mesh = mScene->mMeshes[meshIndex];
+    if (mesh->mName == channelName) {
+        return true;
+    }
+
+    // glTF morph channels are named after the node that owns the mesh
+    if (const aiNode *node = FindNodeByName(mScene->mRootNode, channelName.C_Str())) {
+        for (unsigned int i = 0; i < node->mNumMeshes; ++i) {
+            if (node->mMeshes[i] == meshIndex) {
+                return true;
+            }
+        }
+    }
+
+    // FBX blend-shape channels use "NodeName*<geoIndex>"
+    const char *star = strrchr(channelName.C_Str(), '*');
+    if (star && star != channelName.C_Str()) {
+        const std::string nodeName(channelName.C_Str(), static_cast<size_t>(star - channelName.C_Str()));
+        const unsigned int geoIndex = static_cast<unsigned int>(atoi(star + 1));
+        if (const aiNode *node = FindNodeByName(mScene->mRootNode, nodeName.c_str())) {
+            if (geoIndex < node->mNumMeshes && node->mMeshes[geoIndex] == meshIndex) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+// ------------------------------------------------------------------------------------------------
+void SceneAnimator::EvaluateVertexChannels(double timeInTicks) {
+    const aiAnimation *anim = CurrentAnim();
+    if (!anim || !mScene) {
+        ClearVertexPoses();
+        return;
+    }
+
+    mVertexPoses.assign(mScene->mNumMeshes, MeshVertexAnimPose{});
+
+    // --- Morph mesh channels (weights over aiAnimMesh attachments) ---
+    for (unsigned int c = 0; c < anim->mNumMorphMeshChannels; ++c) {
+        const aiMeshMorphAnim *channel = anim->mMorphMeshChannels[c];
+        if (!channel || channel->mNumKeys == 0 || !channel->mKeys) {
+            continue;
+        }
+
+        unsigned int frame = 0;
+        while (frame < channel->mNumKeys - 1 && timeInTicks >= channel->mKeys[frame + 1].mTime) {
+            ++frame;
+        }
+        unsigned int nextFrame = (frame + 1 < channel->mNumKeys) ? (frame + 1) : frame;
+        const aiMeshMorphKey &key = channel->mKeys[frame];
+        const aiMeshMorphKey &nextKey = channel->mKeys[nextFrame];
+
+        float factor = 0.f;
+        if (frame != nextFrame) {
+            double diff = nextKey.mTime - key.mTime;
+            if (diff > 0.0) {
+                factor = float((timeInTicks - key.mTime) / diff);
+                if (factor < 0.f) {
+                    factor = 0.f;
+                }
+                if (factor > 1.f) {
+                    factor = 1.f;
+                }
+            }
+        }
+
+        for (unsigned int meshIndex = 0; meshIndex < mScene->mNumMeshes; ++meshIndex) {
+            if (!ChannelMatchesMesh(channel->mName, meshIndex)) {
+                continue;
+            }
+            const aiMesh *mesh = mScene->mMeshes[meshIndex];
+            if (0 == mesh->mNumAnimMeshes) {
+                continue;
+            }
+
+            MeshVertexAnimPose &pose = mVertexPoses[meshIndex];
+            pose.mode = MeshVertexAnimPose::MorphWeights;
+            pose.morphWeights.assign(mesh->mNumAnimMeshes, 0.f);
+
+            auto accumulate = [&](const aiMeshMorphKey &k, float scale) {
+                for (unsigned int j = 0; j < k.mNumValuesAndWeights; ++j) {
+                    const unsigned int idx = k.mValues[j];
+                    if (idx < pose.morphWeights.size()) {
+                        pose.morphWeights[idx] += float(k.mWeights[j]) * scale;
+                    }
+                }
+            };
+            accumulate(key, 1.f - factor);
+            if (factor > 0.f) {
+                accumulate(nextKey, factor);
+            }
+        }
+    }
+
+    // --- Mesh channels (absolute attachment mesh keyframes) ---
+    // Morph takes precedence when both match the same mesh.
+    for (unsigned int c = 0; c < anim->mNumMeshChannels; ++c) {
+        const aiMeshAnim *channel = anim->mMeshChannels[c];
+        if (!channel || channel->mNumKeys == 0 || !channel->mKeys) {
+            continue;
+        }
+
+        unsigned int frame = 0;
+        while (frame < channel->mNumKeys - 1 && timeInTicks >= channel->mKeys[frame + 1].mTime) {
+            ++frame;
+        }
+        unsigned int nextFrame = (frame + 1 < channel->mNumKeys) ? (frame + 1) : frame;
+        const aiMeshKey &key = channel->mKeys[frame];
+        const aiMeshKey &nextKey = channel->mKeys[nextFrame];
+
+        float factor = 0.f;
+        if (frame != nextFrame) {
+            double diff = nextKey.mTime - key.mTime;
+            if (diff > 0.0) {
+                factor = float((timeInTicks - key.mTime) / diff);
+                if (factor < 0.f) {
+                    factor = 0.f;
+                }
+                if (factor > 1.f) {
+                    factor = 1.f;
+                }
+            }
+        }
+
+        for (unsigned int meshIndex = 0; meshIndex < mScene->mNumMeshes; ++meshIndex) {
+            if (!ChannelMatchesMesh(channel->mName, meshIndex)) {
+                continue;
+            }
+            MeshVertexAnimPose &pose = mVertexPoses[meshIndex];
+            if (pose.mode == MeshVertexAnimPose::MorphWeights) {
+                continue;
+            }
+            const aiMesh *mesh = mScene->mMeshes[meshIndex];
+            if (key.mValue >= mesh->mNumAnimMeshes) {
+                continue;
+            }
+            pose.mode = MeshVertexAnimPose::MeshKeys;
+            pose.meshKeyA = static_cast<int>(key.mValue);
+            pose.meshKeyB = (nextKey.mValue < mesh->mNumAnimMeshes) ? static_cast<int>(nextKey.mValue) : pose.meshKeyA;
+            pose.meshKeyBlend = factor;
+        }
+    }
+
+    mVertexPoseDirty = true;
 }

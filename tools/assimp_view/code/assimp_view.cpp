@@ -269,6 +269,11 @@ int AssimpViewer::LoadAsset() {
 
     CDisplay::Instance().FillDefaultStatistics();
 
+    // Seed mesh/morph poses at t=0 (before first paint)
+    g_dCurrent = 0.;
+    g_pcAsset->mAnimator->Calculate(0.);
+    UploadAnimatedMeshes();
+
     // render the scene once
     CDisplay::Instance().OnRender();
 
@@ -438,6 +443,148 @@ int AssimpViewer::GenerateNormalsAsLineList(AssetHelper::MeshHelper *pcMesh, con
 // Create the native D3D representation of the asset: vertex buffers,
 // index buffers, materials ...
 //-------------------------------------------------------------------------------
+namespace {
+
+aiVector3D SampleAnimMeshPosition(const aiMesh *mesh, const aiAnimMesh *anim, unsigned int v) {
+    if (anim && anim->mVertices) {
+        return anim->mVertices[v];
+    }
+    return mesh->mVertices[v];
+}
+
+aiVector3D SampleAnimMeshNormal(const aiMesh *mesh, const aiAnimMesh *anim, unsigned int v) {
+    if (anim && anim->mNormals) {
+        return anim->mNormals[v];
+    }
+    if (mesh->mNormals) {
+        return mesh->mNormals[v];
+    }
+    return aiVector3D(0.f, 0.f, 0.f);
+}
+
+void ComputeMorphedVertex(const aiMesh *mesh, const MeshVertexAnimPose &pose,
+        unsigned int v, aiVector3D &outPos, aiVector3D &outNrm) {
+    const aiVector3D basePos = mesh->mVertices[v];
+    const aiVector3D baseNrm = mesh->mNormals ? mesh->mNormals[v] : aiVector3D(0.f, 0.f, 0.f);
+
+    if (pose.mode == MeshVertexAnimPose::MeshKeys && pose.meshKeyA >= 0) {
+        const aiAnimMesh *a = mesh->mAnimMeshes[pose.meshKeyA];
+        const aiAnimMesh *b = (pose.meshKeyB >= 0) ? mesh->mAnimMeshes[pose.meshKeyB] : a;
+        const aiVector3D pa = SampleAnimMeshPosition(mesh, a, v);
+        const aiVector3D pb = SampleAnimMeshPosition(mesh, b, v);
+        const aiVector3D na = SampleAnimMeshNormal(mesh, a, v);
+        const aiVector3D nb = SampleAnimMeshNormal(mesh, b, v);
+        outPos = pa + (pb - pa) * pose.meshKeyBlend;
+        outNrm = na + (nb - na) * pose.meshKeyBlend;
+        if (outNrm.SquareLength() > 1e-12f) {
+            outNrm.Normalize();
+        }
+        return;
+    }
+
+    if (pose.mode != MeshVertexAnimPose::MorphWeights || pose.morphWeights.empty()) {
+        outPos = basePos;
+        outNrm = baseNrm;
+        return;
+    }
+
+    const aiMorphingMethod method = mesh->mMethod;
+    outPos = basePos;
+    outNrm = baseNrm;
+
+    if (method == aiMorphingMethod_MORPH_RELATIVE) {
+        // Targets store deltas
+        for (unsigned int i = 0; i < pose.morphWeights.size(); ++i) {
+            const float w = pose.morphWeights[i];
+            if (w == 0.f || i >= mesh->mNumAnimMeshes || !mesh->mAnimMeshes[i]) {
+                continue;
+            }
+            const aiAnimMesh *am = mesh->mAnimMeshes[i];
+            if (am->mVertices) {
+                outPos += am->mVertices[v] * w;
+            }
+            if (am->mNormals && mesh->mNormals) {
+                outNrm += am->mNormals[v] * w;
+            }
+        }
+    } else if (method == aiMorphingMethod_MORPH_NORMALIZED) {
+        // Absolute targets, weights normalized against base
+        float sum = 0.f;
+        for (float w : pose.morphWeights) {
+            sum += w;
+        }
+        outPos = basePos * (1.f - sum);
+        outNrm = baseNrm * (1.f - sum);
+        for (unsigned int i = 0; i < pose.morphWeights.size(); ++i) {
+            const float w = pose.morphWeights[i];
+            if (w == 0.f || i >= mesh->mNumAnimMeshes || !mesh->mAnimMeshes[i]) {
+                continue;
+            }
+            const aiAnimMesh *am = mesh->mAnimMeshes[i];
+            outPos += SampleAnimMeshPosition(mesh, am, v) * w;
+            outNrm += SampleAnimMeshNormal(mesh, am, v) * w;
+        }
+    } else {
+        // UNKNOWN / VERTEX_BLEND: glTF stores absolute (base+delta) targets
+        for (unsigned int i = 0; i < pose.morphWeights.size(); ++i) {
+            const float w = pose.morphWeights[i];
+            if (w == 0.f || i >= mesh->mNumAnimMeshes || !mesh->mAnimMeshes[i]) {
+                continue;
+            }
+            const aiAnimMesh *am = mesh->mAnimMeshes[i];
+            if (am->mVertices) {
+                outPos += (am->mVertices[v] - basePos) * w;
+            }
+            if (am->mNormals && mesh->mNormals) {
+                outNrm += (am->mNormals[v] - baseNrm) * w;
+            }
+        }
+    }
+
+    if (mesh->mNormals && outNrm.SquareLength() > 1e-12f) {
+        outNrm.Normalize();
+    }
+}
+
+} // namespace
+
+//-------------------------------------------------------------------------------
+void AssimpViewer::UploadAnimatedMeshes() {
+    if (!g_pcAsset || !g_pcAsset->pcScene || !g_pcAsset->mAnimator || !g_pcAsset->apcMeshes) {
+        return;
+    }
+    if (!g_pcAsset->mAnimator->ConsumeVertexPoseDirty()) {
+        return;
+    }
+
+    for (unsigned int i = 0; i < g_pcAsset->pcScene->mNumMeshes; ++i) {
+        AssetHelper::MeshHelper *helper = g_pcAsset->apcMeshes[i];
+        if (!helper || !helper->piVB || !helper->bVertexAnim) {
+            continue;
+        }
+
+        const aiMesh *mesh = g_pcAsset->pcScene->mMeshes[i];
+        const MeshVertexAnimPose &pose = g_pcAsset->mAnimator->GetMeshVertexPose(i);
+
+        AssetHelper::Vertex *pbData = nullptr;
+        if (FAILED(helper->piVB->Lock(0, 0, (void **)&pbData, D3DLOCK_DISCARD))) {
+            continue;
+        }
+
+        for (unsigned int v = 0; v < mesh->mNumVertices; ++v) {
+            aiVector3D pos, nrm;
+            ComputeMorphedVertex(mesh, pose, v, pos, nrm);
+            pbData[v].vPosition = pos;
+            if (mesh->mNormals) {
+                pbData[v].vNormal = nrm;
+            }
+        }
+
+        helper->piVB->Unlock();
+    }
+}
+
+//-------------------------------------------------------------------------------
 int AssimpViewer::CreateAssetData() {
     if (!g_pcAsset) return 0;
 
@@ -454,10 +601,15 @@ int AssimpViewer::CreateAssetData() {
                     g_pcAsset->apcMeshes[i], mesh);
         }
 
+        // Dynamic VB when the mesh carries anim-mesh attachments (morph / mesh keys)
+        g_pcAsset->apcMeshes[i]->bVertexAnim = (mesh->mNumAnimMeshes > 0);
+        const DWORD vbUsage = D3DUSAGE_WRITEONLY |
+                (g_pcAsset->apcMeshes[i]->bVertexAnim ? D3DUSAGE_DYNAMIC : 0);
+
         // create vertex buffer
         if (FAILED(g_piDevice->CreateVertexBuffer(sizeof(AssetHelper::Vertex) *
                                                           mesh->mNumVertices,
-                    D3DUSAGE_WRITEONLY,
+                    vbUsage,
                     0,
                     D3DPOOL_DEFAULT, &g_pcAsset->apcMeshes[i]->piVB, nullptr))) {
             MessageBox(g_hDlg, "Failed to create vertex buffer",
