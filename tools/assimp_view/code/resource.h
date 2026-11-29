@@ -44,7 +44,9 @@
 #define IDB_BTXI                        155
 #define IDR_TXPOPUP                     156
 #define IDR_MATPOPUP                    157
+#define IDB_BTXE                        158
 #define IDD_DIALOGSMOOTH                159
+#define IDB_BTXP                        160
 #define SVNRevision                     700
 #define IDC_CHECK1                      1000
 #define IDC_TOGGLEMS                    1000

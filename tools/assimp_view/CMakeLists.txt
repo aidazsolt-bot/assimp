@@ -57,6 +57,8 @@ set (images_src
   root.bmp
   tx.bmp
   txi.bmp
+  txe.bmp
+  txp.bmp
 )
 
 ADD_EXECUTABLE(  assimp_viewer WIN32
