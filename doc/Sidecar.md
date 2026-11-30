@@ -332,22 +332,54 @@ Assimp still does **not** evaluate Alembic/MDD into vertex buffers (Host loads c
 
 Missing path → no `cachePath` + optional scene `skipped[]` `BLEND_mesh_cache_no_path:…`.
 
-### BLEND C13 PointInstancer — DNA / PointCache only (no invent)
+### BLEND C13 PointInstancer — DNA / PointCache; Host owns array eval
 
-`BLEND_point_instancers.nodes[]` emits DNA `ParticleSettings` bind (`totpart`, `seed`, `size`, `normfac`/`hair_length`, prototypes, …).
+`BLEND_point_instancers.nodes[]` emits DNA bind for Host. Assimp does **not** invent FACE TRS.
 
 | Arrays | When |
 |---|---|
 | `arraysResolved:true` + `arraysSource=dna_particles` | DNA `ParticleSystem.particles[]` written in the `.blend` |
-| `arraysResolved:false` | Empty `particles[]` (typical FACE hair before bake) — **no** Assimp mesh-face distribution invent |
+| `arraysResolved:false` + `hostEval{}` | Empty `particles[]` — **Host** builds arrays (recipe below) |
+
+| Host-eval DNA Presence (always when PI node emitted) | |
+|---|---|
+| `totpart` `seed` `size` `randsize` `jitfac` `from`/`from_kind` `distr`/`distr_kind` `flag` `flagTrand` `flagEdistr` | emit/distribute |
+| `part_type` `part_kind` `ren_as`/`ren_as_kind` `draw`/`drawRandGr` `rotmode` | type / pick / orient mode |
+| `normfac` `hair_length` (`normfac*4`) `hair_step` `randlength` | hair length Presence |
+| `emitterObjectScale[3]` `emitterMeshIndex` (+ `emitterMeshIndices` if multi) | FACE mesh + area-weight space |
+| `prototypes[]` (`name` `count` `nodeIndex` `meshIndex`) | collection/object instances |
+| `hostEval` (when arrays unresolved) | `arraysOwner=host`, `recipe=face_area_seed_v1`, scale/orient proxy vs Blender notes |
 
 | PointCache Presence (`pointCache{}`) | When DNA `ParticleSystem.pointcache` / `ptcaches` resolves |
 |---|---|
 | `flag` / `step` / `startframe` / `endframe` / `totpoint` / `index` / `compression` / `name` | DNA fields when present |
-| `cachePath` + optional `cachePathBlendRelative` + `cacheKind=bphys` | DNA `PointCache.path` non-empty — **same Host form as MDD** `BLEND_mesh_cache` |
+| `cachePath` + optional `cachePathBlendRelative` + `cacheKind=bphys` | DNA `PointCache.path` non-empty — **same Host form as MDD** |
 | empty path | no `cachePath`; scene `skipped[]` `BLEND_point_cache_no_path:…` |
 
-Assimp does **not** decode `.bphys` / `mem_cache` (Host loads when `cachePath` authored). Cityscapes-style files often have PointCache structs with empty path and `totpoint=0` — Depsgraph locs are runtime, not DNA.
+#### Host recipe `face_area_seed_v1` (Assimp interim; port in Host)
+
+Reference implementation: `BlenderParticleDistribute.cpp` (not called from emit).
+
+```
+positions[i] emitterLocal:
+  triangulate emitter mesh; weight by object-space area (vert * emitterObjectScale)
+  pick face: flagTrand ? Hash(seed,p+1)*totArea : (p+0.5)/N * totArea
+  bary u,v = Hash(seed,p+101/202) jittered by jitfac around 1/3
+  pos = w*v0 + u*v1 + v*v2
+
+orients[i] proxy: quat +Z -> face normal  (Blender hair: pathcache pamat)
+
+scales[i] proxy size_times_hair_length:
+  r = Hash(seed, p+303)
+  scale = size*(1-randsize*r) * hair_length   (hair_length absent => *1)
+
+Blender Dupli (hair + collection) truth:
+  size = ParticleData.size (psys_frand tables, seeded)
+  scale = pathcache chord len (psys_get_dupli_path_transform)
+  instance *= size * scale
+```
+
+Assimp does **not** decode `.bphys` / `mem_cache`. Cityscapes: empty `particles[]` + empty PointCache path → Host eval required.
 
 KHR rigid (same bag):
 
@@ -609,7 +641,7 @@ Test: `utUSDImport.sceneTimingSidecarS0Test` (requires `ASSIMP_BUILD_USD_IMPORTE
 | S7 | `aiSceneSidecar` + Physics bag | `volumes[]` / mat `BLEND_shader_volume` … `pointInstancers[]` stub. **BLEND C13** Physics `BLEND_point_instancers.nodes[]`: DNA bind + `arraysResolved` **only** when DNA `particles[]` (`arraysSource=dna_particles`); optional `pointCache{}` with MDD-like `cachePath` when DNA path non-empty (Host loads `.bphys`; no Assimp invent / no mesh_face_eval). Typed empty `Modifier:*` / `ParticleSystem:*` children under the owning object (DNA list order; after nested object kids). Scene bag heap. |
 | S8 | `aiSceneSidecar` | `composition.defaultPrim/doc`, `skipped[]` (curves, MaterialX, Hydra, payload/reference, USDA sanitize notes) |
 
-**BLEND Host read (2026-11-30):** Scene-Cam = `BLEND_scene.camera`/`cameraIndex` + `cameras[].sceneCamera` (not an `aiCamera` field); if missing → app settings active cam. C13 = `BLEND_point_instancers` (`totpart`; TRS **only** when DNA `particles[]` → `arraysSource=dna_particles`). **0ai spaces:** `positionsSpace`/`scalesSpace` = `emitterLocal` when arrays present. `positions[]`/`scales[]` = DNA `ParticleData.state.co` / `ParticleData.size`. Keep reading `size` + `hair_length`/`normfac` separately. Optional `pointCache.cachePath` (`.bphys`, MDD-like Host bind) when DNA path authored. Empty `particles[]` + empty cache path → `arraysResolved:false` (no Assimp FACE invent). Host must **not** multiply `scales[]` by emitter Object.scale again when parenting. Highrise-style objects stay typed nodes outside the particle collection. Full Host guide: RenderAssimp `docs/ASSIMP_REQUEST_sidecars_blend_usd.md`.
+**BLEND Host read (2026-11-30):** Scene-Cam = `BLEND_scene.camera`/`cameraIndex` + `cameras[].sceneCamera`. C13 = `BLEND_point_instancers`. DNA TRS when `arraysSource=dna_particles`; else `arraysResolved:false` + `hostEval` (`recipe=face_area_seed_v1`) - **Host** builds arrays from `emitterMeshIndex` + seed/size/`emitterObjectScale`/…. Proxy scales = `size*(1-randsize*r)*hair_length`; Blender Dupli = `size*pathcache_len`. Optional `pointCache.cachePath` like MDD. Do **not** double emitter Object.scale on scales when parenting. Full guide: RenderAssimp `docs/ASSIMP_REQUEST_sidecars_blend_usd.md` + skill `assimp-c13-host-array-eval`.
 
 **BLEND modifier stack on typed `aiNode`:** Empty children `Modifier:<DNA name>` then `ParticleSystem:<DNA name>` under the owning object (omit if name unread). Optional marker meta `$node.blend.modifierType` / `$node.blend.modifierIndex` / `$node.blend.particleSystem` (+ settings/totpart/ren_as when DNA resolves). Owner Presence keys `$mod.blend.count`, `$mod.blend.stack` (`slot:name:typeLabel:class[:bag]` semicolon-separated; `class` = `applied`|`deferred`|`unreadable`), optional `$mod.blend.meshes` (comma `aiMesh` indices owned by the node). Deferred detail stays in Physics bags with matching `stackSlot` + `emitClass`. **Unreadable** = DNA lists the modifier but Assimp cannot emit a real payload without inventing (e.g. Lattice/Boolean/unevaluated GN) → scene `skipped[]` token `BLEND_modifier_unreadable:Obj/Mod:Type` (or specific `BLEND_physics_blast_geometry_nodes_unevaluated:…`); no fake meshes/maps.
 

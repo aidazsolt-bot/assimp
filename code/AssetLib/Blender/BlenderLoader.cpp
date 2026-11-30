@@ -7665,6 +7665,39 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                 pi.size = p.size;
                 pi.randsize = p.randsize;
                 pi.jitfac = p.jitfac;
+                pi.part_type = p.type;
+                pi.hasPartType = true;
+                // DNA Object.scale - Host FACE area-weight in object space (PART_EDISTR).
+                pi.emitterObjectScale[0] = obj->scale[0];
+                pi.emitterObjectScale[1] = obj->scale[1];
+                pi.emitterObjectScale[2] = obj->scale[2];
+                pi.hasEmitterObjectScale = true;
+                switch (p.type) {
+                case ParticleSettings::Type_Emitter: pi.part_kind = "emitter"; break;
+                case ParticleSettings::Type_Hair: pi.part_kind = "hair"; break;
+                case ParticleSettings::Type_Fluid: pi.part_kind = "fluid"; break;
+                default: break;
+                }
+                if (p.ren_as == ParticleSettings::Draw_Collection) {
+                    pi.ren_as_kind = "collection";
+                } else if (p.ren_as == ParticleSettings::Draw_Object) {
+                    pi.ren_as_kind = "object";
+                }
+                // DNA eParticleFrom / eParticleDistribution labels for Host eval.
+                if (p.from == 1) {
+                    pi.from_kind = "face";
+                } else if (p.from == 0) {
+                    pi.from_kind = "vert";
+                } else if (p.from == 2) {
+                    pi.from_kind = "volume";
+                }
+                if (p.distr == 0) {
+                    pi.distr_kind = "jit";
+                } else if (p.distr == 1) {
+                    pi.distr_kind = "rand";
+                } else if (p.distr == 2) {
+                    pi.distr_kind = "grid";
+                }
                 if (p.hasPhystype) {
                     pi.phystype = p.phystype;
                     pi.hasPhystype = true;
@@ -7704,6 +7737,10 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                 if (p.hasNormfac) {
                     pi.normfac = p.normfac;
                     pi.hasHairLength = true;
+                }
+                if (p.hasRotmode) {
+                    pi.rotmode = p.rotmode;
+                    pi.hasRotmode = true;
                 }
                 if (p.dup_group && p.dup_group->id.name[0] != '\0') {
                     pi.collectionName = p.dup_group->id.name + 2;
@@ -9148,6 +9185,24 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
                       << ",\"size\":" << inst.size
                       << ",\"randsize\":" << inst.randsize
                       << ",\"jitfac\":" << inst.jitfac;
+                if (inst.hasPartType) {
+                    pjson << ",\"part_type\":" << inst.part_type;
+                }
+                if (!inst.part_kind.empty()) {
+                    pjson << ",\"part_kind\":\"" << BlendJsonEscape(inst.part_kind) << '"';
+                }
+                if (!inst.ren_as_kind.empty()) {
+                    pjson << ",\"ren_as_kind\":\"" << BlendJsonEscape(inst.ren_as_kind) << '"';
+                }
+                if (!inst.from_kind.empty()) {
+                    pjson << ",\"from_kind\":\"" << BlendJsonEscape(inst.from_kind) << '"';
+                }
+                if (!inst.distr_kind.empty()) {
+                    pjson << ",\"distr_kind\":\"" << BlendJsonEscape(inst.distr_kind) << '"';
+                }
+                // DNA flag bit Presence (Host FACE eval) - PART_TRAND=1<<7, PART_EDISTR=1<<8.
+                pjson << ",\"flagTrand\":" << (((inst.flag & (1 << 7)) != 0) ? "true" : "false")
+                      << ",\"flagEdistr\":" << (((inst.flag & (1 << 8)) != 0) ? "true" : "false");
                 if (inst.hasPhystype) {
                     pjson << ",\"phystype\":" << inst.phystype;
                 }
@@ -9156,6 +9211,9 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
                 }
                 if (inst.hasDraw) {
                     pjson << ",\"draw\":" << inst.draw;
+                    // PART_DRAW_RAND_GR = 1<<10 - random prototype pick vs a%N.
+                    pjson << ",\"drawRandGr\":"
+                          << (((inst.draw & (1 << 10)) != 0) ? "true" : "false");
                 }
                 if (inst.hasUserjit) {
                     pjson << ",\"userjit\":" << inst.userjit;
@@ -9179,6 +9237,29 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
                 if (inst.hasHairLength) {
                     pjson << ",\"normfac\":" << inst.normfac
                           << ",\"hair_length\":" << (inst.normfac * 4.f);
+                }
+                if (inst.hasRotmode) {
+                    pjson << ",\"rotmode\":" << inst.rotmode;
+                }
+                if (inst.hasEmitterObjectScale) {
+                    pjson << ",\"emitterObjectScale\":[" << inst.emitterObjectScale[0] << ','
+                          << inst.emitterObjectScale[1] << ',' << inst.emitterObjectScale[2] << ']';
+                }
+                // Emitter mesh for Host FACE distribute (same typed mesh as emitter node).
+                if (const aiNode *enode = BlendFindNodeByName(out->mRootNode, inst.emitterName.c_str())) {
+                    if (enode->mNumMeshes > 0) {
+                        pjson << ",\"emitterMeshIndex\":" << enode->mMeshes[0];
+                        if (enode->mNumMeshes > 1) {
+                            pjson << ",\"emitterMeshIndices\":[";
+                            for (unsigned emi = 0; emi < enode->mNumMeshes; ++emi) {
+                                if (emi) {
+                                    pjson << ',';
+                                }
+                                pjson << enode->mMeshes[emi];
+                            }
+                            pjson << ']';
+                        }
+                    }
                 }
                 pjson << ",\"prototypes\":[";
                 for (size_t pr = 0; pr < inst.prototypeNames.size(); ++pr) {
@@ -9227,6 +9308,25 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
                 } else {
                     pjson << ",\"arraysResolved\":false";
                     anyUnresolvedArrays = true;
+                    // Host owns FACE/hair array eval when DNA particles[] empty.
+                    // Recipe face_area_seed_v1 = Assimp interim math (see Sidecar.md /
+                    // assimp-c13-host-array-eval skill). Not bit-identical to Blender
+                    // psys_frand / pathcache; Blender Dupli scale = size*path_len.
+                    pjson << ",\"hostEval\":{"
+                          << "\"arraysOwner\":\"host\""
+                          << ",\"recipe\":\"face_area_seed_v1\""
+                          << ",\"positionsSpace\":\"emitterLocal\""
+                          << ",\"scalesSpace\":\"emitterLocal\""
+                          << ",\"scalesProxy\":\"size_times_hair_length\""
+                          << ",\"scalesBlender\":\"size_times_pathcache_len\""
+                          << ",\"orientsProxy\":\"face_normal_quat\""
+                          << ",\"orientsBlender\":\"pathcache_pamat\""
+                          << ",\"rngNote\":\"Assimp HashU32 interim; Blender psys_frand(seed,index) tables\""
+                          << ",\"protoPick\":\"index_mod_count_unless_drawRandGr\"";
+                    if (inst.from == 1) {
+                        pjson << ",\"emitFrom\":\"face\"";
+                    }
+                    pjson << '}';
                 }
                 // DNA PointCache Presence (MDD-like): path for Host .bphys load; no Assimp decode.
                 if (inst.hasPointCache) {

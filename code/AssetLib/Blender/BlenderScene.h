@@ -1687,10 +1687,13 @@ struct ParticleSettings final : ElemBase {
     short hair_step WARN;
     /**
      * DNA ParticleSettings.normfac. Blender RNA `hair_length` = normfac * 4
-     * (rna_PartSetting_hairlength_get). Collection-instance scale uses
-     * particle_size * hair_length.
+     * (rna_PartSetting_hairlength_get). Hair-grow velocity uses normfac;
+     * Collection Dupli scale in Blender is size * pathcache_len (not RNA
+     * hair_length directly). Host proxy recipe may use size*hair_length.
      */
     float normfac WARN;
+    /** DNA ParticleSettings.rotmode (PART_ROT_VEL=2, ...). Host path orient. */
+    short rotmode WARN;
     float path_start WARN;
     float path_end WARN;
     /**
@@ -1744,6 +1747,7 @@ struct ParticleSettings final : ElemBase {
     short omat WARN;
     bool hasOmat WARN;
     bool hasNormfac WARN;
+    bool hasRotmode WARN;
     bool hasUserjit WARN;
     bool hasGridRes WARN;
     bool hasGridRand WARN;
@@ -1884,6 +1888,7 @@ struct ParticleSettings final : ElemBase {
             randlength(0.f),
             hair_step(5),
             normfac(1.f),
+            rotmode(0),
             path_start(0.f),
             path_end(1.f),
             shape(0.f),
@@ -1923,6 +1928,7 @@ struct ParticleSettings final : ElemBase {
             omat(0),
             hasOmat(false),
             hasNormfac(false),
+            hasRotmode(false),
             hasUserjit(false),
             hasGridRes(false),
             hasGridRand(false),

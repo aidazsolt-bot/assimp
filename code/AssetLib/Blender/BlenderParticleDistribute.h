@@ -6,10 +6,11 @@ Copyright (c) 2006-2026, assimp team
 */
 
 /** @file BlenderParticleDistribute.h
- *  Assimp FACE-particle distribution for BLEND PointInstancer arrays when
- *  DNA ParticleSystem.particles is empty (typical hair/collection .blend).
- *  Deterministic from ParticleSettings DNA + emitter Mesh - not a Blender
- *  depsgraph / GPL port; Host must not treat coords as bit-identical to Blender.
+ *  Host-reference FACE distribute math (recipe face_area_seed_v1).
+ *
+ *  Assimp emit no longer calls this (2026-11-30 DNA/RNA Presence only).
+ *  Host should port this recipe when arraysResolved=false and hostEval.recipe
+ *  is face_area_seed_v1. Not bit-identical to Blender depsgraph / psys_frand.
  */
 #ifndef INCLUDED_AI_BLENDER_PARTICLE_DISTRIBUTE_H
 #define INCLUDED_AI_BLENDER_PARTICLE_DISTRIBUTE_H
@@ -48,12 +49,30 @@ struct ParticleFaceDistributeResult {
     std::vector<float> emitWeight;
 };
 
-/** Returns true and fills result when Mesh has faces and totpart > 0 and from==FACE.
- *  FACE eval always area-weights in object space (objectScale * mesh verts). */
 /**
- * Legacy FACE distribute helper — no longer called from BlenderLoader emit
- * (2026-11-30: DNA/RNA Presence only; PointCache path like MDD; no invent).
- * Kept for optional Host-side reference of Blender seed/JIT/area-weight math.
+ * Recipe face_area_seed_v1 (Assimp interim / Host port reference):
+ *
+ * positions[i] (emitterLocal):
+ *   - triangulate emitter mesh; weight by object-space area (vert * objectScale)
+ *   - pick face: if flagTrand: HashFloat(seed,p+1)*totArea else uniform (p+0.5)/N
+ *   - barycentric u,v = HashFloat(seed,p+101/202) jittered by jitfac around 1/3
+ *   - pos = w*v0 + u*v1 + v*v2 (mesh-local verts)
+ *
+ * orients[i] (proxy):
+ *   - quat aligning +Z to face normal (NOT Blender pathcache pamat)
+ *
+ * scales[i] (proxy size_times_hair_length):
+ *   - r = HashFloat(seed, p+303)
+ *   - psz = size * (1 - randsize * r)
+ *   - scale = psz * hair_length   (hair_length=0 => *1)
+ *
+ * Blender Dupli (object_dupli.cc) for hair+collection is different:
+ *   - size = ParticleData.size (psys_frand seeded)
+ *   - scale = pathcache chord len (psys_get_dupli_path_transform)
+ *   - instance *= size * scale
+ *   - orient from path pamat when PART_ROT_VEL
+ *
+ * Returns true when Mesh has faces and totpart > 0 and from==FACE.
  */
 bool BlendDistributeParticlesOnMeshFaces(
         const Mesh &mesh,

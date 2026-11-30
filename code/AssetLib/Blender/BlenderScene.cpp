@@ -1268,6 +1268,10 @@ void Structure::Convert<ParticleSettings>(
     if (dest.hasNormfac) {
         ReadField<ErrorPolicy_Igno>(dest.normfac, "normfac", db);
     }
+    dest.hasRotmode = (Get("rotmode") != nullptr);
+    if (dest.hasRotmode) {
+        ReadField<ErrorPolicy_Igno>(dest.rotmode, "rotmode", db);
+    }
     dest.hasPathStart = (Get("path_start") != nullptr);
     if (dest.hasPathStart) {
         ReadField<ErrorPolicy_Igno>(dest.path_start, "path_start", db);
