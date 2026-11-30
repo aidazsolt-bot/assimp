@@ -1970,6 +1970,57 @@ struct ParticleSettings final : ElemBase {
             hasClengthThres(false) {}
 };
 
+/**
+ * DNA PointCache (ParticleSystem.pointcache / ptcaches ListBase).
+ * Disk/external bake lives as .bphys under path (often // relative) - same Host
+ * pattern as MeshCache MDD: Assimp emits Presence only, does not decode cache bytes.
+ * Flag bits (DNA ePointCache_Flag): BAKED=1, DISK_CACHE=64, EXTERNAL=512, ...
+ */
+struct PointCache final : ElemBase {
+    std::shared_ptr<ElemBase> next WARN;
+    int flag WARN;
+    int step WARN;
+    int simframe WARN;
+    int startframe WARN;
+    int endframe WARN;
+    int totpoint WARN;
+    int index WARN;
+    short compression WARN;
+    char name[64] WARN;
+    char path[1024] WARN;
+    bool hasFlag WARN;
+    bool hasStep WARN;
+    bool hasStartframe WARN;
+    bool hasEndframe WARN;
+    bool hasTotpoint WARN;
+    bool hasIndex WARN;
+    bool hasCompression WARN;
+    bool hasName WARN;
+    bool hasPath WARN;
+
+    PointCache() :
+            flag(0),
+            step(0),
+            simframe(0),
+            startframe(0),
+            endframe(0),
+            totpoint(0),
+            index(0),
+            compression(0),
+            hasFlag(false),
+            hasStep(false),
+            hasStartframe(false),
+            hasEndframe(false),
+            hasTotpoint(false),
+            hasIndex(false),
+            hasCompression(false),
+            hasName(false),
+            hasPath(false) {
+        name[0] = '\0';
+        path[0] = '\0';
+    }
+};
+
 /** Subset of DNA ParticleSystem (Object.particlesystem ListBase). */
 struct ParticleSystem final : ElemBase {
     /** DNA eParticleSystem_Vgroup indices into vgroup[] (PSYS_TOT_VG=13). */
@@ -1995,6 +2046,10 @@ struct ParticleSystem final : ElemBase {
     vector<ParticleData> particles WARN;
     /** DNA ParticleSystem.child[] when written (0al9 child dens fuv). */
     vector<ChildParticle> child WARN;
+    /** DNA ParticleSystem.pointcache - primary PointCache (often first of ptcaches). */
+    std::shared_ptr<PointCache> pointcache WARN;
+    /** DNA ParticleSystem.ptcaches ListBase of PointCache. */
+    ListBase ptcaches WARN;
     char name[64] WARN;
     int seed WARN;
     int totpart WARN;
@@ -2010,6 +2065,8 @@ struct ParticleSystem final : ElemBase {
     bool hasVgNeg WARN;
     bool hasTotchild WARN;
     bool hasSeed WARN;
+    bool hasPointcache WARN;
+    bool hasPtcaches WARN;
 
     ParticleSystem() :
             seed(0),
@@ -2019,7 +2076,9 @@ struct ParticleSystem final : ElemBase {
             hasVgroup(false),
             hasVgNeg(false),
             hasTotchild(false),
-            hasSeed(false) {
+            hasSeed(false),
+            hasPointcache(false),
+            hasPtcaches(false) {
         name[0] = '\0';
         for (int i = 0; i < VG_Tot; ++i) {
             vgroup[i] = 0;

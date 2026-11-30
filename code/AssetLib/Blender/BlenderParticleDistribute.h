@@ -50,6 +50,11 @@ struct ParticleFaceDistributeResult {
 
 /** Returns true and fills result when Mesh has faces and totpart > 0 and from==FACE.
  *  FACE eval always area-weights in object space (objectScale * mesh verts). */
+/**
+ * Legacy FACE distribute helper — no longer called from BlenderLoader emit
+ * (2026-11-30: DNA/RNA Presence only; PointCache path like MDD; no invent).
+ * Kept for optional Host-side reference of Blender seed/JIT/area-weight math.
+ */
 bool BlendDistributeParticlesOnMeshFaces(
         const Mesh &mesh,
         const ParticleFaceDistributeParams &params,

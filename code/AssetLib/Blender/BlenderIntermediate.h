@@ -311,32 +311,47 @@ struct ConversionData {
         std::vector<std::string> prototypeNames;
         std::vector<int> prototypeCounts;
         std::vector<int> prototypeIndices;
-        std::vector<float> positions; // xyz * N when DNA ParticleData or mesh-face eval
+        std::vector<float> positions; // xyz * N when DNA ParticleData resolves
         std::vector<float> orients; // wxyz * N
-        std::vector<float> scales; // uniform * N
+        std::vector<float> scales; // uniform * N = DNA ParticleData.size
         std::vector<int> protoIndices; // per-instance prototype slot
-        /** mesh_face_eval Presence: object-space face area / normalized emit weight per instance. */
-        std::vector<float> faceArea;
-        std::vector<float> emitWeight;
         bool arraysResolved{ false };
-        /** "dna_particles" | "mesh_face_eval" when arraysResolved. */
+        /** "dna_particles" when arraysResolved (no mesh_face_eval invent). */
         std::string arraysSource;
         /**
          * Host 0ai contract (Presence when arraysResolved):
          * positionsSpace / scalesSpace = "emitterLocal".
-         * positions[] = emitter mesh-local (Host: parent under emitter node for T).
-         * scales[] = isotropic instance scale in the same emitter-local frame as
-         * Blender size*path_len before pamat*obmat - NOT world, NOT Host skinScale.
-         * mesh_face_eval: scales[i] = size*(1-randsize*r)*hair_length (path_len proxy).
-         * dna_particles: scales[i] = ParticleData.size (or settings size).
+         * positions[] = DNA ParticleData.state.co emitter-local.
+         * scales[] = DNA ParticleData.size (no invent from settings size).
          * size / hair_length / normfac stay separate Presence keys.
          * Host must not apply emitter Object.scale a second time onto scales[] when
          * parenting (Blender already folds Object.scale into pamat*obmat / eval path).
          */
         std::string positionsSpace;
         std::string scalesSpace;
-        /** Optional Presence: how scales[] were formed (mesh_face_eval only). */
-        std::string scalesMeaning;
+        /**
+         * DNA PointCache Presence (MDD-like Host bind): path + frame/totpoint meta.
+         * Assimp does not decode .bphys; omit cachePath when DNA path empty.
+         */
+        bool hasPointCache{ false };
+        int pointCacheFlag{ 0 };
+        int pointCacheStep{ 0 };
+        int pointCacheStartframe{ 0 };
+        int pointCacheEndframe{ 0 };
+        int pointCacheTotpoint{ 0 };
+        int pointCacheIndex{ 0 };
+        short pointCacheCompression{ 0 };
+        std::string pointCacheName;
+        std::string pointCachePath;
+        bool hasPointCacheFlag{ false };
+        bool hasPointCacheStep{ false };
+        bool hasPointCacheStartframe{ false };
+        bool hasPointCacheEndframe{ false };
+        bool hasPointCacheTotpoint{ false };
+        bool hasPointCacheIndex{ false };
+        bool hasPointCacheCompression{ false };
+        bool hasPointCacheName{ false };
+        bool hasPointCachePath{ false };
     };
     std::vector<PointInstancerPending> pointInstancers;
     /** Material indices with resolved Principled Volume (parallel to materials_raw). */

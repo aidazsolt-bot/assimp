@@ -1440,6 +1440,52 @@ void Structure::Convert<ParticleSettings>(
 
 //--------------------------------------------------------------------------------
 template <>
+void Structure::Convert<PointCache>(
+        PointCache &dest,
+        const FileDatabase &db) const {
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    dest.hasFlag = (Get("flag") != nullptr);
+    if (dest.hasFlag) {
+        ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    }
+    dest.hasStep = (Get("step") != nullptr);
+    if (dest.hasStep) {
+        ReadField<ErrorPolicy_Igno>(dest.step, "step", db);
+    }
+    ReadField<ErrorPolicy_Igno>(dest.simframe, "simframe", db);
+    dest.hasStartframe = (Get("startframe") != nullptr);
+    if (dest.hasStartframe) {
+        ReadField<ErrorPolicy_Igno>(dest.startframe, "startframe", db);
+    }
+    dest.hasEndframe = (Get("endframe") != nullptr);
+    if (dest.hasEndframe) {
+        ReadField<ErrorPolicy_Igno>(dest.endframe, "endframe", db);
+    }
+    dest.hasTotpoint = (Get("totpoint") != nullptr);
+    if (dest.hasTotpoint) {
+        ReadField<ErrorPolicy_Igno>(dest.totpoint, "totpoint", db);
+    }
+    dest.hasIndex = (Get("index") != nullptr);
+    if (dest.hasIndex) {
+        ReadField<ErrorPolicy_Igno>(dest.index, "index", db);
+    }
+    dest.hasCompression = (Get("compression") != nullptr);
+    if (dest.hasCompression) {
+        ReadField<ErrorPolicy_Igno>(dest.compression, "compression", db);
+    }
+    dest.hasName = (Get("name") != nullptr);
+    if (dest.hasName) {
+        ReadFieldArray<ErrorPolicy_Igno>(dest.name, "name", db);
+    }
+    dest.hasPath = (Get("path") != nullptr);
+    if (dest.hasPath) {
+        ReadFieldArray<ErrorPolicy_Igno>(dest.path, "path", db);
+    }
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
 void Structure::Convert<ParticleSystem>(
         ParticleSystem &dest,
         const FileDatabase &db) const {
@@ -1447,6 +1493,14 @@ void Structure::Convert<ParticleSystem>(
     ReadFieldPtr<ErrorPolicy_Igno>(dest.part, "*part", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.particles, "*particles", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.child, "*child", db);
+    dest.hasPointcache = (Get("*pointcache") != nullptr || Get("pointcache") != nullptr);
+    if (dest.hasPointcache) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.pointcache, "*pointcache", db);
+    }
+    dest.hasPtcaches = (Get("ptcaches") != nullptr);
+    if (dest.hasPtcaches) {
+        ReadField<ErrorPolicy_Igno>(dest.ptcaches, "ptcaches", db);
+    }
     ReadFieldArray<ErrorPolicy_Igno>(dest.name, "name", db);
     dest.hasSeed = (Get("seed") != nullptr);
     if (dest.hasSeed) {
@@ -2890,6 +2944,7 @@ void DNA::RegisterConverters() {
     converters["ChildParticle"] = DNA::FactoryPair(&Structure::Allocate<ChildParticle>, &Structure::Convert<ChildParticle>);
     converters["ParticleDupliWeight"] = DNA::FactoryPair(&Structure::Allocate<ParticleDupliWeight>, &Structure::Convert<ParticleDupliWeight>);
     converters["ParticleSettings"] = DNA::FactoryPair(&Structure::Allocate<ParticleSettings>, &Structure::Convert<ParticleSettings>);
+    converters["PointCache"] = DNA::FactoryPair(&Structure::Allocate<PointCache>, &Structure::Convert<PointCache>);
     converters["ParticleSystem"] = DNA::FactoryPair(&Structure::Allocate<ParticleSystem>, &Structure::Convert<ParticleSystem>);
     converters["bDeformGroup"] = DNA::FactoryPair(&Structure::Allocate<bDeformGroup>, &Structure::Convert<bDeformGroup>);
     converters["MFace"] = DNA::FactoryPair(&Structure::Allocate<MFace>, &Structure::Convert<MFace>);
