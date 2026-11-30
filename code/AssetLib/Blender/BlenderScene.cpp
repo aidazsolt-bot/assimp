@@ -1158,6 +1158,10 @@ void Structure::Convert<ParticleData>(
     if (dest.hasFlag) {
         ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
     }
+    dest.hasAlive = (Get("alive") != nullptr);
+    if (dest.hasAlive) {
+        ReadField<ErrorPolicy_Igno>(dest.alive, "alive", db);
+    }
     db.reader->IncPtr(size);
 }
 
