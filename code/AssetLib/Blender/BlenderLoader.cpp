@@ -4408,6 +4408,133 @@ void BlendEmitShaderNetworkHostEvalMatKeys(aiMaterial *mout, const BlendNodeGrap
     mout->AddProperty(&hostProc, "$mat.blend.hostProcedural", 0, 0);
 }
 
+/**
+ * Emit every DNA-converted bNode.storage as one Presence object:
+ *   ,"storage":{"dna":"<Hull>", ...all converted fields...}
+ * Unknown / unconverted storage: omit (no invent). Callsites must not special-case
+ * individual hulls for network emit - this is the single dump path.
+ */
+bool BlendEmitNodeStorageJson(std::ostringstream &nj, const Assimp::Blender::ElemBase *storage) {
+    using namespace Assimp::Blender;
+    if (storage == nullptr) {
+        return false;
+    }
+
+    auto begin = [&](const char *dna) {
+        nj << ",\"storage\":{\"dna\":\"" << dna << '"';
+    };
+    auto end = [&]() { nj << '}'; };
+
+    if (BlendElemConvertedHullIs(*storage, "NodeShaderUVMap")) {
+        const auto *st = static_cast<const NodeShaderUVMap *>(storage);
+        begin("NodeShaderUVMap");
+        if (st->uv_map[0] != '\0') {
+            nj << ",\"uv_map\":\"" << BlendJsonEscape(st->uv_map) << '"';
+        }
+        end();
+        return true;
+    }
+    if (BlendElemConvertedHullIs(*storage, "TexMapping")) {
+        const auto *tm = static_cast<const TexMapping *>(storage);
+        begin("TexMapping");
+        nj << ",\"loc\":[" << tm->loc[0] << ',' << tm->loc[1] << ',' << tm->loc[2] << ']';
+        nj << ",\"rot\":[" << tm->rot[0] << ',' << tm->rot[1] << ',' << tm->rot[2] << ']';
+        nj << ",\"size\":[" << tm->size[0] << ',' << tm->size[1] << ',' << tm->size[2] << ']';
+        end();
+        return true;
+    }
+    if (BlendElemConvertedHullIs(*storage, "NodeTexNoise")) {
+        const auto *noise = static_cast<const NodeTexNoise *>(storage);
+        begin("NodeTexNoise");
+        nj << ",\"dimensions\":" << noise->dimensions;
+        nj << ",\"type\":" << static_cast<int>(noise->type);
+        if (const char *alias = BlendMusgraveTypeAlias(static_cast<int>(noise->type))) {
+            nj << ",\"typeName\":\"" << alias << '"';
+        }
+        nj << ",\"normalize\":" << static_cast<int>(noise->normalize);
+        end();
+        return true;
+    }
+    if (BlendElemConvertedHullIs(*storage, "NodeTexMusgrave")) {
+        const auto *mus = static_cast<const NodeTexMusgrave *>(storage);
+        begin("NodeTexMusgrave");
+        nj << ",\"musgrave_type\":" << mus->musgrave_type;
+        if (const char *alias = BlendMusgraveTypeAlias(mus->musgrave_type)) {
+            nj << ",\"musgrave_typeName\":\"" << alias << '"';
+        }
+        nj << ",\"dimensions\":" << mus->dimensions;
+        end();
+        return true;
+    }
+    if (BlendElemConvertedHullIs(*storage, "NodeShaderMix")) {
+        const auto *mix = static_cast<const NodeShaderMix *>(storage);
+        begin("NodeShaderMix");
+        nj << ",\"data_type\":" << static_cast<int>(mix->data_type);
+        nj << ",\"factor_mode\":" << static_cast<int>(mix->factor_mode);
+        nj << ",\"clamp_factor\":" << static_cast<int>(mix->clamp_factor);
+        nj << ",\"clamp_result\":" << static_cast<int>(mix->clamp_result);
+        nj << ",\"blend_type\":" << static_cast<int>(mix->blend_type);
+        if (const char *bt = BlendMaRampBlendTypeName(static_cast<int>(mix->blend_type))) {
+            nj << ",\"blend_typeName\":\"" << bt << '"';
+        }
+        end();
+        return true;
+    }
+    if (BlendElemConvertedHullIs(*storage, "NodeMapRange")) {
+        const auto *mr = static_cast<const NodeMapRange *>(storage);
+        begin("NodeMapRange");
+        nj << ",\"data_type\":" << static_cast<int>(mr->data_type);
+        nj << ",\"interpolation_type\":" << static_cast<int>(mr->interpolation_type);
+        if (const char *iname = BlendMapRangeInterpName(static_cast<int>(mr->interpolation_type))) {
+            nj << ",\"interpolation_typeName\":\"" << iname << '"';
+        }
+        nj << ",\"clamp\":" << static_cast<int>(mr->clamp);
+        end();
+        return true;
+    }
+    if (BlendElemConvertedHullIs(*storage, "NodeShaderOutputAOV")) {
+        const auto *aov = static_cast<const NodeShaderOutputAOV *>(storage);
+        begin("NodeShaderOutputAOV");
+        if (aov->name[0] != '\0') {
+            nj << ",\"name\":\"" << BlendJsonEscape(aov->name) << '"';
+        }
+        end();
+        return true;
+    }
+    if (BlendElemConvertedHullIs(*storage, "ColorBand")) {
+        const auto *band = static_cast<const ColorBand *>(storage);
+        const int tot = std::max(0, std::min(static_cast<int>(band->tot), 32));
+        begin("ColorBand");
+        nj << ",\"tot\":" << tot;
+        nj << ",\"cur\":" << static_cast<int>(band->cur);
+        nj << ",\"ipotype\":" << static_cast<int>(band->ipotype);
+        if (const char *ipo = BlendColorBandIpoTypeName(static_cast<int>(band->ipotype))) {
+            nj << ",\"ipotypeName\":\"" << ipo << '"';
+        }
+        nj << ",\"ipotype_hue\":" << static_cast<int>(band->ipotype_hue);
+        if (const char *hue = BlendColorBandHueIpoName(static_cast<int>(band->ipotype_hue))) {
+            nj << ",\"ipotype_hueName\":\"" << hue << '"';
+        }
+        nj << ",\"color_mode\":" << static_cast<int>(band->color_mode);
+        if (const char *cm = BlendColorBandColorModeName(static_cast<int>(band->color_mode))) {
+            nj << ",\"color_modeName\":\"" << cm << '"';
+        }
+        nj << ",\"data\":[";
+        for (int ei = 0; ei < tot; ++ei) {
+            if (ei) {
+                nj << ',';
+            }
+            const CBData &e = band->data[ei];
+            nj << "{\"r\":" << e.r << ",\"g\":" << e.g << ",\"b\":" << e.b << ",\"a\":" << e.a
+               << ",\"pos\":" << e.pos << ",\"cur\":" << e.cur << '}';
+        }
+        nj << ']';
+        end();
+        return true;
+    }
+    return false;
+}
+
 std::string BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendShaderNetRoot rootKind) {
     using namespace Assimp::Blender;
 
@@ -4704,14 +4831,8 @@ std::string BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendShaderNetR
         } else if (BlendNodeIsMapping(*n)) {
             nj << ",\"kind\":\"Mapping\"";
         } else if (BlendNodeIsUVMap(*n)) {
-            // DNA NodeShaderUVMap.uv_map (empty = active/render UV). Links stay in links[].
+            // uv_map lives in storage{} (NodeShaderUVMap); empty = active/render UV.
             nj << ",\"kind\":\"UVMap\"";
-            if (n->storage && BlendElemConvertedHullIs(*(n->storage), "NodeShaderUVMap")) {
-                const auto *st = static_cast<const NodeShaderUVMap *>(n->storage.get());
-                if (st != nullptr && st->uv_map[0] != '\0') {
-                    nj << ",\"uv_map\":\"" << BlendJsonEscape(st->uv_map) << '"';
-                }
-            }
         } else if (BlendNodeIsTexCoord(*n)) {
             nj << ",\"kind\":\"TexCoord\"";
         } else if (BlendNodeIsMixShader(*n)) {
@@ -4816,47 +4937,9 @@ std::string BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendShaderNetR
         }
         nj << ']';
 
-        if (n->storage && n->storage->dna_type != nullptr &&
-                BlendElemConvertedHullIs(*(n->storage), "ColorBand")) {
-            const auto *band = static_cast<const ColorBand *>(n->storage.get());
-            const int tot = std::max(0, std::min(static_cast<int>(band->tot), 32));
-            nj << ",\"colorBand\":{\"tot\":" << tot << ",\"ipotype\":" << static_cast<int>(band->ipotype);
-            if (const char *ipo = BlendColorBandIpoTypeName(static_cast<int>(band->ipotype))) {
-                nj << ",\"ipotypeName\":\"" << ipo << '"';
-            }
-            nj << ",\"ipotypeHue\":" << static_cast<int>(band->ipotype_hue);
-            if (const char *hue = BlendColorBandHueIpoName(static_cast<int>(band->ipotype_hue))) {
-                nj << ",\"ipotypeHueName\":\"" << hue << '"';
-            }
-            nj << ",\"colorMode\":" << static_cast<int>(band->color_mode);
-            if (const char *cm = BlendColorBandColorModeName(static_cast<int>(band->color_mode))) {
-                nj << ",\"colorModeName\":\"" << cm << '"';
-            }
-            nj << ",\"elements\":[";
-            for (int ei = 0; ei < tot; ++ei) {
-                if (ei) {
-                    nj << ',';
-                }
-                const CBData &e = band->data[ei];
-                nj << "{\"pos\":" << e.pos << ",\"rgba\":[" << e.r << ',' << e.g << ',' << e.b << ',' << e.a << "]}";
-            }
-            nj << "]}";
-        }
-        if (n->storage && n->storage->dna_type != nullptr) {
-            int musgraveType = -1;
-            if (BlendElemConvertedHullIs(*(n->storage), "NodeTexNoise")) {
-                const auto *noise = static_cast<const NodeTexNoise *>(n->storage.get());
-                musgraveType = static_cast<int>(noise->type);
-            } else if (BlendElemConvertedHullIs(*(n->storage), "NodeTexMusgrave")) {
-                const auto *mus = static_cast<const NodeTexMusgrave *>(n->storage.get());
-                musgraveType = mus->musgrave_type;
-            }
-            if (musgraveType >= 0) {
-                nj << ",\"musgraveType\":" << musgraveType;
-                if (const char *alias = BlendMusgraveTypeAlias(musgraveType)) {
-                    nj << ",\"musgraveTypeName\":\"" << alias << '"';
-                }
-            }
+        // All converted bNode.storage hulls (UVMap, ColorBand, Mix, Noise, ...).
+        if (n->storage) {
+            BlendEmitNodeStorageJson(nj, n->storage.get());
         }
         nj << '}';
     }
