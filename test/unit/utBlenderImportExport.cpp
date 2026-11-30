@@ -480,6 +480,9 @@ TEST(utBlenderImporter, shaderNetworkOutputTargetAndFlags) {
     EXPECT_NE(nullptr, std::strstr(j, "\"name\":\"Displacement\""));
     EXPECT_NE(nullptr, std::strstr(j, "\"name\":\"Thickness\""));
     EXPECT_NE(nullptr, std::strstr(j, "\"toSock\":\"Surface\""));
+    // Converted bNode.storage dumped under storage{} (not hull-specific top-level keys).
+    EXPECT_NE(nullptr, std::strstr(j, "\"storage\":{\"dna\":\"NodeShaderUVMap\""));
+    EXPECT_NE(nullptr, std::strstr(j, "\"uv_map\""));
 
     ASSERT_NE(0, aiSceneHasSceneSidecar(scene));
     const aiSceneSidecar *ssc = aiGetSceneSidecar(scene);
