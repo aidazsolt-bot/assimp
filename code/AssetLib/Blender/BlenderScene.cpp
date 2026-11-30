@@ -497,8 +497,11 @@ void Structure::Convert<MTex>(
     ReadField<ErrorPolicy_Igno>(temp_short, "mapto", db);
     dest.mapto = static_cast<Assimp::Blender::MTex::MapType>(temp_short);
     int temp = 0;
-    ReadField<ErrorPolicy_Igno>(temp, "blendtype", db);
-    dest.blendtype = static_cast<Assimp::Blender::MTex::BlendType>(temp);
+    dest.hasBlendtype = (Get("blendtype") != nullptr);
+    if (dest.hasBlendtype) {
+        ReadField<ErrorPolicy_Igno>(temp, "blendtype", db);
+        dest.blendtype = static_cast<Assimp::Blender::MTex::BlendType>(temp);
+    }
     ReadFieldPtr<ErrorPolicy_Igno>(dest.object, "*object", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.tex, "*tex", db);
     ReadFieldArray<ErrorPolicy_Igno>(dest.uvname, "uvname", db);
@@ -548,6 +551,10 @@ void Structure::Convert<MTex>(
     dest.hasSizefac = (Get("sizefac") != nullptr);
     if (dest.hasSizefac) {
         ReadField<ErrorPolicy_Igno>(dest.sizefac, "sizefac", db);
+    }
+    dest.hasDefVar = (Get("def_var") != nullptr);
+    if (dest.hasDefVar) {
+        ReadField<ErrorPolicy_Igno>(dest.def_var, "def_var", db);
     }
 
     db.reader->IncPtr(size);
@@ -669,6 +676,42 @@ void Structure::Convert<FluidDomainSettings>(
     ReadField<ErrorPolicy_Igno>(dest.cache_frame_end, "cache_frame_end", db);
     ReadField<ErrorPolicy_Igno>(dest.cache_type, "cache_type", db);
     ReadFieldArray<ErrorPolicy_Igno>(dest.cache_directory, "cache_directory", db);
+    dest.hasMaxres = (Get("maxres") != nullptr);
+    if (dest.hasMaxres) {
+        ReadField<ErrorPolicy_Igno>(dest.maxres, "maxres", db);
+    }
+    dest.hasAdaptMargin = (Get("adapt_margin") != nullptr);
+    if (dest.hasAdaptMargin) {
+        ReadField<ErrorPolicy_Igno>(dest.adapt_margin, "adapt_margin", db);
+    }
+    dest.hasAdaptRes = (Get("adapt_res") != nullptr);
+    if (dest.hasAdaptRes) {
+        ReadField<ErrorPolicy_Igno>(dest.adapt_res, "adapt_res", db);
+    }
+    dest.hasAdaptThreshold = (Get("adapt_threshold") != nullptr);
+    if (dest.hasAdaptThreshold) {
+        ReadField<ErrorPolicy_Igno>(dest.adapt_threshold, "adapt_threshold", db);
+    }
+    dest.hasRes = (Get("res") != nullptr);
+    if (dest.hasRes) {
+        ReadFieldArray<ErrorPolicy_Igno>(dest.res, "res", db);
+    }
+    dest.hasBaseRes = (Get("base_res") != nullptr);
+    if (dest.hasBaseRes) {
+        ReadFieldArray<ErrorPolicy_Igno>(dest.base_res, "base_res", db);
+    }
+    dest.hasFlags = (Get("flags") != nullptr);
+    if (dest.hasFlags) {
+        ReadField<ErrorPolicy_Igno>(dest.flags, "flags", db);
+    }
+    dest.hasCacheDataFormat = (Get("cache_data_format") != nullptr);
+    if (dest.hasCacheDataFormat) {
+        ReadField<ErrorPolicy_Igno>(dest.cache_data_format, "cache_data_format", db);
+    }
+    dest.hasOpenvdbDataDepth = (Get("openvdb_data_depth") != nullptr);
+    if (dest.hasOpenvdbDataDepth) {
+        ReadField<ErrorPolicy_Igno>(dest.openvdb_data_depth, "openvdb_data_depth", db);
+    }
     db.reader->IncPtr(size);
 }
 
@@ -1214,8 +1257,48 @@ void Structure::Convert<ParticleData>(
     if (dest.hasNumDmcache) {
         ReadField<ErrorPolicy_Igno>(dest.num_dmcache, "num_dmcache", db);
     }
-    ReadFieldArray<ErrorPolicy_Igno>(dest.fuv, "fuv", db);
-    ReadField<ErrorPolicy_Igno>(dest.foffset, "foffset", db);
+    dest.hasFuv = (Get("fuv") != nullptr);
+    if (dest.hasFuv) {
+        ReadFieldArray<ErrorPolicy_Igno>(dest.fuv, "fuv", db);
+    }
+    dest.hasFoffset = (Get("foffset") != nullptr);
+    if (dest.hasFoffset) {
+        ReadField<ErrorPolicy_Igno>(dest.foffset, "foffset", db);
+    }
+    dest.hasFlag = (Get("flag") != nullptr);
+    if (dest.hasFlag) {
+        ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    }
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<ChildParticle>(
+        ChildParticle &dest,
+        const FileDatabase &db) const {
+    dest.hasNum = (Get("num") != nullptr);
+    if (dest.hasNum) {
+        ReadField<ErrorPolicy_Igno>(dest.num, "num", db);
+    }
+    dest.hasParent = (Get("parent") != nullptr);
+    if (dest.hasParent) {
+        ReadField<ErrorPolicy_Igno>(dest.parent, "parent", db);
+    }
+    if (Get("pa") != nullptr) {
+        ReadFieldArray<ErrorPolicy_Igno>(dest.pa, "pa", db);
+    }
+    if (Get("w") != nullptr) {
+        ReadFieldArray<ErrorPolicy_Igno>(dest.w, "w", db);
+    }
+    dest.hasFuv = (Get("fuv") != nullptr);
+    if (dest.hasFuv) {
+        ReadFieldArray<ErrorPolicy_Igno>(dest.fuv, "fuv", db);
+    }
+    dest.hasFoffset = (Get("foffset") != nullptr);
+    if (dest.hasFoffset) {
+        ReadField<ErrorPolicy_Igno>(dest.foffset, "foffset", db);
+    }
     db.reader->IncPtr(size);
 }
 
@@ -1474,9 +1557,17 @@ void Structure::Convert<ParticleSystem>(
     ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.part, "*part", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.particles, "*particles", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.child, "*child", db);
     ReadFieldArray<ErrorPolicy_Igno>(dest.name, "name", db);
-    ReadField<ErrorPolicy_Igno>(dest.seed, "seed", db);
+    dest.hasSeed = (Get("seed") != nullptr);
+    if (dest.hasSeed) {
+        ReadField<ErrorPolicy_Igno>(dest.seed, "seed", db);
+    }
     ReadField<ErrorPolicy_Igno>(dest.totpart, "totpart", db);
+    dest.hasTotchild = (Get("totchild") != nullptr);
+    if (dest.hasTotchild) {
+        ReadField<ErrorPolicy_Igno>(dest.totchild, "totchild", db);
+    }
     dest.hasVgroup = (Get("vgroup") != nullptr);
     if (dest.hasVgroup) {
         ReadFieldArray<ErrorPolicy_Igno>(dest.vgroup, "vgroup", db);
@@ -2326,6 +2417,10 @@ void Structure::Convert<RenderData>(
     ReadField<ErrorPolicy_Warn>(dest.efra, "efra", db);
     ReadField<ErrorPolicy_Warn>(dest.frs_sec, "frs_sec", db);
     ReadField<ErrorPolicy_Warn>(dest.frs_sec_base, "frs_sec_base", db);
+    dest.hasHairType = (Get("hair_type") != nullptr);
+    if (dest.hasHairType) {
+        ReadField<ErrorPolicy_Igno>(dest.hair_type, "hair_type", db);
+    }
 
     db.reader->IncPtr(size);
 }
@@ -2914,6 +3009,7 @@ void DNA::RegisterConverters() {
     converters["ParticleKey"] = DNA::FactoryPair(&Structure::Allocate<ParticleKey>, &Structure::Convert<ParticleKey>);
     converters["HairKey"] = DNA::FactoryPair(&Structure::Allocate<HairKey>, &Structure::Convert<HairKey>);
     converters["ParticleData"] = DNA::FactoryPair(&Structure::Allocate<ParticleData>, &Structure::Convert<ParticleData>);
+    converters["ChildParticle"] = DNA::FactoryPair(&Structure::Allocate<ChildParticle>, &Structure::Convert<ChildParticle>);
     converters["ParticleDupliWeight"] = DNA::FactoryPair(&Structure::Allocate<ParticleDupliWeight>, &Structure::Convert<ParticleDupliWeight>);
     converters["ParticleSettings"] = DNA::FactoryPair(&Structure::Allocate<ParticleSettings>, &Structure::Convert<ParticleSettings>);
     converters["ParticleSystem"] = DNA::FactoryPair(&Structure::Allocate<ParticleSystem>, &Structure::Convert<ParticleSystem>);

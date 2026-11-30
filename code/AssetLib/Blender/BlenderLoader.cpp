@@ -967,6 +967,19 @@ void BlendCollectObjectDrivers(const Assimp::Blender::Object *obj, Assimp::Blend
         if (ch.expression.empty() && ch.variables.empty() && ch.keyTimes.empty()) {
             continue;
         }
+        // 0al7: PYTHON/driver eval_frame with authored BezTriple keys -> also AnimSC
+        // pointer channel so Host samples frame curves without evaluating expression.
+        if (!ch.keyTimes.empty() &&
+                ch.rnaPath.find("eval_frame") != std::string::npos) {
+            ConversionData::AnimPointerChannel ap;
+            ap.actionName = std::string(objName ? objName : "") + "_eval_frame";
+            ap.nodeName = objName ? objName : "";
+            ap.rnaPath = ch.rnaPath;
+            ap.arrayIndex = ch.arrayIndex;
+            ap.times = ch.keyTimes;
+            ap.values = ch.keyValues;
+            conv.animPointerChannels.push_back(std::move(ap));
+        }
         conv.driverChannels.push_back(std::move(ch));
     }
 }
@@ -5521,6 +5534,13 @@ static void BlendEmitParticleTypedMTexMaterials(Assimp::Blender::ConversionData 
             if (mtx.hasPadensfac) {
                 mout->AddProperty(&mtx.padensfac, 1, "$tex.blend.densityFac", texType, slot);
             }
+            if (mtx.hasBlendtype) {
+                const int bt = static_cast<int>(mtx.blendtype);
+                mout->AddProperty(&bt, 1, "$tex.blend.blendtype", texType, slot);
+            }
+            if (mtx.hasDefVar) {
+                mout->AddProperty(&mtx.def_var, 1, "$tex.blend.defVar", texType, slot);
+            }
             if (mtx.hasLengthfac) {
                 mout->AddProperty(&mtx.lengthfac, 1, "$tex.blend.lengthFac", texType, slot);
             }
@@ -6459,9 +6479,11 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                      << ",\"lifetime\":" << p.lifetime
                      << ",\"frame_start\":" << p.sta
                      << ",\"frame_end\":" << p.end
-                     << ",\"seed\":" << ps->seed
                      << ",\"jitfac\":" << p.jitfac
                      << ",\"flag\":" << p.flag;
+            if (ps->hasSeed) {
+                partJson << ",\"seed\":" << ps->seed;
+            }
             // Presence: DNA eParticleType -> Host label (hair / fluid secondary / emitter).
             {
                 const char *partKind = nullptr;
@@ -6824,7 +6846,204 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                             partJson << ']';
                         }
                     }
+                    // 0al9: birth UV / foffset / dmcache / PARS_UNEXIST (same strand order).
+                    {
+                        bool anyFuv = false;
+                        bool anyFoff = false;
+                        bool anyDm = false;
+                        bool anyFlag = false;
+                        for (size_t pi = 0; pi < ps->particles.size(); ++pi) {
+                            const ParticleData &pd = ps->particles[pi];
+                            if (pd.hair.empty()) {
+                                continue;
+                            }
+                            anyFuv = anyFuv || pd.hasFuv;
+                            anyFoff = anyFoff || pd.hasFoffset;
+                            anyDm = anyDm || pd.hasNumDmcache;
+                            anyFlag = anyFlag || pd.hasFlag;
+                        }
+                        if (anyFuv) {
+                            partJson << ",\"fuv\":[";
+                            bool first = true;
+                            for (size_t pi = 0; pi < ps->particles.size(); ++pi) {
+                                const ParticleData &pd = ps->particles[pi];
+                                if (pd.hair.empty()) {
+                                    continue;
+                                }
+                                if (!first) {
+                                    partJson << ',';
+                                }
+                                first = false;
+                                if (pd.hasFuv) {
+                                    partJson << pd.fuv[0] << ',' << pd.fuv[1] << ',' << pd.fuv[2]
+                                             << ',' << pd.fuv[3];
+                                } else {
+                                    partJson << "0,0,0,0";
+                                }
+                            }
+                            partJson << ']';
+                        }
+                        if (anyFoff) {
+                            partJson << ",\"foffset\":[";
+                            bool first = true;
+                            for (size_t pi = 0; pi < ps->particles.size(); ++pi) {
+                                const ParticleData &pd = ps->particles[pi];
+                                if (pd.hair.empty()) {
+                                    continue;
+                                }
+                                if (!first) {
+                                    partJson << ',';
+                                }
+                                first = false;
+                                partJson << (pd.hasFoffset ? pd.foffset : 0.f);
+                            }
+                            partJson << ']';
+                        }
+                        if (anyDm) {
+                            partJson << ",\"num_dmcache\":[";
+                            bool first = true;
+                            for (size_t pi = 0; pi < ps->particles.size(); ++pi) {
+                                const ParticleData &pd = ps->particles[pi];
+                                if (pd.hair.empty()) {
+                                    continue;
+                                }
+                                if (!first) {
+                                    partJson << ',';
+                                }
+                                first = false;
+                                partJson << (pd.hasNumDmcache ? pd.num_dmcache : 0);
+                            }
+                            partJson << ']';
+                        }
+                        if (anyFlag) {
+                            partJson << ",\"flag\":[";
+                            bool first = true;
+                            for (size_t pi = 0; pi < ps->particles.size(); ++pi) {
+                                const ParticleData &pd = ps->particles[pi];
+                                if (pd.hair.empty()) {
+                                    continue;
+                                }
+                                if (!first) {
+                                    partJson << ',';
+                                }
+                                first = false;
+                                partJson << (pd.hasFlag ? pd.flag : 0);
+                            }
+                            partJson << "],\"unexist\":[";
+                            first = true;
+                            for (size_t pi = 0; pi < ps->particles.size(); ++pi) {
+                                const ParticleData &pd = ps->particles[pi];
+                                if (pd.hair.empty()) {
+                                    continue;
+                                }
+                                if (!first) {
+                                    partJson << ',';
+                                }
+                                first = false;
+                                const bool un =
+                                        pd.hasFlag &&
+                                        ((pd.flag & ParticleData::Flag_Unexist) != 0);
+                                partJson << (un ? "true" : "false");
+                            }
+                            partJson << ']';
+                        }
+                    }
+                    // 0al3: align Presence frame with MeshCache.eval_frame when authored.
+                    {
+                        float evalFrame = 0.f;
+                        bool hasEval = false;
+                        const SharedModifierData *mcur =
+                                static_cast<const SharedModifierData *>(obj->modifiers.first.get());
+                        for (; mcur; mcur = static_cast<const SharedModifierData *>(
+                                             mcur->modifier.next.get())) {
+                            if (mcur->modifier.type != ModifierData::eModifierType_MeshCache) {
+                                continue;
+                            }
+                            if (mcur->dna_type == nullptr ||
+                                    !BlendElemConvertedHullIs(*(mcur), "MeshCacheModifierData")) {
+                                continue;
+                            }
+                            const auto *mc = static_cast<const MeshCacheModifierData *>(mcur);
+                            evalFrame = mc->eval_frame;
+                            hasEval = true;
+                            break;
+                        }
+                        if (hasEval) {
+                            partJson << ",\"evalFrame\":" << evalFrame;
+                            if (anyWorld) {
+                                partJson << ",\"worldPositionsEvalFrame\":" << evalFrame;
+                            }
+                        }
+                    }
                     partJson << '}';
+                    // 0al9: baked ChildParticle dens coords when DNA child[] resolves.
+                    if (!ps->child.empty()) {
+                        size_t childWithFuv = 0;
+                        for (size_t ci = 0; ci < ps->child.size(); ++ci) {
+                            if (ps->child[ci].hasFuv) {
+                                ++childWithFuv;
+                            }
+                        }
+                        if (childWithFuv > 0) {
+                            partJson << ",\"childHairPaths\":{\"source\":\"ChildParticle\""
+                                     << ",\"arraysResolved\":true"
+                                     << ",\"strandCount\":" << ps->child.size()
+                                     << ",\"fuv\":[";
+                            for (size_t ci = 0; ci < ps->child.size(); ++ci) {
+                                const ChildParticle &cp = ps->child[ci];
+                                if (ci) {
+                                    partJson << ',';
+                                }
+                                if (cp.hasFuv) {
+                                    partJson << cp.fuv[0] << ',' << cp.fuv[1] << ',' << cp.fuv[2]
+                                             << ',' << cp.fuv[3];
+                                } else {
+                                    partJson << "0,0,0,0";
+                                }
+                            }
+                            partJson << ']';
+                            bool anyChildFace = false;
+                            bool anyChildParent = false;
+                            bool anyChildFoff = false;
+                            for (size_t ci = 0; ci < ps->child.size(); ++ci) {
+                                anyChildFace = anyChildFace || ps->child[ci].hasNum;
+                                anyChildParent = anyChildParent || ps->child[ci].hasParent;
+                                anyChildFoff = anyChildFoff || ps->child[ci].hasFoffset;
+                            }
+                            if (anyChildFace) {
+                                partJson << ",\"birthFace\":[";
+                                for (size_t ci = 0; ci < ps->child.size(); ++ci) {
+                                    if (ci) {
+                                        partJson << ',';
+                                    }
+                                    partJson << (ps->child[ci].hasNum ? ps->child[ci].num : -1);
+                                }
+                                partJson << ']';
+                            }
+                            if (anyChildParent) {
+                                partJson << ",\"parent\":[";
+                                for (size_t ci = 0; ci < ps->child.size(); ++ci) {
+                                    if (ci) {
+                                        partJson << ',';
+                                    }
+                                    partJson << (ps->child[ci].hasParent ? ps->child[ci].parent : -1);
+                                }
+                                partJson << ']';
+                            }
+                            if (anyChildFoff) {
+                                partJson << ",\"foffset\":[";
+                                for (size_t ci = 0; ci < ps->child.size(); ++ci) {
+                                    if (ci) {
+                                        partJson << ',';
+                                    }
+                                    partJson << (ps->child[ci].hasFoffset ? ps->child[ci].foffset :
+                                                                            0.f);
+                                }
+                                partJson << ']';
+                            }
+                            partJson << '}';
+                        }
+                    }
                 } else if (p.type == ParticleSettings::Type_Hair) {
                     // Honesty: hair typed but no HairKey DATA in file (runtime/pathcache only).
                     partJson << ",\"hairPathsResolved\":false";
@@ -7316,6 +7535,66 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                          << "\",\"frame_start\":" << fluid->domain->cache_frame_start
                          << ",\"frame_end\":" << fluid->domain->cache_frame_end
                          << ",\"type\":" << fluid->domain->cache_type << '}';
+                const FluidDomainSettings &dom = *fluid->domain;
+                if (dom.hasMaxres) {
+                    settings << ",\"maxres\":" << dom.maxres;
+                }
+                if (dom.hasRes) {
+                    settings << ",\"res\":[" << dom.res[0] << ',' << dom.res[1] << ',' << dom.res[2]
+                             << ']';
+                }
+                if (dom.hasBaseRes) {
+                    settings << ",\"base_res\":[" << dom.base_res[0] << ',' << dom.base_res[1]
+                             << ',' << dom.base_res[2] << ']';
+                }
+                if (dom.hasAdaptMargin || dom.hasAdaptRes || dom.hasAdaptThreshold) {
+                    settings << ",\"adaptive\":{";
+                    bool afirst = true;
+                    if (dom.hasAdaptMargin) {
+                        settings << "\"margin\":" << dom.adapt_margin;
+                        afirst = false;
+                    }
+                    if (dom.hasAdaptRes) {
+                        if (!afirst) {
+                            settings << ',';
+                        }
+                        settings << "\"res\":" << dom.adapt_res;
+                        afirst = false;
+                    }
+                    if (dom.hasAdaptThreshold) {
+                        if (!afirst) {
+                            settings << ',';
+                        }
+                        settings << "\"threshold\":" << dom.adapt_threshold;
+                    }
+                    settings << '}';
+                }
+                if (dom.hasFlags) {
+                    // FLUID_DOMAIN_USE_ADAPTIVE_DOMAIN = (1 << 7) in blender DNA.
+                    settings << ",\"flags\":" << dom.flags;
+                    if ((dom.flags & (1 << 7)) != 0) {
+                        settings << ",\"use_adaptive_domain\":true";
+                    }
+                }
+                if (dom.hasCacheDataFormat) {
+                    settings << ",\"cache_data_format\":" << dom.cache_data_format;
+                    if (dom.cache_data_format == FluidDomainSettings::File_OpenVdb) {
+                        settings << ",\"cache_data_format_kind\":\"openvdb\"";
+                    }
+                }
+                if (dom.hasOpenvdbDataDepth) {
+                    settings << ",\"openvdb_data_depth\":" << dom.openvdb_data_depth;
+                    const char *depthKind = nullptr;
+                    switch (dom.openvdb_data_depth) {
+                    case FluidDomainSettings::Vdb_Full: depthKind = "full"; break;
+                    case FluidDomainSettings::Vdb_Half: depthKind = "half"; break;
+                    case FluidDomainSettings::Vdb_Mini: depthKind = "mini"; break;
+                    default: break;
+                    }
+                    if (depthKind != nullptr) {
+                        settings << ",\"openvdb_data_depth_kind\":\"" << depthKind << '"';
+                    }
+                }
             }
             if (fluid->flow) {
                 const char *flowType = nullptr;
@@ -8359,7 +8638,12 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         out->mMetaData = new aiMetadata();
     }
     const float fpsDenom = (in.r.frs_sec_base > 0.f) ? in.r.frs_sec_base : 1.f;
-    const float fps = (fpsDenom != 0.f) ? (in.r.frs_sec / fpsDenom) : in.r.frs_sec;
+    float fps = (fpsDenom != 0.f) ? (in.r.frs_sec / fpsDenom) : in.r.frs_sec;
+    // 0al7: Mesh Cache / pointer Actions use frame keys - reject absurd DNA FPS
+    // (e.g. frs_sec/frs_sec_base ~0.0007) so Host durationSec stays sane.
+    if (!(fps >= 1.f && fps <= 1000.f)) {
+        fps = 24.f;
+    }
     const float metersPerUnit = (in.unit.scale_length > 0.f) ? in.unit.scale_length : 1.f;
 
     // S1 mesh CustomData layers + DNA srcVert buffer (MDD / Mesh Cache bind).
@@ -8644,7 +8928,21 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
             const std::vector<size_t> &chs = kv.second;
             aiAnimation *anim = new aiAnimation();
             anim->mName.Set(kv.first);
-            anim->mTicksPerSecond = fps > 0.f ? fps : 24.0;
+            // Frame-keyed Mesh Cache / eval_frame Actions: ticks = frames (24 or Scene FPS).
+            bool frameKeyed = false;
+            for (size_t ci : chs) {
+                const std::string &rp = conv.animPointerChannels[ci].rnaPath;
+                if (rp.find("eval_frame") != std::string::npos ||
+                        rp.find("Mesh Cache") != std::string::npos ||
+                        rp.find("mesh_cache") != std::string::npos) {
+                    frameKeyed = true;
+                    break;
+                }
+            }
+            anim->mTicksPerSecond = frameKeyed ? (fps >= 1.f ? fps : 24.0) : (fps > 0.f ? fps : 24.0);
+            if (frameKeyed && anim->mTicksPerSecond < 1.0) {
+                anim->mTicksPerSecond = 24.0;
+            }
             anim->mNumChannels = 0;
             anim->mChannels = nullptr;
             double tmax = 0.0;
@@ -8932,6 +9230,25 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         if (!conv.worldShaderNetworkJson.empty()) {
             ssep();
             json << "\"worldShaderNetwork\":" << conv.worldShaderNetworkJson;
+        }
+        // Optional cycles_curves.shape stand-in from DNA RenderData.hair_type (Presence).
+        if (in.r.hasHairType) {
+            ssep();
+            json << "\"hair_type\":" << static_cast<int>(in.r.hair_type);
+            const char *hairKind = nullptr;
+            switch (in.r.hair_type) {
+            case RenderData::Hair_Strand: hairKind = "strand"; break;
+            case RenderData::Hair_Strip: hairKind = "strip"; break;
+            case RenderData::Hair_Cylinder: hairKind = "cylinder"; break;
+            default: break;
+            }
+            if (hairKind != nullptr) {
+                ssep();
+                json << "\"hair_type_kind\":\"" << hairKind << '"';
+                // Host alias used in 0al6 backlog (Cycles curves shape label).
+                ssep();
+                json << "\"cycles_curves_shape\":\"" << hairKind << '"';
+            }
         }
     }
     json << '}';

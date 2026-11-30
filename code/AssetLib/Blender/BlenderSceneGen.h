@@ -241,6 +241,11 @@ void Structure::Convert<ParticleData>(
         const FileDatabase &db) const;
 
 template <>
+void Structure::Convert<ChildParticle>(
+        ChildParticle &dest,
+        const FileDatabase &db) const;
+
+template <>
 void Structure::Convert<ParticleDupliWeight>(
         ParticleDupliWeight &dest,
         const FileDatabase &db) const;
