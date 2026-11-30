@@ -1255,14 +1255,17 @@ void Assimp::Blender::BlendAttachMeshCacheAnim(aiMesh *out, const Object &obj, c
         return;
     }
 
-    // Do not destroy existing shape-key targets; only emit MDD when no anim meshes yet.
-    if (out->mNumAnimMeshes > 0) {
-        return;
+    // 0al7: keep existing shape-key targets; append MDD frames after them (no destroy).
+    const unsigned shapeCount = out->mNumAnimMeshes;
+    const unsigned mddCount = static_cast<unsigned int>(frames.size());
+    aiAnimMesh **merged = new aiAnimMesh *[shapeCount + mddCount];
+    for (unsigned i = 0; i < shapeCount; ++i) {
+        merged[i] = out->mAnimMeshes[i];
     }
-
-    out->mNumAnimMeshes = static_cast<unsigned int>(frames.size());
-    out->mAnimMeshes = new aiAnimMesh *[out->mNumAnimMeshes];
-    for (unsigned fi = 0; fi < out->mNumAnimMeshes; ++fi) {
+    if (out->mAnimMeshes) {
+        delete[] out->mAnimMeshes;
+    }
+    for (unsigned fi = 0; fi < mddCount; ++fi) {
         aiAnimMesh *am = aiCreateAnimMesh(out);
         for (unsigned vi = 0; vi < out->mNumVertices && vi < outToSrcVert.size(); ++vi) {
             const int src = outToSrcVert[vi];
@@ -1274,19 +1277,21 @@ void Assimp::Blender::BlendAttachMeshCacheAnim(aiMesh *out, const Object &obj, c
         char nm[64];
         std::snprintf(nm, sizeof nm, "MDD_%u", fi);
         am->mName.Set(nm);
-        out->mAnimMeshes[fi] = am;
+        merged[shapeCount + fi] = am;
     }
+    out->mAnimMeshes = merged;
+    out->mNumAnimMeshes = shapeCount + mddCount;
 
     aiMeshAnim *ma = new aiMeshAnim();
     ma->mName = out->mName;
-    ma->mNumKeys = out->mNumAnimMeshes;
+    ma->mNumKeys = mddCount;
     ma->mKeys = new aiMeshKey[ma->mNumKeys];
     double tmax = 0.0;
     for (unsigned i = 0; i < ma->mNumKeys; ++i) {
         // MDD times are seconds; convert to frames at 24 fps for tick consistency.
         const double t = static_cast<double>(times[i]) * 24.0;
         ma->mKeys[i].mTime = t;
-        ma->mKeys[i].mValue = i;
+        ma->mKeys[i].mValue = shapeCount + i;
         tmax = std::max(tmax, t);
     }
     aiAnimation *anim = new aiAnimation();
