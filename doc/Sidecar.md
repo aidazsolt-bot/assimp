@@ -268,6 +268,8 @@ Fluid / smoke nodes additionally bind the visual mesh:
 | `hairPaths.foffset[]` | Per-strand DNA `ParticleData.foffset` |
 | `hairPaths.num_dmcache[]` | Per-strand DNA `ParticleData.num_dmcache` when Present |
 | `hairPaths.flag[]` / `unexist[]` | DNA `ParticleData.flag` + `PARS_UNEXIST` bools |
+| `hairPaths.alive[]` | DNA `ParticleData.alive` labels (`ALIVE`/`DEAD`/`UNBORN`/`DYING`/`KILLED`); `UNEXIST` if flag bit; omit array unless every hair strand resolves |
+| `settings.show_dead` / `show_unborn` | DNA `ParticleSettings.flag` `PART_DIED` / `PART_UNBORN` — true-only Presence (Host default off) |
 | `hairPaths.evalFrame` | MeshCache `eval_frame` on same object when Present (**0al3**) |
 | `settings.seed` | DNA `ParticleSystem.seed` when Present (`psys_frand`) |
 | `childHairPaths.fuv` / `birthFace` / `parent` / `foffset` | DNA `ChildParticle` when baked in file |

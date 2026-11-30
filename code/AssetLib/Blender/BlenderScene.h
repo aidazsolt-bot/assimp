@@ -1593,6 +1593,14 @@ struct ParticleData final : ElemBase {
     enum Flag {
         Flag_Unexist = 1 << 0
     };
+    /** DNA eParticle_AliveState (ParticleData.alive). */
+    enum AliveState {
+        Alive_Killed = 0, // deprecated
+        Alive_Dead = 1,
+        Alive_Unborn = 2,
+        Alive_Alive = 3,
+        Alive_Dying = 4
+    };
 
     ParticleKey state WARN;
     float size WARN;
@@ -1609,11 +1617,14 @@ struct ParticleData final : ElemBase {
     float fuv[4] WARN;
     float foffset WARN;
     int flag WARN;
+    /** DNA ParticleData.alive (short). Presence: hairPaths.alive[] when resolved. */
+    short alive WARN;
     bool hasNum WARN;
     bool hasNumDmcache WARN;
     bool hasFuv WARN;
     bool hasFoffset WARN;
     bool hasFlag WARN;
+    bool hasAlive WARN;
 
     ParticleData() :
             size(0.f),
@@ -1623,11 +1634,13 @@ struct ParticleData final : ElemBase {
             num_dmcache(0),
             foffset(0.f),
             flag(0),
+            alive(0),
             hasNum(false),
             hasNumDmcache(false),
             hasFuv(false),
             hasFoffset(false),
-            hasFlag(false) {
+            hasFlag(false),
+            hasAlive(false) {
         fuv[0] = fuv[1] = fuv[2] = fuv[3] = 0.f;
     }
 };
@@ -1838,8 +1851,10 @@ struct ParticleSettings final : ElemBase {
         Kink_Braid = 4,
         Kink_Spiral = 5
     };
-    /** DNA ParticleSettings.flag child-related bits. */
+    /** DNA ParticleSettings.flag bits used for Host draw / child. */
     enum ChildFlagBits {
+        Flag_Unborn = 1 << 5, // PART_UNBORN - show unborn particles
+        Flag_Died = 1 << 6, // PART_DIED - show dead particles
         Flag_ChildEffect = 1 << 27, // PART_CHILD_EFFECT
         Flag_ChildLongHair = 1 << 28, // PART_CHILD_LONG_HAIR
         Flag_ChildGuide = 1 << 30 // PART_CHILD_GUIDE

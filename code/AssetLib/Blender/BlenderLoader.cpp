@@ -6711,7 +6711,14 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
             if (p.hasClengthThres) {
                 partJson << ",\"clength_thres\":" << p.clength_thres;
             }
-            // ParticleSettings.flag child bits - emit true only when bit set (no false invent).
+            // ParticleSettings.flag bits - emit true only when bit set (no false invent).
+            // Host defaults show_dead/show_unborn off when keys absent.
+            if ((p.flag & ParticleSettings::Flag_Died) != 0) {
+                partJson << ",\"show_dead\":true";
+            }
+            if ((p.flag & ParticleSettings::Flag_Unborn) != 0) {
+                partJson << ",\"show_unborn\":true";
+            }
             if ((p.flag & ParticleSettings::Flag_ChildEffect) != 0) {
                 partJson << ",\"child_effect\":true";
             }
@@ -6945,6 +6952,64 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                                 partJson << (un ? "true" : "false");
                             }
                             partJson << ']';
+                        }
+                        // DNA ParticleData.alive - same strand order as positions/fuv.
+                        // Emit only when every hair strand resolves alive and/or UNEXIST.
+                        // UNEXIST flag overrides alive enum label (Host dens / draw).
+                        {
+                            bool allAliveResolved = true;
+                            bool anyHair = false;
+                            for (size_t pi = 0; pi < ps->particles.size(); ++pi) {
+                                const ParticleData &pd = ps->particles[pi];
+                                if (pd.hair.empty()) {
+                                    continue;
+                                }
+                                anyHair = true;
+                                const bool un =
+                                        pd.hasFlag &&
+                                        ((pd.flag & ParticleData::Flag_Unexist) != 0);
+                                if (!pd.hasAlive && !un) {
+                                    allAliveResolved = false;
+                                    break;
+                                }
+                            }
+                            if (anyHair && allAliveResolved) {
+                                partJson << ",\"alive\":[";
+                                bool first = true;
+                                for (size_t pi = 0; pi < ps->particles.size(); ++pi) {
+                                    const ParticleData &pd = ps->particles[pi];
+                                    if (pd.hair.empty()) {
+                                        continue;
+                                    }
+                                    if (!first) {
+                                        partJson << ',';
+                                    }
+                                    first = false;
+                                    const char *lab = "ALIVE";
+                                    if (pd.hasFlag &&
+                                            ((pd.flag & ParticleData::Flag_Unexist) != 0)) {
+                                        lab = "UNEXIST";
+                                    } else {
+                                        switch (pd.alive) {
+                                        case ParticleData::Alive_Dead: lab = "DEAD"; break;
+                                        case ParticleData::Alive_Unborn: lab = "UNBORN"; break;
+                                        case ParticleData::Alive_Alive: lab = "ALIVE"; break;
+                                        case ParticleData::Alive_Dying: lab = "DYING"; break;
+                                        case ParticleData::Alive_Killed: lab = "KILLED"; break;
+                                        default:
+                                            // Unknown DNA value: emit raw int, no fake label.
+                                            lab = nullptr;
+                                            break;
+                                        }
+                                    }
+                                    if (lab != nullptr) {
+                                        partJson << '"' << lab << '"';
+                                    } else {
+                                        partJson << static_cast<int>(pd.alive);
+                                    }
+                                }
+                                partJson << ']';
+                            }
                         }
                     }
                     // 0al3: align Presence frame with MeshCache.eval_frame when authored.
