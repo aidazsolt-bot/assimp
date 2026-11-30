@@ -301,6 +301,7 @@ TEST(utBlenderImporter, importClassroomLinkedLibTexturesHostRelative) {
     bool sawZap = false;
     bool sawLeather = false;
     bool sawPencil = false;
+    bool sawZapSidecarMap = false;
     for (unsigned i = 0; i < scene->mNumMaterials; ++i) {
         const aiMaterial *m = scene->mMaterials[i];
         for (int t = aiTextureType_NONE; t <= aiTextureType_UNKNOWN; ++t) {
@@ -325,10 +326,22 @@ TEST(utBlenderImporter, importClassroomLinkedLibTexturesHostRelative) {
                 EXPECT_EQ(nullptr, std::strstr(c, ".."));
             }
         }
+        aiString matName;
+        m->Get(AI_MATKEY_NAME, matName);
+        if (std::strcmp(matName.C_Str(), "zapBook_color") == 0 && aiSceneHasMaterialSidecar(scene)) {
+            const aiMaterialSidecar *ms = aiGetMaterialSidecar(scene, i);
+            ASSERT_NE(nullptr, ms);
+            ASSERT_NE(nullptr, ms->mExtensionsJson);
+            EXPECT_NE(nullptr, std::strstr(ms->mExtensionsJson,
+                    "\"baseColor\":\"assets/books/textures/zapBook.jpg\""));
+            EXPECT_EQ(nullptr, std::strstr(ms->mExtensionsJson, "\"baseColor\":\"//textures"));
+            sawZapSidecarMap = true;
+        }
     }
     EXPECT_TRUE(sawZap);
     EXPECT_TRUE(sawLeather);
     EXPECT_TRUE(sawPencil);
+    EXPECT_TRUE(sawZapSidecarMap);
 }
 
 /// This test contains a default cube with subdivision surface modifier and a default cube with subdivision surface applied.

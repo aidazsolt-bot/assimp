@@ -4411,16 +4411,25 @@ void BlendApplyFlatToMaterial(aiMaterial *mout, const BlendShaderFlat &flat,
     BlendAttachNodeImage(mout, flat.mapEmission, aiTextureType_EMISSIVE, conv_data, matIndex, "emission");
 }
 
-static std::string BlendMapJson(const BlendTexMap &map) {
-    if (!map.img || map.img->name[0] == '\0') {
+static std::string BlendMapJson(const BlendTexMap &map, const Assimp::Blender::ConversionData &conv) {
+    if (!map.img) {
         return "null";
     }
-    // Prefer image datablock name; append uv layer when C6 UV Map resolved it.
+    // Same host-relative rematerialize as typed $tex.file (linked-lib // paths).
+    const char *disp = BlendImageDisplayPath(map.img);
+    if (disp == nullptr || disp[0] == '\0') {
+        return "null";
+    }
+    const std::string path = BlendEmitExternalImagePath(conv, disp);
+    if (path.empty()) {
+        return "null";
+    }
+    // Append uv layer when C6 UV Map resolved it.
     if (map.uvname[0] != '\0') {
-        return std::string("{\"image\":\"") + BlendJsonEscape(map.img->name) + "\",\"uv\":\"" +
+        return std::string("{\"image\":\"") + BlendJsonEscape(path) + "\",\"uv\":\"" +
                BlendJsonEscape(map.uvname) + "\"}";
     }
-    return std::string("\"") + BlendJsonEscape(map.img->name) + '"';
+    return std::string("\"") + BlendJsonEscape(path) + '"';
 }
 
 std::string BlendBuildMaterialSidecarJson(const Assimp::Blender::Material &mat, const BlendShaderFlat &flat,
@@ -4502,11 +4511,11 @@ std::string BlendBuildMaterialSidecarJson(const Assimp::Blender::Material &mat, 
         }
         if (flat.mapBaseColor || flat.mapRoughness || flat.mapMetallic || flat.mapNormal || flat.mapEmission) {
             sep();
-            mjson << "\"maps\":{\"baseColor\":" << BlendMapJson(flat.mapBaseColor)
-                  << ",\"roughness\":" << BlendMapJson(flat.mapRoughness)
-                  << ",\"metallic\":" << BlendMapJson(flat.mapMetallic)
-                  << ",\"normal\":" << BlendMapJson(flat.mapNormal)
-                  << ",\"emission\":" << BlendMapJson(flat.mapEmission) << '}';
+            mjson << "\"maps\":{\"baseColor\":" << BlendMapJson(flat.mapBaseColor, conv_data)
+                  << ",\"roughness\":" << BlendMapJson(flat.mapRoughness, conv_data)
+                  << ",\"metallic\":" << BlendMapJson(flat.mapMetallic, conv_data)
+                  << ",\"normal\":" << BlendMapJson(flat.mapNormal, conv_data)
+                  << ",\"emission\":" << BlendMapJson(flat.mapEmission, conv_data) << '}';
         }
         mjson << '}';
     }
