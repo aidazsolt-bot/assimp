@@ -256,6 +256,11 @@ void Structure::Convert<ParticleSettings>(
         const FileDatabase &db) const;
 
 template <>
+void Structure::Convert<PointCache>(
+        PointCache &dest,
+        const FileDatabase &db) const;
+
+template <>
 void Structure::Convert<ParticleSystem>(
         ParticleSystem &dest,
         const FileDatabase &db) const;

@@ -54,7 +54,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BlenderIntermediate.h"
 #include "BlenderMeshAttributes.h"
 #include "BlenderModifier.h"
-#include "BlenderParticleDistribute.h"
 #include "BlenderPath.h"
 #include <assimp/StringUtils.h>
 #include <assimp/commonMetaData.h>
@@ -7268,7 +7267,9 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                     pi.prototypeCounts.push_back(1);
                     pi.prototypeIndices.push_back(0);
                 }
-                // Instance arrays: DNA ParticleData when present; else mesh-face eval for FACE emit.
+                // Instance arrays: DNA ParticleData only (no mesh_face_eval invent).
+                // Empty particles[] + FACE emit = Depsgraph runtime; Host uses PointCache
+                // path Presence when baked (same form as MDD mesh_cache: cachePath).
                 if (!ps->particles.empty()) {
                     const size_t n = ps->particles.size();
                     pi.positions.reserve(n * 3);
@@ -7285,8 +7286,7 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                         pi.orients.push_back(pd.state.rot[1]);
                         pi.orients.push_back(pd.state.rot[2]);
                         pi.orients.push_back(pd.state.rot[3]);
-                        const float sc = (pd.size > 0.f) ? pd.size : p.size;
-                        pi.scales.push_back(sc);
+                        pi.scales.push_back(pd.size);
                         if (nproto > 0) {
                             pi.protoIndices.push_back(static_cast<int>(i % nproto));
                         }
@@ -7296,44 +7296,51 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                     // Host 0ai: DNA ParticleData.co / size are emitter-local (pre parent scale).
                     pi.positionsSpace = "emitterLocal";
                     pi.scalesSpace = "emitterLocal";
-                } else if (obj->type == Object::Type_MESH && obj->data) {
-                    const Mesh *emesh = static_cast<const Mesh *>(obj->data.get());
-                    ParticleFaceDistributeParams dp;
-                    dp.totpart = p.totpart;
-                    dp.seed = ps->seed;
-                    dp.from = p.from;
-                    dp.distr = p.distr;
-                    dp.flag = p.flag;
-                    dp.jitfac = p.jitfac;
-                    dp.userjit = p.hasUserjit ? p.userjit : 0;
-                    dp.size = p.size;
-                    dp.randsize = p.randsize;
-                    if (p.hasNormfac) {
-                        dp.hairLength = p.normfac * 4.f;
+                }
+                // DNA PointCache: Presence like BLEND_mesh_cache (path + meta; no .bphys decode).
+                {
+                    const PointCache *pc = ps->pointcache.get();
+                    if (pc == nullptr && ps->hasPtcaches && ps->ptcaches.first) {
+                        pc = dynamic_cast<const PointCache *>(ps->ptcaches.first.get());
                     }
-                    dp.objectScale[0] = obj->scale[0];
-                    dp.objectScale[1] = obj->scale[1];
-                    dp.objectScale[2] = obj->scale[2];
-                    dp.prototypeCounts = pi.prototypeCounts;
-                    ParticleFaceDistributeResult dist;
-                    if (BlendDistributeParticlesOnMeshFaces(*emesh, dp, dist)) {
-                        pi.positions = std::move(dist.positions);
-                        pi.orients = std::move(dist.orients);
-                        pi.scales = std::move(dist.scales);
-                        pi.protoIndices = std::move(dist.protoIndices);
-                        pi.faceArea = std::move(dist.faceArea);
-                        pi.emitWeight = std::move(dist.emitWeight);
-                        pi.arraysResolved = true;
-                        pi.arraysSource = "mesh_face_eval";
-                        pi.totpart = static_cast<int>(pi.scales.size());
-                        // Host 0ai: mesh-local positions; scales = size*(1-rand)*hair_length
-                        // in emitter-local (Blender size*path_len), not worldUniform.
-                        pi.positionsSpace = "emitterLocal";
-                        pi.scalesSpace = "emitterLocal";
-                        if (p.hasNormfac) {
-                            pi.scalesMeaning = "size_times_hair_length";
-                        } else {
-                            pi.scalesMeaning = "size";
+                    if (pc != nullptr) {
+                        pi.hasPointCache = true;
+                        if (pc->hasFlag) {
+                            pi.pointCacheFlag = pc->flag;
+                            pi.hasPointCacheFlag = true;
+                        }
+                        if (pc->hasStep) {
+                            pi.pointCacheStep = pc->step;
+                            pi.hasPointCacheStep = true;
+                        }
+                        if (pc->hasStartframe) {
+                            pi.pointCacheStartframe = pc->startframe;
+                            pi.hasPointCacheStartframe = true;
+                        }
+                        if (pc->hasEndframe) {
+                            pi.pointCacheEndframe = pc->endframe;
+                            pi.hasPointCacheEndframe = true;
+                        }
+                        if (pc->hasTotpoint) {
+                            pi.pointCacheTotpoint = pc->totpoint;
+                            pi.hasPointCacheTotpoint = true;
+                        }
+                        if (pc->hasIndex) {
+                            pi.pointCacheIndex = pc->index;
+                            pi.hasPointCacheIndex = true;
+                        }
+                        if (pc->hasCompression) {
+                            pi.pointCacheCompression = pc->compression;
+                            pi.hasPointCacheCompression = true;
+                        }
+                        if (pc->hasName && pc->name[0] != '\0') {
+                            pi.pointCacheName = pc->name;
+                            pi.hasPointCacheName = true;
+                        }
+                        // Presence: cachePath only when DNA path string is non-empty.
+                        if (pc->hasPath && pc->path[0] != '\0') {
+                            pi.pointCachePath = pc->path;
+                            pi.hasPointCachePath = true;
                         }
                     }
                 }
@@ -8857,25 +8864,73 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
                     if (!inst.scalesSpace.empty()) {
                         pjson << ",\"scalesSpace\":\"" << BlendJsonEscape(inst.scalesSpace) << '"';
                     }
-                    if (!inst.scalesMeaning.empty()) {
-                        pjson << ",\"scalesMeaning\":\"" << BlendJsonEscape(inst.scalesMeaning) << '"';
-                    }
                     BlendEmitFloatArray(pjson, "positions", inst.positions);
                     BlendEmitFloatArray(pjson, "orients", inst.orients);
                     BlendEmitFloatArray(pjson, "scales", inst.scales);
                     if (!inst.protoIndices.empty()) {
                         BlendEmitIntArray(pjson, "protoIndices", inst.protoIndices);
                     }
-                    // Presence: only when mesh-face eval produced real per-instance weights.
-                    if (!inst.faceArea.empty()) {
-                        BlendEmitFloatArray(pjson, "faceArea", inst.faceArea);
-                    }
-                    if (!inst.emitWeight.empty()) {
-                        BlendEmitFloatArray(pjson, "emitWeight", inst.emitWeight);
-                    }
                 } else {
                     pjson << ",\"arraysResolved\":false";
                     anyUnresolvedArrays = true;
+                }
+                // DNA PointCache Presence (MDD-like): path for Host .bphys load; no Assimp decode.
+                if (inst.hasPointCache) {
+                    pjson << ",\"pointCache\":{";
+                    bool pcFirst = true;
+                    auto pcSep = [&]() {
+                        if (!pcFirst) {
+                            pjson << ',';
+                        }
+                        pcFirst = false;
+                    };
+                    if (inst.hasPointCacheFlag) {
+                        pcSep();
+                        pjson << "\"flag\":" << inst.pointCacheFlag;
+                    }
+                    if (inst.hasPointCacheStep) {
+                        pcSep();
+                        pjson << "\"step\":" << inst.pointCacheStep;
+                    }
+                    if (inst.hasPointCacheStartframe) {
+                        pcSep();
+                        pjson << "\"startframe\":" << inst.pointCacheStartframe;
+                    }
+                    if (inst.hasPointCacheEndframe) {
+                        pcSep();
+                        pjson << "\"endframe\":" << inst.pointCacheEndframe;
+                    }
+                    if (inst.hasPointCacheTotpoint) {
+                        pcSep();
+                        pjson << "\"totpoint\":" << inst.pointCacheTotpoint;
+                    }
+                    if (inst.hasPointCacheIndex) {
+                        pcSep();
+                        pjson << "\"index\":" << inst.pointCacheIndex;
+                    }
+                    if (inst.hasPointCacheCompression) {
+                        pcSep();
+                        pjson << "\"compression\":" << static_cast<int>(inst.pointCacheCompression);
+                    }
+                    if (inst.hasPointCacheName) {
+                        pcSep();
+                        pjson << "\"name\":\"" << BlendJsonEscape(inst.pointCacheName) << '"';
+                    }
+                    // Same Host form as BLEND_mesh_cache: cachePath + blend-relative flag.
+                    if (inst.hasPointCachePath) {
+                        pcSep();
+                        pjson << "\"cachePath\":\"" << BlendJsonEscape(inst.pointCachePath) << '"';
+                        if (inst.pointCachePath.size() >= 2 && inst.pointCachePath[0] == '/' &&
+                                inst.pointCachePath[1] == '/') {
+                            pjson << ",\"cachePathBlendRelative\":true";
+                        }
+                        pjson << ",\"cacheKind\":\"bphys\"";
+                    } else {
+                        conv.skippedCategories.push_back(
+                                std::string("BLEND_point_cache_no_path:") +
+                                (inst.systemName.empty() ? inst.emitterName : inst.systemName));
+                    }
+                    pjson << '}';
                 }
                 pjson << '}';
             }
