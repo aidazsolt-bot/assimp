@@ -41,6 +41,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "AbstractImportExportBase.h"
 #include "UnitTestPCH.h"
 
+#include "../../code/AssetLib/Blender/BlenderPath.h"
+
 #include <assimp/SpatialSort.h>
 #include <assimp/commonMetaData.h>
 #include <assimp/metadata.h>
@@ -49,6 +51,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <assimp/sidecar.h>
 #include <assimp/Importer.hpp>
 #include <cstring>
+#include <fstream>
 
 using namespace Assimp;
 
@@ -275,6 +278,74 @@ TEST(utBlenderImporter, importBoxHasNoLinkedLibraryMetadata) {
     if (scene->mMetaData != nullptr) {
         EXPECT_FALSE(scene->mMetaData->HasKey("BLEND.library.0.filename"));
     }
+}
+
+TEST(utBlenderPath, linkedLibTextureRematerializeToHost) {
+    // classroom.blend layout: DNA //textures/zapBook.jpg lives beside books.blend;
+    // Host resolves against the main scene dir -> assets/books/textures/zapBook.jpg.
+    // //../../textures/_baseTextures/... from assets/books collapses to textures/_baseTextures/...
+    using Assimp::Blender::BlendEmitHostRelativeExternalPath;
+    const std::string host = "/scene/classroom";
+    const std::string books = "/scene/classroom/assets/books";
+    EXPECT_EQ("assets/books/textures/zapBook.jpg",
+            BlendEmitHostRelativeExternalPath(host, books, "//textures\\zapBook.jpg"));
+    EXPECT_EQ("textures/_baseTextures/base_leather.jpg",
+            BlendEmitHostRelativeExternalPath(host, books, "//..\\..\\textures\\_baseTextures\\base_leather.jpg"));
+    EXPECT_EQ("assets/officeSupplies/textures/pencil_color.png",
+            BlendEmitHostRelativeExternalPath(host, "/scene/classroom/assets/officeSupplies",
+                    "//textures/pencil_color.png"));
+    // Host-owned Image: // relative to main stays main-relative.
+    EXPECT_EQ("textures/_baseTextures/base_woodFloor.jpg",
+            BlendEmitHostRelativeExternalPath(host, host, "//textures/_baseTextures/base_woodFloor.jpg"));
+}
+
+TEST(utBlenderImporter, importClassroomLinkedLibTexturesHostRelative) {
+    // Optional live asset (not in-repo). Skip when absent.
+    const char *classroom =
+            "/usr/src/TestAdnroidNDKSDK/3D-Objekte/formats/blend/2.x/classroom/classroom.blend";
+    {
+        std::ifstream in(classroom, std::ios::binary);
+        if (!in) {
+            GTEST_SKIP() << "classroom.blend not present";
+        }
+    }
+    Assimp::Importer importer;
+    const aiScene *scene = importer.ReadFile(classroom, 0);
+    ASSERT_NE(nullptr, scene) << importer.GetErrorString();
+    ASSERT_NE(nullptr, scene->mMetaData);
+    EXPECT_TRUE(scene->mMetaData->HasKey("BLEND.library.0.filename"));
+
+    bool sawZap = false;
+    bool sawLeather = false;
+    bool sawPencil = false;
+    for (unsigned i = 0; i < scene->mNumMaterials; ++i) {
+        const aiMaterial *m = scene->mMaterials[i];
+        for (int t = aiTextureType_NONE; t <= aiTextureType_UNKNOWN; ++t) {
+            const unsigned n = m->GetTextureCount(static_cast<aiTextureType>(t));
+            for (unsigned s = 0; s < n; ++s) {
+                aiString p;
+                m->GetTexture(static_cast<aiTextureType>(t), s, &p);
+                const char *c = p.C_Str();
+                if (std::strstr(c, "zapBook.jpg")) {
+                    EXPECT_STREQ("assets/books/textures/zapBook.jpg", c);
+                    sawZap = true;
+                }
+                if (std::strstr(c, "base_leather.jpg")) {
+                    EXPECT_STREQ("textures/_baseTextures/base_leather.jpg", c);
+                    sawLeather = true;
+                }
+                if (std::strstr(c, "pencil_color.png")) {
+                    EXPECT_STREQ("assets/officeSupplies/textures/pencil_color.png", c);
+                    sawPencil = true;
+                }
+                // Lib-local emit must not leave raw //.. escapes or bare textures\zapBook.
+                EXPECT_EQ(nullptr, std::strstr(c, ".."));
+            }
+        }
+    }
+    EXPECT_TRUE(sawZap);
+    EXPECT_TRUE(sawLeather);
+    EXPECT_TRUE(sawPencil);
 }
 
 /// This test contains a default cube with subdivision surface modifier and a default cube with subdivision surface applied.

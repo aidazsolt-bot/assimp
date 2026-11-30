@@ -184,8 +184,14 @@ struct ConversionData {
     std::vector<const Object *> camera_objects;
     /** DOF focus empties / objects (TRS Action -> aiNodeAnim), filled from Camera DNA. */
     std::vector<const Object *> camera_focus_objects;
-    /** Directory of the .blend (for // relative MeshCache paths). */
+    /** Directory of the .blend currently being converted (// relative DNA base). */
     std::string blendDirectory;
+    /**
+     * Directory of the host/main .blend opened by InternReadFile.
+     * Linked lib ConversionData keeps blendDirectory = lib dir but hostBlendDirectory
+     * = main scene so Image paths rematerialize relative to classroom.blend.
+     */
+    std::string hostBlendDirectory;
     /** Optional IO for MeshCache MDD load. */
     Assimp::IOSystem *io = nullptr;
     /** Shape-key targets attached to aiMeshes (for weight-curve morph anim). */
@@ -229,6 +235,8 @@ struct ConversionData {
     std::vector<std::shared_ptr<Library>> hostLibraries;
     /** aiMaterial already built from a linked FileDatabase (append after host BuildMaterials). */
     std::vector<aiMaterial *> linkedBuiltMaterials;
+    /** Parallel to linkedBuiltMaterials: S3 JSON bodies produced in the lib ConversionData. */
+    std::vector<std::string> linkedMaterialSidecarJson;
     std::unordered_set<aiMesh *> linkedMeshes;
 
     // original file data
