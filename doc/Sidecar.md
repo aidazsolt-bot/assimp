@@ -239,6 +239,9 @@ Fluid / smoke nodes additionally bind the visual mesh:
 | `settings.fluid_role` | `domain` \| `flow` \| `inflow` \| `outflow` \| `obstacle` \| `collision` \| `guide` \| (`particle`/`control` Elbeem) |
 | `settings.domain_type` | authored string `gas` \| `liquid` (omit if unread); Elbeem Domain → `liquid` |
 | `settings.cache` | directory + frame range when Domain/Fluidsim `surfdataPath` present |
+| `settings.maxres` / `res` / `base_res` | Domain resolution Presence when SDNA resolves |
+| `settings.adaptive` | `{margin,res,threshold}` when adapt_* DNA Present; `use_adaptive_domain` when flags bit set |
+| `settings.cache_data_format` / `openvdb_data_depth` | OpenVDB cache format/depth Presence (+ `_kind` labels) |
 | `settings.flow` | `type` + `flow_type` (`smoke`\|`fire`\|`smoke_fire`\|`liquid`) + density/fuel/temp/behavior |
 | `settings.effector` | FluidEffector DNA (surface_distance, guide_mode, …) when EFFEC |
 | legacy Fluidsim | `source:FluidsimModifierData` + `fluidsim_type` bits + bake/res/viscosity Presence |
@@ -261,6 +264,13 @@ Fluid / smoke nodes additionally bind the visual mesh:
 | `settings.faceMask` / `faceDensity` | Faces with density-VG avg weight > 0 from DNA `MDeformVert` (`faceMaskSource=vertex_group_density`) |
 | `settings.typedMaterial` | DNA `ParticleSettings` ID name — Host finds typed `aiMaterial` with that `?mat.name` carrying Particle MTex maps |
 | `hairPaths.birthFace[]` | Per-strand DNA `ParticleData.num` when resolved (tessellated face index) |
+| `hairPaths.fuv[]` | Per-strand DNA `ParticleData.fuv[4]` (birth bary on face) — **0al9** dens sample UV |
+| `hairPaths.foffset[]` | Per-strand DNA `ParticleData.foffset` |
+| `hairPaths.num_dmcache[]` | Per-strand DNA `ParticleData.num_dmcache` when Present |
+| `hairPaths.flag[]` / `unexist[]` | DNA `ParticleData.flag` + `PARS_UNEXIST` bools |
+| `hairPaths.evalFrame` | MeshCache `eval_frame` on same object when Present (**0al3**) |
+| `settings.seed` | DNA `ParticleSystem.seed` when Present (`psys_frand`) |
+| `childHairPaths.fuv` / `birthFace` / `parent` / `foffset` | DNA `ChildParticle` when baked in file |
 
 **Typed Particle MTex (0al4 — Sidecar `textures[]` decommissioned):** when Image resolves, Assimp emits an `aiMaterial` named after `ParticleSettings` with `$mat.blend.particleSettings=1` and per-slot (`aiTextureType_UNKNOWN`):
 
@@ -271,6 +281,7 @@ Fluid / smoke nodes additionally bind the visual mesh:
 | `$tex.blend.mtexSlot` | DNA `mtex[]` index |
 | `$tex.blend.particleInfluence` | Comma-separated PAMAP labels (`density`, `length`, `clump`, …) — key=value only, no JSON |
 | `$tex.blend.densityFac` / `lengthFac` / … | DNA fac Presence when SDNA resolves |
+| `$tex.blend.blendtype` / `defVar` | DNA `MTex.blendtype` / `def_var` for `texture_value_blend` (**0al9**) |
 | `$tex.uvwsrc` | When DNA `texco` has `TEXCO_UV` (or named `uvname` without texco): resolved UV index (`uvname` or default/render after `active_rnd` promote) — never invent 0 if unresolved |
 
 Omit keys when DNA missing — no invent. Host filters palate/cavity strands from Presence (not filenames).
@@ -377,6 +388,9 @@ World Output with a resolved Image, Assimp embeds it as `aiTexture` and emits
 
 Presence: omit `worldEnv` entirely if no Image (solid Background is not a skymap).
 BI procedural `TEX_ENVMAP` without Image stays in `skipped[]` (unchanged).
+
+`BLEND_scene.hair_type` / `hair_type_kind` / `cycles_curves_shape`: DNA
+`RenderData.hair_type` Presence (`strand`/`strip`/`cylinder`) — omit when unread.
 
 ### BLEND Drivers (`BLEND_drivers`, C5)
 

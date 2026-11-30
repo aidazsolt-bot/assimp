@@ -947,16 +947,68 @@ struct FluidDomainSettings final : ElemBase {
         Domain_Gas = 0,
         Domain_Liquid = 1
     };
+    /** DNA eFluidDomain_FileFormat - OpenVDB = typical cache_data_format. */
+    enum FileFormat {
+        File_Uni = 0,
+        File_OpenVdb = 1,
+        File_Raw = 2
+    };
+    /** DNA eFluidDomain_OpenVDBDepth. */
+    enum OpenVdbDepth {
+        Vdb_Full = 0,
+        Vdb_Half = 1,
+        Vdb_Mini = 2
+    };
 
     int type WARN; // eFluidDomain_Type: gas/liquid
     int cache_frame_start WARN;
     int cache_frame_end WARN;
     int cache_type WARN;
     char cache_directory[1024] WARN;
+    /** Resolution / adaptive / OpenVDB Presence (omit when SDNA absent). */
+    int maxres WARN;
+    int adapt_margin WARN;
+    int adapt_res WARN;
+    float adapt_threshold WARN;
+    int res[3] WARN;
+    int base_res[3] WARN;
+    int flags WARN;
+    int cache_data_format WARN;
+    int openvdb_data_depth WARN;
+    bool hasMaxres WARN;
+    bool hasAdaptMargin WARN;
+    bool hasAdaptRes WARN;
+    bool hasAdaptThreshold WARN;
+    bool hasRes WARN;
+    bool hasBaseRes WARN;
+    bool hasFlags WARN;
+    bool hasCacheDataFormat WARN;
+    bool hasOpenvdbDataDepth WARN;
 
     FluidDomainSettings() :
-            type(Domain_Gas), cache_frame_start(1), cache_frame_end(250), cache_type(0) {
+            type(Domain_Gas),
+            cache_frame_start(1),
+            cache_frame_end(250),
+            cache_type(0),
+            maxres(32),
+            adapt_margin(4),
+            adapt_res(0),
+            adapt_threshold(0.002f),
+            flags(0),
+            cache_data_format(File_OpenVdb),
+            openvdb_data_depth(Vdb_Half),
+            hasMaxres(false),
+            hasAdaptMargin(false),
+            hasAdaptRes(false),
+            hasAdaptThreshold(false),
+            hasRes(false),
+            hasBaseRes(false),
+            hasFlags(false),
+            hasCacheDataFormat(false),
+            hasOpenvdbDataDepth(false) {
         cache_directory[0] = '\0';
+        res[0] = res[1] = res[2] = 0;
+        base_res[0] = base_res[1] = base_res[2] = 0;
     }
 };
 
@@ -1511,6 +1563,11 @@ struct HairKey final : ElemBase {
 
 /** Subset of DNA ParticleData (per-particle state when written to the blend). */
 struct ParticleData final : ElemBase {
+    /** DNA eParticle_Flag bit - PARS_UNEXIST = 1<<0. */
+    enum Flag {
+        Flag_Unexist = 1 << 0
+    };
+
     ParticleKey state WARN;
     float size WARN;
     /** Hair path keys (Presence: only when *hair DATA block resolves). */
@@ -1525,8 +1582,12 @@ struct ParticleData final : ElemBase {
     int num_dmcache WARN;
     float fuv[4] WARN;
     float foffset WARN;
+    int flag WARN;
     bool hasNum WARN;
     bool hasNumDmcache WARN;
+    bool hasFuv WARN;
+    bool hasFoffset WARN;
+    bool hasFlag WARN;
 
     ParticleData() :
             size(0.f),
@@ -1535,8 +1596,39 @@ struct ParticleData final : ElemBase {
             num(0),
             num_dmcache(0),
             foffset(0.f),
+            flag(0),
             hasNum(false),
-            hasNumDmcache(false) {
+            hasNumDmcache(false),
+            hasFuv(false),
+            hasFoffset(false),
+            hasFlag(false) {
+        fuv[0] = fuv[1] = fuv[2] = fuv[3] = 0.f;
+    }
+};
+
+/** DNA ChildParticle - birth face / parent / fuv when written (0al9 dens children). */
+struct ChildParticle final : ElemBase {
+    int num WARN;
+    int parent WARN;
+    int pa[4] WARN;
+    float w[4] WARN;
+    float fuv[4] WARN;
+    float foffset WARN;
+    bool hasNum WARN;
+    bool hasParent WARN;
+    bool hasFuv WARN;
+    bool hasFoffset WARN;
+
+    ChildParticle() :
+            num(0),
+            parent(0),
+            foffset(0.f),
+            hasNum(false),
+            hasParent(false),
+            hasFuv(false),
+            hasFoffset(false) {
+        pa[0] = pa[1] = pa[2] = pa[3] = 0;
+        w[0] = w[1] = w[2] = w[3] = 0.f;
         fuv[0] = fuv[1] = fuv[2] = fuv[3] = 0.f;
     }
 };
@@ -1901,9 +1993,12 @@ struct ParticleSystem final : ElemBase {
     std::shared_ptr<ElemBase> next WARN;
     std::shared_ptr<ParticleSettings> part;
     vector<ParticleData> particles WARN;
+    /** DNA ParticleSystem.child[] when written (0al9 child dens fuv). */
+    vector<ChildParticle> child WARN;
     char name[64] WARN;
     int seed WARN;
     int totpart WARN;
+    int totchild WARN;
     /**
      * DNA ParticleSystem.vgroup[PSYS_TOT_VG]: 0=disabled, 1-based index into
      * Object.defbase / Mesh.vertex_group_names. Presence: emit names when >0.
@@ -1913,9 +2008,18 @@ struct ParticleSystem final : ElemBase {
     short vg_neg WARN;
     bool hasVgroup WARN;
     bool hasVgNeg WARN;
+    bool hasTotchild WARN;
+    bool hasSeed WARN;
 
     ParticleSystem() :
-            seed(0), totpart(0), vg_neg(0), hasVgroup(false), hasVgNeg(false) {
+            seed(0),
+            totpart(0),
+            totchild(0),
+            vg_neg(0),
+            hasVgroup(false),
+            hasVgNeg(false),
+            hasTotchild(false),
+            hasSeed(false) {
         name[0] = '\0';
         for (int i = 0; i < VG_Tot; ++i) {
             vgroup[i] = 0;
@@ -2086,13 +2190,27 @@ struct Base final : ElemBase {
 // -------------------------------------------------------------------------------
 /** Subset of DNA RenderData - frame range / FPS for C0 scene sidecar. */
 struct RenderData final : ElemBase {
+    /** DNA eHairType (RenderData.hair_type) - closest DNA for cycles_curves.shape. */
+    enum HairType {
+        Hair_Strand = 0,
+        Hair_Strip = 1,
+        Hair_Cylinder = 2
+    };
+
     int sfra WARN; ///< Start frame
     int efra WARN; ///< End frame
     float frs_sec WARN; ///< Frames per second (numerator)
     float frs_sec_base WARN; ///< Frames per second (denominator); 0 => treat as 1
+    short hair_type WARN;
+    bool hasHairType WARN;
 
     RenderData() :
-            sfra(1), efra(250), frs_sec(24.f), frs_sec_base(1.f) {}
+            sfra(1),
+            efra(250),
+            frs_sec(24.f),
+            frs_sec_base(1.f),
+            hair_type(Hair_Strand),
+            hasHairType(false) {}
 };
 
 // -------------------------------------------------------------------------------
@@ -2443,7 +2561,9 @@ struct MTex final : ElemBase {
     // short normapspace, which_output;
     // char brush_map_mode;
     float r, g, b, k WARN;
-    // float def_var, rt;
+    float def_var WARN = 1.f;
+    bool hasDefVar WARN = false;
+    bool hasBlendtype WARN = false;
 
     // float colfac, varfac;
 
