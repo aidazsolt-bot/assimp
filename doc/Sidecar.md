@@ -297,7 +297,8 @@ typed NotSupported (separate Curve DNA).
 
 ### BLEND `srcVert` (DNA totvert map for MDD / Mesh Cache)
 
-Per `aiMesh` (after BLEND convert, **before** JoinVertices / other remap post-steps):
+Per `aiMesh` (after BLEND convert, **before** JoinVertices / other remap post-steps).
+**This is the Host bind map** — Assimp never reads/parses MDD bytes into `aiAnimMesh`.
 
 | Field | Meaning |
 |---|---|
@@ -310,8 +311,8 @@ No invent; omit buffer if unresolved. Disable `aiProcess_JoinVertices` (and simi
 ### BLEND `BLEND_mesh_cache` (0al — paths only)
 
 Mesh Cache / Mesh Sequence Cache inventory in the **Physics** bag (`BLEND_mesh_cache.nodes[]`).
-Assimp does **not** decode `.mdd` / `.abc` / `.pc2` into vertex buffers — Host loads
-files (like textures / MTL).
+Assimp does **not** decode `.mdd` / `.abc` / `.pc2` (no typed MeshCache morph anim) —
+Host loads files via `cachePath` + `srcVert` (like textures / MTL).
 
 | Field | Meaning |
 |---|---|
