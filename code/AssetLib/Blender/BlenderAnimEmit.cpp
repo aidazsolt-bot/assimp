@@ -8,6 +8,7 @@ Typed BLEND animation emit (Object TRS, pose, morph, mesh-cache MDD).
 #ifndef ASSIMP_BUILD_NO_BLEND_IMPORTER
 
 #include "BlenderAnimEmit.h"
+#include "BlenderPath.h"
 #include <assimp/CreateAnimMesh.h>
 #include <assimp/IOSystem.hpp>
 #include <algorithm>
@@ -854,18 +855,8 @@ const MeshCacheModifierData *BlendFindMeshCacheModifier(const Object &obj) {
 }
 
 std::string BlendResolveBlendRelativePath(const std::string &blendDir, const char *filepath) {
-    if (filepath == nullptr || filepath[0] == '\0') {
-        return {};
-    }
-    std::string p(filepath);
-    if (p.size() >= 2 && p[0] == '/' && p[1] == '/') {
-        p = p.substr(2);
-        if (!blendDir.empty()) {
-            return blendDir + "/" + p;
-        }
-        return p;
-    }
-    return p;
+    // MeshCache MDD open path: join // against the owning .blend dir (BlenderPath.h).
+    return BlendResolveAgainstBlendDir(blendDir, filepath);
 }
 
 bool BlendReadMddFile(const std::string &path, unsigned expectVerts,

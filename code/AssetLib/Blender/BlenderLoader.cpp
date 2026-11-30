@@ -55,6 +55,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BlenderMeshAttributes.h"
 #include "BlenderModifier.h"
 #include "BlenderParticleDistribute.h"
+#include "BlenderPath.h"
 #include <assimp/StringUtils.h>
 #include <assimp/commonMetaData.h>
 #include <assimp/importerdesc.h>
@@ -1093,7 +1094,7 @@ const Assimp::Blender::PackedFile *BlendImageGetPacked(const Assimp::Blender::Im
     return nullptr;
 }
 
-/** Blender relative file paths start with "//". Drop that prefix and map remaining '/' to the OS separator. */
+/** Blender relative file paths start with "//". Drop that prefix; unify separators to '/'. */
 std::string BlendNormalizeRelativePath(const char *path) {
     if (path == nullptr) {
         return {};
@@ -1101,12 +1102,18 @@ std::string BlendNormalizeRelativePath(const char *path) {
     std::string out(path);
     if (out.size() >= 2 && out[0] == '/' && out[1] == '/') {
         out.erase(0, 2);
-        const char sep = Assimp::DefaultIOSystem().getOsSeparator();
-        if (sep != '/') {
-            std::replace(out.begin(), out.end(), '/', sep);
-        }
     }
+    Assimp::Blender::BlendPathUnifySeparators(out);
     return out;
+}
+
+/**
+ * External Image filepath for Host: resolve DNA // against the owning .blend dir,
+ * then rematerialize relative to the host/main .blend directory.
+ */
+std::string BlendEmitExternalImagePath(const Assimp::Blender::ConversionData &conv, const char *dnaPath) {
+    const std::string &host = !conv.hostBlendDirectory.empty() ? conv.hostBlendDirectory : conv.blendDirectory;
+    return Assimp::Blender::BlendEmitHostRelativeExternalPath(host, conv.blendDirectory, dnaPath);
 }
 
 /** Path for format hint / logging: Image.filepath|name, else ImagePackedFile.filepath, else ID name. */
@@ -1179,7 +1186,7 @@ bool BlendEnsureEmbeddedPackedTexture(const Assimp::Blender::Image *img,
     conv_data.db.reader->CopyAndAdvance(ch, curTex->mWidth);
     curTex->pcData = reinterpret_cast<aiTexel *>(ch);
     if (dispPath[0] != '\0') {
-        const std::string filePath = BlendNormalizeRelativePath(dispPath);
+        const std::string filePath = BlendEmitExternalImagePath(conv_data, dispPath);
         if (!filePath.empty()) {
             curTex->mFilename = aiString(filePath);
         }
@@ -2622,7 +2629,7 @@ bool BlendEnsureEmbeddedImage(const Assimp::Blender::Image *img, Assimp::Blender
     if (dispPath == nullptr || dispPath[0] == '\0') {
         return false;
     }
-    outName = aiString(BlendNormalizeRelativePath(dispPath));
+    outName = aiString(BlendEmitExternalImagePath(conv_data, dispPath));
     if (outEmbedIndex != nullptr) {
         *outEmbedIndex = -1;
     }
@@ -8014,6 +8021,8 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         if (slash != std::string::npos) {
             conv.blendDirectory.assign(pFile, 0, slash);
         }
+        // Host root for Image rematerialize (linked libs keep their own blendDirectory).
+        conv.hostBlendDirectory = conv.blendDirectory;
     }
 
     {
@@ -8074,6 +8083,10 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
             conv.materials->push_back(mat);
         }
         conv.linkedBuiltMaterials.clear();
+        for (std::string &body : conv.linkedMaterialSidecarJson) {
+            conv.materialSidecarJson.push_back(std::move(body));
+        }
+        conv.linkedMaterialSidecarJson.clear();
         for (aiMesh *mesh : conv.meshes.get()) {
             if (mesh != nullptr && conv.linkedMeshes.count(mesh) != 0 &&
                     mesh->mMaterialIndex != static_cast<unsigned int>(-1)) {
@@ -10258,6 +10271,8 @@ void BlendCollectGroupObjects(const Group *g, std::vector<Object *> &out) {
 
 void BlendStealConversionProducts(ConversionData &host, ConversionData &lib) {
     const unsigned matPending = static_cast<unsigned>(host.linkedBuiltMaterials.size());
+    const size_t hostMeshCountBefore = host.meshes->size();
+    const size_t libMeshCount = lib.meshes->size();
     for (aiMesh *mesh : lib.meshes.get()) {
         if (mesh != nullptr && mesh->mMaterialIndex != static_cast<unsigned int>(-1)) {
             mesh->mMaterialIndex += matPending;
@@ -10268,10 +10283,39 @@ void BlendStealConversionProducts(ConversionData &host, ConversionData &lib) {
         host.meshes->push_back(mesh);
     }
     lib.meshes.dismiss();
+    // Keep mesh sidecar bags parallel to stolen meshes (Presence).
+    if (host.meshSidecarJson.size() < hostMeshCountBefore) {
+        host.meshSidecarJson.resize(hostMeshCountBefore);
+    }
+    if (host.meshSrcVertDna.size() < hostMeshCountBefore) {
+        host.meshSrcVertDna.resize(hostMeshCountBefore);
+    }
+    if (lib.meshSidecarJson.size() < libMeshCount) {
+        lib.meshSidecarJson.resize(libMeshCount);
+    }
+    if (lib.meshSrcVertDna.size() < libMeshCount) {
+        lib.meshSrcVertDna.resize(libMeshCount);
+    }
+    host.meshSidecarJson.insert(host.meshSidecarJson.end(),
+            std::make_move_iterator(lib.meshSidecarJson.begin()),
+            std::make_move_iterator(lib.meshSidecarJson.end()));
+    lib.meshSidecarJson.clear();
+    host.meshSrcVertDna.insert(host.meshSrcVertDna.end(),
+            std::make_move_iterator(lib.meshSrcVertDna.begin()),
+            std::make_move_iterator(lib.meshSrcVertDna.end()));
+    lib.meshSrcVertDna.clear();
+    const size_t libMatCount = lib.materials->size();
     for (aiMaterial *mat : lib.materials.get()) {
         host.linkedBuiltMaterials.push_back(mat);
     }
     lib.materials.dismiss();
+    if (lib.materialSidecarJson.size() < libMatCount) {
+        lib.materialSidecarJson.resize(libMatCount);
+    }
+    host.linkedMaterialSidecarJson.insert(host.linkedMaterialSidecarJson.end(),
+            std::make_move_iterator(lib.materialSidecarJson.begin()),
+            std::make_move_iterator(lib.materialSidecarJson.end()));
+    lib.materialSidecarJson.clear();
     for (aiTexture *tex : lib.textures.get()) {
         host.textures->push_back(tex);
     }
@@ -10456,6 +10500,10 @@ void BlenderImporter::ExpandDupliInstance(const Scene &in, const Object *obj,
         if (slash != std::string::npos) {
             libConv->blendDirectory.assign(linked->resolvedPath, 0, slash);
         }
+        // Image // paths resolve against the lib .blend; emit relative to host scene.
+        libConv->hostBlendDirectory = !conv_data.hostBlendDirectory.empty() ?
+                                              conv_data.hostBlendDirectory :
+                                              conv_data.blendDirectory;
         useConv = libConv.get();
     }
 
