@@ -10278,7 +10278,7 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
         }
     }
 
-    // Typed skinning / shape keys / MeshCache MDD (Assimp anim interfaces).
+    // Typed skinning / shape keys. MeshCache MDD is Host-only (srcVert + cachePath).
     if (obj != nullptr) {
         for (size_t mi = old; mi < temp->size(); ++mi) {
             aiMesh *sub = temp[mi];
@@ -10294,10 +10294,6 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
             }
             Assimp::Blender::BlendAttachMeshBones(sub, *obj, *mesh, conv_data, map);
             Assimp::Blender::BlendAttachShapeKeyTargets(sub, obj, *mesh, map, conv_data);
-            if (mi == old) {
-                Assimp::Blender::BlendAttachMeshCacheAnim(sub, *obj, *mesh, conv_data, map,
-                        conv_data.pendingMeshAnims);
-            }
         }
     }
 
