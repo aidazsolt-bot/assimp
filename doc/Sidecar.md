@@ -588,6 +588,17 @@ Assimp does **not** CPU-eval Brick/ColorRamp into typed maps.
   - `$mat.blend.hostProcedural` = comma list of the same tokens as bag
     `hostProcedural[]` when non-empty; omit key when empty
   Host may open the network JSON only when these Presence keys say so.
+- **DNA `Material.blend_method` / `alpha_threshold` (2026-12-01):** when SDNA
+  resolves `blend_method`, emit typed keys Host already reads for other formats
+  (no invent from “tex has alpha”; omit when field absent):
+  | DNA | Typed |
+  |-----|--------|
+  | `SOLID` | `AI_MATKEY_GLTF_ALPHAMODE`=`OPAQUE` + `$mat.blend.blendMethod`=`OPAQUE` |
+  | `CLIP` | `MASK` + `$mat.blend.blendMethod`=`CLIP`; `AI_MATKEY_GLTF_ALPHACUTOFF` when `alpha_threshold` present |
+  | `HASHED` / `BLEND` | `BLEND` + `$mat.blend.blendMethod`=`HASHED`\|`BLEND` |
+  Optional material sidecar `BLEND_alpha.{blendMethod,alphaThreshold}` mirrors the
+  same Presence. `AI_MATKEY_OPACITY` still only from authored Principled Alpha
+  (or other DNA opacity when already Present) — never invent `1.0`.
 - Host Look may generate diffuse/emissive maps from that bag (Cityscapes facade /
   window lights). **Look-specific Bake/render** in the renderer remains an
   optional alternate path (not Assimp Authoring-Bake).

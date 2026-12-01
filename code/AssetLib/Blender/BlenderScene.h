@@ -423,6 +423,12 @@ struct Material final : ElemBase {
     float metallic;
     std::shared_ptr<struct bNodeTree> nodetree;
 
+    /** EEVEE transparency (DNA Material.blend_method / alpha_threshold). Presence only. */
+    char blend_method;
+    float alpha_threshold;
+    bool hasBlendMethod;
+    bool hasAlphaThreshold;
+
     /** Grease Pencil stroke/fill textures (DNA Material.gp_style). */
     std::shared_ptr<struct MaterialGPencilStyle> gp_style;
 };
