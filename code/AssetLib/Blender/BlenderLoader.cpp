@@ -57,6 +57,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BlenderPath.h"
 #include <assimp/StringUtils.h>
 #include <assimp/commonMetaData.h>
+#include <assimp/GltfMaterial.h>
 #include <assimp/importerdesc.h>
 #include <assimp/metadata.h>
 #include <assimp/scene.h>
@@ -4581,6 +4582,33 @@ std::string BlendBuildMaterialSidecarJson(const Assimp::Blender::Material &mat, 
         mjson << ",\"use_nodes\":false,\"engine\":\"INTERNAL\"";
     }
     mjson << '}';
+    // DNA blend_method / alpha_threshold Presence (mirror of typed GLTF_* keys).
+    if (mat.hasBlendMethod) {
+        const char *dnaName = nullptr;
+        switch (static_cast<unsigned char>(mat.blend_method)) {
+        case 0:
+            dnaName = "OPAQUE";
+            break;
+        case 3:
+            dnaName = "CLIP";
+            break;
+        case 4:
+            dnaName = "HASHED";
+            break;
+        case 5:
+            dnaName = "BLEND";
+            break;
+        default:
+            break;
+        }
+        if (dnaName != nullptr) {
+            mjson << ",\"BLEND_alpha\":{\"blendMethod\":\"" << dnaName << '"';
+            if (mat.hasAlphaThreshold && std::strcmp(dnaName, "CLIP") == 0) {
+                mjson << ",\"alphaThreshold\":" << mat.alpha_threshold;
+            }
+            mjson << '}';
+        }
+    }
     if (flat.HasAnyFactor()) {
         mjson << ",\"BLEND_shader_principled\":{";
         bool first = true;
@@ -9964,6 +9992,46 @@ void BlenderImporter::BuildMaterials(ConversionData &conv_data) {
         }
 
         AddBlendParams(mout, mat.get());
+
+        // DNA Material.blend_method / alpha_threshold → glTF-shaped Presence Host already reads.
+        // No invent: omit when SDNA field absent; never set mode from "tex has alpha".
+        if (mat->hasBlendMethod) {
+            // DNA eMaterial_BlendMethod: SOLID=0, CLIP=3, HASHED=4, BLEND=5.
+            const char *dnaName = nullptr;
+            const char *gltfMode = nullptr;
+            switch (static_cast<unsigned char>(mat->blend_method)) {
+            case 0: // MA_BM_SOLID
+                dnaName = "OPAQUE";
+                gltfMode = "OPAQUE";
+                break;
+            case 3: // MA_BM_CLIP
+                dnaName = "CLIP";
+                gltfMode = "MASK";
+                break;
+            case 4: // MA_BM_HASHED
+                dnaName = "HASHED";
+                gltfMode = "BLEND";
+                break;
+            case 5: // MA_BM_BLEND
+                dnaName = "BLEND";
+                gltfMode = "BLEND";
+                break;
+            default:
+                break;
+            }
+            if (dnaName != nullptr) {
+                const aiString blendMethod(dnaName);
+                mout->AddProperty(&blendMethod, "$mat.blend.blendMethod", 0, 0);
+            }
+            if (gltfMode != nullptr) {
+                const aiString alphaMode(gltfMode);
+                mout->AddProperty(&alphaMode, AI_MATKEY_GLTF_ALPHAMODE);
+            }
+            if (gltfMode != nullptr && std::strcmp(gltfMode, "MASK") == 0 && mat->hasAlphaThreshold) {
+                mout->AddProperty(&mat->alpha_threshold, 1, AI_MATKEY_GLTF_ALPHACUTOFF);
+            }
+        }
+
         std::vector<BlendMapInventoryEntry> inventory;
         if (materialGraphPtr != nullptr) {
             BlendCollectTexImageInventory(*materialGraphPtr, *materialGraphPtr, inventory);

@@ -1920,6 +1920,16 @@ void Structure::Convert<Material>(
     ReadFieldPtr<ErrorPolicy_Igno>(dest.nodetree, "*nodetree", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.gp_style, "*gp_style", db);
 
+    // EEVEE Material.blend_method / alpha_threshold — omit keys when SDNA field absent.
+    dest.hasBlendMethod = (Get("blend_method") != nullptr);
+    if (dest.hasBlendMethod) {
+        ReadField<ErrorPolicy_Igno>(dest.blend_method, "blend_method", db);
+    }
+    dest.hasAlphaThreshold = (Get("alpha_threshold") != nullptr);
+    if (dest.hasAlphaThreshold) {
+        ReadField<ErrorPolicy_Igno>(dest.alpha_threshold, "alpha_threshold", db);
+    }
+
     db.reader->IncPtr(size);
 }
 
