@@ -237,6 +237,12 @@ struct ConversionData {
     std::vector<aiMaterial *> linkedBuiltMaterials;
     /** Parallel to linkedBuiltMaterials: S3 JSON bodies produced in the lib ConversionData. */
     std::vector<std::string> linkedMaterialSidecarJson;
+    /**
+     * Linked DNA Material* (stable within a LinkedBlendFile FileDatabase) -> index in
+     * linkedBuiltMaterials. Reuse slots across ExpandDupliInstance expands so HostEval
+     * does not bake N copies of the same library material.
+     */
+    std::unordered_map<const Material *, unsigned> linkedMaterialDnaIndex;
     std::unordered_set<aiMesh *> linkedMeshes;
 
     // original file data

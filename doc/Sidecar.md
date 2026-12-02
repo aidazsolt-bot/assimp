@@ -658,6 +658,8 @@ Test: `utUSDImport.sceneTimingSidecarS0Test` (requires `ASSIMP_BUILD_USD_IMPORTE
 
 **BLEND modifier stack on typed `aiNode`:** Empty children `Modifier:<DNA name>` then `ParticleSystem:<DNA name>` under the owning object (omit if name unread). Optional marker meta `$node.blend.modifierType` / `$node.blend.modifierIndex` / `$node.blend.particleSystem` (+ settings/totpart/ren_as when DNA resolves). Owner Presence keys `$mod.blend.count`, `$mod.blend.stack` (`slot:name:typeLabel:class[:bag]` semicolon-separated; `class` = `applied`|`deferred`|`unreadable`), optional `$mod.blend.meshes` (comma `aiMesh` indices owned by the node). Deferred detail stays in Physics bags with matching `stackSlot` + `emitClass`. **Unreadable** = DNA lists the modifier but Assimp cannot emit a real payload without inventing (e.g. Lattice/Boolean/unevaluated GN) → scene `skipped[]` token `BLEND_modifier_unreadable:Obj/Mod:Type` (or specific `BLEND_physics_blast_geometry_nodes_unevaluated:…`); no fake meshes/maps.
 
+**BLEND linked Group/Collection instances (2026-12-02):** `ExpandDupliInstance` still emits **per-instance** trees (EMPTY TRS + member meshes). Linked `aiMaterial` slots are shared by DNA `Material*` identity within the linked `FileDatabase` (not by display name; local override copies stay distinct). Instance EMPTY Presence: `$node.blend.instanceCollection` or `$node.blend.groupName`, optional `$node.blend.library` (DNA path), plus empty typed marker child `Collection:<name>` / `Group:<name>`. Do **not** collapse instance meshes/modifiers when sharing materials.
+
 Host-probe hardening (2026-11-19):
 
 - **UsdGeomGprim tessellation:** `Cube` / `Sphere` / `Cylinder` / `Cone` / `Capsule` -> `aiMesh` when TinyUSDZ leaves them as Xform-only (`USDGprimMesh`).

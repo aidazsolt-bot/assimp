@@ -11098,12 +11098,60 @@ void BlendCollectGroupObjects(const Group *g, std::vector<Object *> &out) {
 }
 
 void BlendStealConversionProducts(ConversionData &host, ConversionData &lib) {
-    const unsigned matPending = static_cast<unsigned>(host.linkedBuiltMaterials.size());
     const size_t hostMeshCountBefore = host.meshes->size();
     const size_t libMeshCount = lib.meshes->size();
+    const size_t libMatCount = lib.materials->size();
+
+    // DNA Material* parallel to built aiMaterials (BuildMaterials skips null raw only).
+    std::vector<const Material *> dnaForBuilt;
+    dnaForBuilt.reserve(lib.materials_raw.size());
+    for (const std::shared_ptr<Material> &mr : lib.materials_raw) {
+        if (!mr) {
+            continue;
+        }
+        dnaForBuilt.push_back(mr.get());
+    }
+
+    std::vector<unsigned> matRemap(libMatCount, 0);
+    const bool canDnaShare = (dnaForBuilt.size() == libMatCount);
+    if (lib.materialSidecarJson.size() < libMatCount) {
+        lib.materialSidecarJson.resize(libMatCount);
+    }
+
+    if (!canDnaShare) {
+        // Sparse/unexpected BuildMaterials layout — keep legacy offset remap (no invent merge).
+        const unsigned matPending = static_cast<unsigned>(host.linkedBuiltMaterials.size());
+        for (size_t i = 0; i < libMatCount; ++i) {
+            matRemap[i] = matPending + static_cast<unsigned>(i);
+            host.linkedBuiltMaterials.push_back(lib.materials.get()[i]);
+            host.linkedMaterialSidecarJson.push_back(std::move(lib.materialSidecarJson[i]));
+        }
+        lib.materials.dismiss();
+        lib.materialSidecarJson.clear();
+    } else {
+        for (size_t i = 0; i < libMatCount; ++i) {
+            aiMaterial *mat = lib.materials.get()[i];
+            const Material *dna = dnaForBuilt[i];
+            const auto hit = host.linkedMaterialDnaIndex.find(dna);
+            if (hit != host.linkedMaterialDnaIndex.end()) {
+                matRemap[i] = hit->second;
+                delete mat;
+                continue;
+            }
+            matRemap[i] = static_cast<unsigned>(host.linkedBuiltMaterials.size());
+            host.linkedMaterialDnaIndex.emplace(dna, matRemap[i]);
+            host.linkedBuiltMaterials.push_back(mat);
+            host.linkedMaterialSidecarJson.push_back(std::move(lib.materialSidecarJson[i]));
+        }
+        lib.materials.dismiss();
+        lib.materialSidecarJson.clear();
+    }
+
     for (aiMesh *mesh : lib.meshes.get()) {
         if (mesh != nullptr && mesh->mMaterialIndex != static_cast<unsigned int>(-1)) {
-            mesh->mMaterialIndex += matPending;
+            if (mesh->mMaterialIndex < matRemap.size()) {
+                mesh->mMaterialIndex = matRemap[mesh->mMaterialIndex];
+            }
         }
         if (mesh != nullptr) {
             host.linkedMeshes.insert(mesh);
@@ -11132,18 +11180,6 @@ void BlendStealConversionProducts(ConversionData &host, ConversionData &lib) {
             std::make_move_iterator(lib.meshSrcVertDna.begin()),
             std::make_move_iterator(lib.meshSrcVertDna.end()));
     lib.meshSrcVertDna.clear();
-    const size_t libMatCount = lib.materials->size();
-    for (aiMaterial *mat : lib.materials.get()) {
-        host.linkedBuiltMaterials.push_back(mat);
-    }
-    lib.materials.dismiss();
-    if (lib.materialSidecarJson.size() < libMatCount) {
-        lib.materialSidecarJson.resize(libMatCount);
-    }
-    host.linkedMaterialSidecarJson.insert(host.linkedMaterialSidecarJson.end(),
-            std::make_move_iterator(lib.materialSidecarJson.begin()),
-            std::make_move_iterator(lib.materialSidecarJson.end()));
-    lib.materialSidecarJson.clear();
     for (aiTexture *tex : lib.textures.get()) {
         host.textures->push_back(tex);
     }
@@ -11156,6 +11192,49 @@ void BlendStealConversionProducts(ConversionData &host, ConversionData &lib) {
         host.cameras->push_back(cam);
     }
     lib.cameras.dismiss();
+}
+
+/** Instance EMPTY Presence for Group/Collection dupli (DNA names only). */
+void BlendEmitDupliInstancePresence(aiNode *node, const Object *obj, std::vector<aiNode *> &extraKids) {
+    if (node == nullptr || obj == nullptr) {
+        return;
+    }
+    const Collection *collection = obj->instance_collection.get();
+    const Group *group = obj->dup_group.get();
+    if (collection == nullptr && group == nullptr) {
+        return;
+    }
+    if (node->mMetaData == nullptr) {
+        node->mMetaData = new aiMetadata();
+    }
+    const char *dnaName = "";
+    const Library *lib = nullptr;
+    const char *markerPrefix = nullptr;
+    if (collection != nullptr) {
+        dnaName = BlendIdBody(collection->id.name);
+        lib = collection->id.lib.get();
+        if (dnaName[0] != '\0') {
+            node->mMetaData->Add("$node.blend.instanceCollection", aiString(dnaName));
+            markerPrefix = "Collection:";
+        }
+    } else {
+        dnaName = BlendIdBody(group->id.name);
+        lib = group->id.lib.get();
+        if (dnaName[0] != '\0') {
+            node->mMetaData->Add("$node.blend.groupName", aiString(dnaName));
+            markerPrefix = "Group:";
+        }
+    }
+    if (lib != nullptr) {
+        const char *libPath = BlendLibraryDnaPath(*lib);
+        if (libPath != nullptr && libPath[0] != '\0') {
+            node->mMetaData->Add("$node.blend.library", aiString(libPath));
+        }
+    }
+    if (markerPrefix != nullptr && dnaName[0] != '\0') {
+        std::unique_ptr<aiNode> marker(new aiNode(std::string(markerPrefix) + dnaName));
+        extraKids.push_back(marker.release());
+    }
 }
 
 } // namespace
@@ -11516,6 +11595,7 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
 
     std::vector<aiNode *> extraKids;
     ExpandDupliInstance(in, obj, conv_data, extraKids);
+    BlendEmitDupliInstancePresence(node.get(), obj, extraKids);
 
     const size_t nChildObj = children.size();
     const size_t nChildAll = nChildObj + boneRoots.size() + extraKids.size();
