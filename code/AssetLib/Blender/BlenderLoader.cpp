@@ -8461,12 +8461,44 @@ void BlenderImporter::ExtractScene(Scene &out, const FileDatabase &file) {
 
     const Structure &ss = file.dna.structures[(*it).second];
 
-    // Pick the Scene DNA block with the lowest file offset (creation / file
-    // order). file.entries is sorted by runtime `old` pointer, which can put a
-    // later scene (e.g. classroom volumeLight) before FileGlobal.curscene
-    // (_mainScene) when that later scene happens to have a lower old address.
-    // FileGlobal.curscene is not wired yet; file-order matches Blender's usual
-    // first-created / active scene for multi-scene 2.x packs (classroom).
+    // Prefer FileGlobal.curscene (GLOB) when DNA resolves — matches Blender active scene.
+    // Fallback: Scene DNA block with lowest file offset (creation / file order).
+    // file.entries is sorted by runtime `old` pointer, which can put a later scene
+    // (e.g. classroom volumeLight) before the authored active scene.
+    {
+        const auto fgIt = file.dna.indices.find("FileGlobal");
+        if (fgIt != file.dna.indices.end()) {
+            const Structure &fgStruc = file.dna.structures[fgIt->second];
+            for (const FileBlockHead &bl : file.entries) {
+                if (bl.dna_index != fgIt->second && bl.id != "GLOB") {
+                    continue;
+                }
+                if (bl.dna_index != fgIt->second) {
+                    continue;
+                }
+                FileGlobal fg;
+                file.reader->SetCurrentPos(bl.start);
+                file.active_id_scope = bl.address;
+                fgStruc.Convert(fg, file);
+                file.active_id_scope.val = 0;
+                if (fg.hasCurscene && fg.curscene) {
+                    out = *fg.curscene;
+#ifndef ASSIMP_BUILD_BLENDER_NO_STATS
+                    ASSIMP_LOG_INFO(
+                            "(Stats) Fields read: ", file.stats().fields_read,
+                            ", pointers resolved: ", file.stats().pointers_resolved,
+                            ", cache hits: ", file.stats().cache_hits,
+                            ", cached objects: ", file.stats().cached_objects);
+#endif
+                    LogInfo("active scene from FileGlobal.curscene '",
+                            out.id.name[0] ? (out.id.name + 2) : "", "'");
+                    return;
+                }
+                break;
+            }
+        }
+    }
+
     size_t bestStart = static_cast<size_t>(-1);
     for (const FileBlockHead &bl : file.entries) {
         if (bl.dna_index != (*it).second) {
@@ -8487,6 +8519,8 @@ void BlenderImporter::ExtractScene(Scene &out, const FileDatabase &file) {
     file.active_id_scope = block->address;
     ss.Convert(out, file);
     file.active_id_scope.val = 0;
+    LogInfo("active scene from file-order fallback '",
+            out.id.name[0] ? (out.id.name + 2) : "", "'");
 
 #ifndef ASSIMP_BUILD_BLENDER_NO_STATS
     ASSIMP_LOG_INFO(
@@ -10205,6 +10239,47 @@ void BlenderImporter::NotSupportedObjectType(const Object *obj, const char *type
     LogWarn("Object `", obj->id.name, "` - type is unsupported: `", type, "`, skipping");
 }
 
+namespace {
+
+/** Effective material for a face slot: OBJECT vs DATA link from DNA matbits/colbits. */
+std::shared_ptr<Material> BlendEffectiveSlotMaterial(const Object *obj, const Mesh *mesh, int slot,
+        const char **outLink) {
+    if (outLink != nullptr) {
+        *outLink = nullptr;
+    }
+    if (slot < 0 || mesh == nullptr) {
+        return nullptr;
+    }
+    bool objectLink = false;
+    bool linkKnown = false;
+    if (obj != nullptr && obj->hasMatbits && static_cast<size_t>(slot) < obj->matbits.size()) {
+        objectLink = (obj->matbits[static_cast<size_t>(slot)] != 0);
+        linkKnown = true;
+    } else if (obj != nullptr && obj->hasColbits) {
+        objectLink = (obj->colbits & static_cast<short>(1 << slot)) != 0;
+        linkKnown = true;
+    }
+    if (outLink != nullptr && linkKnown) {
+        *outLink = objectLink ? "OBJECT" : "DATA";
+    }
+    if (linkKnown && objectLink) {
+        if (obj != nullptr && static_cast<size_t>(slot) < obj->mat.size()) {
+            return obj->mat[static_cast<size_t>(slot)];
+        }
+        return nullptr;
+    }
+    // DATA link, or unresolved link: prefer Mesh.mat then Object.mat (no invent of link label).
+    if (static_cast<size_t>(slot) < mesh->mat.size() && mesh->mat[static_cast<size_t>(slot)]) {
+        return mesh->mat[static_cast<size_t>(slot)];
+    }
+    if (obj != nullptr && static_cast<size_t>(slot) < obj->mat.size()) {
+        return obj->mat[static_cast<size_t>(slot)];
+    }
+    return nullptr;
+}
+
+} // namespace
+
 // ------------------------------------------------------------------------------------------------
 void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const Mesh *mesh,
         ConversionData &conv_data, TempArray<std::vector, aiMesh> &temp) {
@@ -10272,6 +10347,51 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
     const size_t old = temp->size();
     temp->reserve(temp->size() + per_mat.size());
 
+    // Presence dump: object → mesh → slot → material (Outliner-comparable).
+    {
+        const char *objName = (obj != nullptr && obj->id.name[0] != '\0') ? (obj->id.name + 2) : "";
+        const char *meshName = mesh->id.name[0] != '\0' ? (mesh->id.name + 2) : "";
+        int totSlot = 0;
+        for (const auto &it : per_mat) {
+            if (it.first + 1 > totSlot) {
+                totSlot = it.first + 1;
+            }
+        }
+        if (obj != nullptr && obj->totcol > totSlot) {
+            totSlot = obj->totcol;
+        }
+        if (static_cast<int>(mesh->mat.size()) > totSlot) {
+            totSlot = static_cast<int>(mesh->mat.size());
+        }
+        const char *dominantLink = nullptr;
+        for (int s = 0; s < totSlot; ++s) {
+            const char *linkLabel = nullptr;
+            BlendEffectiveSlotMaterial(obj, mesh, s, &linkLabel);
+            if (linkLabel != nullptr) {
+                dominantLink = linkLabel;
+                break;
+            }
+        }
+        std::ostringstream head;
+        head << "matSlots object='" << objName << "' mesh='" << meshName
+             << "' totSlot=" << totSlot;
+        if (dominantLink != nullptr) {
+            head << " link=" << dominantLink;
+        }
+        LogInfo(head.str());
+        for (const auto &it : per_mat) {
+            const char *linkLabel = nullptr;
+            std::shared_ptr<Material> mat = BlendEffectiveSlotMaterial(obj, mesh, it.first, &linkLabel);
+            const char *matName = (mat && mat->id.name[0] != '\0') ? (mat->id.name + 2) : "";
+            std::ostringstream line;
+            line << "  slot[" << it.first << "] mat='" << matName << "' faceCount=" << it.second;
+            if (linkLabel != nullptr) {
+                line << " link=" << linkLabel;
+            }
+            LogInfo(line.str());
+        }
+    }
+
     std::map<size_t, size_t> mat_num_to_mesh_idx;
     // Per sub-mesh: Assimp vertex order -> DNA totvert index (UV-split duplicates share iDna).
     std::vector<std::vector<int32_t>> srcVertLocal;
@@ -10296,18 +10416,13 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
         out->mName = aiString(mesh->id.name + 2);
         // skip over the name prefix 'ME'
 
-        // resolve the material reference and add this material to the set of
-        // output materials. The (temporary) material index is the index
-        // of the material entry within the list of resolved materials.
-        if (mesh->mat) {
-
-            std::shared_ptr<Material> mat;
-            if (it.first >= 0 && static_cast<size_t>(it.first) < mesh->mat.size()) {
-                mat = mesh->mat[it.first];
-            } else {
-                LogWarn("mesh '", mesh->id.name + 2,
-                        "' material index ", it.first, " out of range (mat.size=",
-                        mesh->mat.size(), "); using default");
+        // Effective material: Object.matbits/colbits select OBJECT vs DATA slot.
+        {
+            const char *linkLabel = nullptr;
+            std::shared_ptr<Material> mat = BlendEffectiveSlotMaterial(obj, mesh, it.first, &linkLabel);
+            if (!mat && it.first >= 0) {
+                LogWarn("mesh '", mesh->id.name + 2, "' material slot ", it.first,
+                        " unresolved; using default");
             }
             if (!mat) {
                 out->mMaterialIndex = static_cast<unsigned int>(-1);
@@ -10323,8 +10438,8 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
                     conv_data.materials_raw.push_back(mat);
                 }
             }
-        } else
-            out->mMaterialIndex = static_cast<unsigned int>(-1);
+            (void)linkLabel;
+        }
     }
 
     for (int i = 0; i < mesh->totface; ++i) {
@@ -10649,6 +10764,54 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
                 j << ",\"BLEND_srcVert\":{\"arraysResolved\":false}";
                 conv_data.skippedCategories.push_back(
                         std::string("BLEND_srcVert_unresolved:") + (mesh->id.name + 2));
+            }
+            // Object/mesh material slot Presence (DNA only).
+            {
+                const char *linkLabel = nullptr;
+                // Submesh material slot = face mat_nr that produced this aiMesh.
+                int slot = -1;
+                for (const auto &kv : mat_num_to_mesh_idx) {
+                    if (kv.second == mi) {
+                        slot = static_cast<int>(kv.first);
+                        break;
+                    }
+                }
+                std::shared_ptr<Material> smat =
+                        (slot >= 0) ? BlendEffectiveSlotMaterial(obj, mesh, slot, &linkLabel) : nullptr;
+                j << ",\"BLEND_mesh_materials\":{";
+                bool first = true;
+                auto sep = [&]() {
+                    if (!first) {
+                        j << ',';
+                    }
+                    first = false;
+                };
+                if (obj != nullptr && obj->id.name[0] != '\0') {
+                    sep();
+                    j << "\"objectName\":\"" << BlendJsonEscape(obj->id.name + 2) << '"';
+                }
+                if (mesh->id.name[0] != '\0') {
+                    sep();
+                    j << "\"meshDataName\":\"" << BlendJsonEscape(mesh->id.name + 2) << '"';
+                }
+                if (linkLabel != nullptr) {
+                    sep();
+                    j << "\"matSlotLink\":\"" << linkLabel << '"';
+                }
+                if (slot >= 0) {
+                    sep();
+                    j << "\"slot\":" << slot;
+                }
+                if (smat && smat->id.name[0] != '\0') {
+                    sep();
+                    j << "\"mat\":\"" << BlendJsonEscape(smat->id.name + 2) << '"';
+                }
+                auto faceIt = per_mat.find(slot);
+                if (faceIt != per_mat.end()) {
+                    sep();
+                    j << "\"faceCount\":" << faceIt->second;
+                }
+                j << '}';
             }
             j << '}';
             conv_data.meshSidecarJson[mi] = j.str();

@@ -158,6 +158,39 @@ void Structure::Convert<Object>(
     if (Get("totcol") != nullptr) {
         ReadField<ErrorPolicy_Igno>(dest.totcol, "totcol", db);
     }
+    dest.hasMatbits = false;
+    dest.matbits.clear();
+    if (Get("*matbits") != nullptr && dest.totcol > 0) {
+        try {
+            const Field &f = (*this)["*matbits"];
+            const StreamReaderAny::pos old = db.reader->GetCurrentPos();
+            db.reader->IncPtr(f.offset);
+            Pointer ptrval;
+            Convert(ptrval, db);
+            db.reader->SetCurrentPos(old);
+            if (ptrval.val) {
+                const FileBlockHead *block = LocateFileBlockForAddress(ptrval, db);
+                if (block) {
+                    const StreamReaderAny::pos pold = db.reader->GetCurrentPos();
+                    db.reader->SetCurrentPos(block->start + static_cast<size_t>(ptrval.val - block->address.val));
+                    const size_t n = static_cast<size_t>(dest.totcol);
+                    dest.matbits.resize(n);
+                    for (size_t i = 0; i < n; ++i) {
+                        dest.matbits[i] = static_cast<char>(db.reader->GetI1());
+                    }
+                    db.reader->SetCurrentPos(pold);
+                    dest.hasMatbits = true;
+                }
+            }
+        } catch (const Error &) {
+            dest.matbits.clear();
+            dest.hasMatbits = false;
+        }
+    }
+    dest.hasColbits = (Get("colbits") != nullptr);
+    if (dest.hasColbits) {
+        ReadField<ErrorPolicy_Igno>(dest.colbits, "colbits", db);
+    }
 
     db.reader->IncPtr(size);
 }
@@ -2855,6 +2888,18 @@ void Structure::Convert<Scene>(
 
 //--------------------------------------------------------------------------------
 template <>
+void Structure::Convert<FileGlobal>(
+        FileGlobal &dest,
+        const FileDatabase &db) const {
+    dest.hasCurscene = (Get("*curscene") != nullptr);
+    if (dest.hasCurscene) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.curscene, "*curscene", db);
+    }
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
 void Structure::Convert<Library>(
         Library &dest,
         const FileDatabase &db) const {
@@ -3181,6 +3226,7 @@ void DNA::RegisterConverters() {
     converters["Sculpt"] = DNA::FactoryPair(&Structure::Allocate<Sculpt>, &Structure::Convert<Sculpt>);
     converters["ToolSettings"] = DNA::FactoryPair(&Structure::Allocate<ToolSettings>, &Structure::Convert<ToolSettings>);
     converters["Scene"] = DNA::FactoryPair(&Structure::Allocate<Scene>, &Structure::Convert<Scene>);
+    converters["FileGlobal"] = DNA::FactoryPair(&Structure::Allocate<FileGlobal>, &Structure::Convert<FileGlobal>);
     converters["Library"] = DNA::FactoryPair(&Structure::Allocate<Library>, &Structure::Convert<Library>);
     converters["Tex"] = DNA::FactoryPair(&Structure::Allocate<Tex>, &Structure::Convert<Tex>);
     converters["Camera"] = DNA::FactoryPair(&Structure::Allocate<Camera>, &Structure::Convert<Camera>);

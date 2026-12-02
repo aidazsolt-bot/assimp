@@ -516,6 +516,11 @@ void Structure::Convert<Scene>(
         const FileDatabase &db) const;
 
 template <>
+void Structure::Convert<FileGlobal>(
+        FileGlobal &dest,
+        const FileDatabase &db) const;
+
+template <>
 void Structure::Convert<Library>(
         Library &dest,
         const FileDatabase &db) const;

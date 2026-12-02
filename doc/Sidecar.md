@@ -660,6 +660,10 @@ Test: `utUSDImport.sceneTimingSidecarS0Test` (requires `ASSIMP_BUILD_USD_IMPORTE
 
 **BLEND linked Group/Collection instances (2026-12-02):** `ExpandDupliInstance` still emits **per-instance** trees (EMPTY TRS + member meshes). Linked `aiMaterial` slots are shared by DNA `Material*` identity within the linked `FileDatabase` (not by display name; local override copies stay distinct). Instance EMPTY Presence: `$node.blend.instanceCollection` or `$node.blend.groupName`, optional `$node.blend.library` (DNA path), plus empty typed marker child `Collection:<name>` / `Group:<name>`. Do **not** collapse instance meshes/modifiers when sharing materials.
 
+**BLEND FileGlobal.curscene (2026-12-03):** `ExtractScene` prefers DNA `FileGlobal.curscene` (GLOB) for the active Scene; falls back to lowest `FileBlockHead::start` when GLOB/curscene missing. Emits `BLEND_scene.*` from that scene only.
+
+**BLEND object/mesh material slots (2026-12-03):** Effective shading material = `Object.matbits`/`colbits` → OBJECT vs DATA (`Object.mat[]` vs `Mesh.mat[]`), then face `mat_nr`. Log `matSlots object=… mesh=…` + per-slot lines; mesh sidecar `BLEND_mesh_materials` with `objectName` / `meshDataName` / `matSlotLink` / `slot` / `mat` / `faceCount` when DNA resolves. No invent when link unread.
+
 Host-probe hardening (2026-11-19):
 
 - **UsdGeomGprim tessellation:** `Cube` / `Sphere` / `Cylinder` / `Cone` / `Capsule` -> `aiMesh` when TinyUSDZ leaves them as Xform-only (`USDGprimMesh`).

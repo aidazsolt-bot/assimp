@@ -2295,6 +2295,15 @@ struct Object final : ElemBase {
      */
     vector<std::shared_ptr<Material>> mat WARN;
     short totcol WARN;
+    /**
+     * DNA Object.matbits: per-slot byte, non-zero = link OBJECT, zero = link DATA.
+     * Presence only — omit link label when unread.
+     */
+    vector<char> matbits;
+    bool hasMatbits;
+    /** Legacy DNA Object.colbits bitmask (pre-matbits); bit set = OBJECT link. */
+    short colbits;
+    bool hasColbits;
 
     Object() :
             type(Type_EMPTY),
@@ -2305,7 +2314,10 @@ struct Object final : ElemBase {
             parent(nullptr),
             empty_drawtype(0),
             empty_drawsize(0.f),
-            totcol(0) {
+            totcol(0),
+            hasMatbits(false),
+            colbits(0),
+            hasColbits(false) {
         // Identity parentinv / unit scale / unit quat (Blender defaults).
         for (unsigned int i = 0; i < 4; ++i) {
             for (unsigned int j = 0; j < 4; ++j) {
@@ -2502,6 +2514,15 @@ struct Scene final : ElemBase {
     UnitSettings unit WARN;
 
     Scene() = default;
+};
+
+/** DNA FileGlobal (GLOB block) — active scene pointer only. */
+struct FileGlobal final : ElemBase {
+    std::shared_ptr<Scene> curscene;
+    bool hasCurscene;
+
+    FileGlobal() :
+            hasCurscene(false) {}
 };
 
 // -------------------------------------------------------------------------------
