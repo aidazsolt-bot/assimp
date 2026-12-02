@@ -774,12 +774,39 @@ void Structure::Convert<OceanModifierData>(
         has = true;
     };
     readInt(dest.resolution, dest.hasResolution, "resolution");
+    readInt(dest.viewport_resolution, dest.hasViewportResolution, "viewport_resolution");
     readInt(dest.spatial_size, dest.hasSpatialSize, "spatial_size");
     readFloat(dest.depth, dest.hasDepth, "depth");
     readFloat(dest.wave_scale, dest.hasWaveScale, "wave_scale");
     readFloat(dest.time, dest.hasTime, "time");
     readFloat(dest.chop_amount, dest.hasChopAmount, "chop_amount");
     readFloat(dest.wind_velocity, dest.hasWindVelocity, "wind_velocity");
+    readFloat(dest.damp, dest.hasDamp, "damp");
+    readFloat(dest.smallest_wave, dest.hasSmallestWave, "smallest_wave");
+    readFloat(dest.size, dest.hasSize, "size");
+    readFloat(dest.foam_coverage, dest.hasFoamCoverage, "foam_coverage");
+    readInt(dest.seed, dest.hasSeed, "seed");
+    dest.hasGeometryMode = false;
+    {
+        const Field *f = Get("geometry_mode");
+        if (f != nullptr) {
+            if (f->type == "int") {
+                ReadField<ErrorPolicy_Igno>(dest.geometry_mode, "geometry_mode", db);
+                dest.hasGeometryMode = true;
+            } else if (f->type == "short") {
+                short g = 0;
+                ReadField<ErrorPolicy_Igno>(g, "geometry_mode", db);
+                dest.geometry_mode = int(g);
+                dest.hasGeometryMode = true;
+            } else if (f->type == "char") {
+                char g = 0;
+                ReadField<ErrorPolicy_Igno>(g, "geometry_mode", db);
+                dest.geometry_mode = int(g);
+                dest.hasGeometryMode = true;
+            }
+        }
+    }
+    readChar(dest.flag, dest.hasFlag, "flag");
     dest.hasCachepath = false;
     dest.cachepath[0] = '\0';
     {
