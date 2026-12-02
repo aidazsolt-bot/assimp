@@ -455,10 +455,22 @@ const char *BlendMusgraveTypeAlias(int type) {
     }
 }
 
-bool BlendNodeIsColorRamp(const Assimp::Blender::bNode &n) {
+bool BlendNodeIsRGBCurve(const Assimp::Blender::bNode &n) {
     if (n.idname[0] != '\0' &&
-            (std::strcmp(n.idname, "ShaderNodeValToRGB") == 0 ||
-                    std::strcmp(n.idname, "ShaderNodeRGBCurve") == 0)) {
+            (std::strcmp(n.idname, "ShaderNodeRGBCurve") == 0 ||
+                    std::strcmp(n.idname, "ShaderNodeRGBCurves") == 0)) {
+        return true;
+    }
+    return false;
+}
+
+bool BlendNodeIsColorRamp(const Assimp::Blender::bNode &n) {
+    // RGB Curves are NOT ColorRamp (Host pass-through / curve LUT). Never tag them
+    // procedural:ColorRamp — that made HostEval take ValToRGB without stops.
+    if (BlendNodeIsRGBCurve(n)) {
+        return false;
+    }
+    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeValToRGB") == 0) {
         return true;
     }
     return n.type == kSH_NODE_VALTORGB;
@@ -4008,6 +4020,16 @@ bool BlendEmitNodeStorageJson(std::ostringstream &nj, const Assimp::Blender::Ele
         end();
         return true;
     }
+    if (BlendElemConvertedHullIs(*storage, "NodeShaderAttribute")) {
+        const auto *attr = static_cast<const NodeShaderAttribute *>(storage);
+        begin("NodeShaderAttribute");
+        if (attr->name[0] != '\0') {
+            nj << ",\"name\":\"" << BlendJsonEscape(attr->name) << '"';
+        }
+        nj << ",\"type\":" << attr->type;
+        end();
+        return true;
+    }
     if (BlendElemConvertedHullIs(*storage, "ColorBand")) {
         const auto *band = static_cast<const ColorBand *>(storage);
         const int tot = std::max(0, std::min(static_cast<int>(band->tot), 32));
@@ -4329,6 +4351,18 @@ std::string BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendShaderNetR
         }
         if (BlendNodeIsTexBrick(*n)) {
             nj << ",\"procedural\":\"TexBrick\"";
+        } else if (BlendNodeIsRGBCurve(*n)) {
+            nj << ",\"kind\":\"RGBCurve\"";
+        } else if (n->idname[0] != '\0' && std::strcmp(n->idname, "ShaderNodeAttribute") == 0) {
+            nj << ",\"kind\":\"Attribute\"";
+            if (n->storage && BlendElemConvertedHullIs(*(n->storage), "NodeShaderAttribute")) {
+                const auto *attr = static_cast<const NodeShaderAttribute *>(n->storage.get());
+                if (attr->name[0] != '\0') {
+                    nj << ",\"attributeName\":\"" << BlendJsonEscape(attr->name) << '"';
+                }
+            }
+        } else if (n->idname[0] != '\0' && std::strcmp(n->idname, "ShaderNodeObjectInfo") == 0) {
+            nj << ",\"kind\":\"ObjectInfo\"";
         } else if (BlendNodeIsColorRamp(*n)) {
             nj << ",\"procedural\":\"ColorRamp\"";
         } else if (BlendNodeIsTexNoise(*n)) {
@@ -4443,6 +4477,25 @@ std::string BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendShaderNetR
             emitVec("Scale", tm->size, haveScl);
         }
         nj << ']';
+
+        // TexImage: authored Image path Presence (Host findImage by path).
+        if (BlendNodeIsTexImage(*n)) {
+            const Image *img = BlendNodeImage(*n);
+            if (img != nullptr) {
+                const char *disp = BlendImageDisplayPath(img);
+                if (disp != nullptr && disp[0] != '\0') {
+                    nj << ",\"image\":\"" << BlendJsonEscape(disp) << '"';
+                } else if (img->name[0] != '\0') {
+                    const char *nm = img->name[0] != '\0' && img->name[1] != '\0' &&
+                                                     (img->name[0] == 'I' && img->name[1] == 'M') ?
+                                             img->name + 2 :
+                                             img->name;
+                    if (nm[0] != '\0') {
+                        nj << ",\"image\":\"" << BlendJsonEscape(nm) << '"';
+                    }
+                }
+            }
+        }
 
         // All converted bNode.storage hulls (UVMap, ColorBand, Mix, Noise, ...).
         if (n->storage) {
@@ -8408,15 +8461,20 @@ void BlenderImporter::ExtractScene(Scene &out, const FileDatabase &file) {
 
     const Structure &ss = file.dna.structures[(*it).second];
 
-    // we need a scene somewhere to start with.
+    // Pick the Scene DNA block with the lowest file offset (creation / file
+    // order). file.entries is sorted by runtime `old` pointer, which can put a
+    // later scene (e.g. classroom volumeLight) before FileGlobal.curscene
+    // (_mainScene) when that later scene happens to have a lower old address.
+    // FileGlobal.curscene is not wired yet; file-order matches Blender's usual
+    // first-created / active scene for multi-scene 2.x packs (classroom).
+    size_t bestStart = static_cast<size_t>(-1);
     for (const FileBlockHead &bl : file.entries) {
-
-        // Fix: using the DNA index is more reliable to locate scenes
-        // if (bl.id == "SC") {
-
-        if (bl.dna_index == (*it).second) {
+        if (bl.dna_index != (*it).second) {
+            continue;
+        }
+        if (bl.start < bestStart) {
+            bestStart = bl.start;
             block = &bl;
-            break;
         }
     }
 

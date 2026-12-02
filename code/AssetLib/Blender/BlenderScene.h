@@ -596,6 +596,17 @@ struct NodeShaderOutputAOV final : ElemBase {
     }
 };
 
+/** DNA NodeShaderAttribute (bNode.storage for ShaderNodeAttribute). */
+struct NodeShaderAttribute final : ElemBase {
+    char name[256];
+    int type;
+
+    NodeShaderAttribute() :
+            type(0) {
+        memset(name, 0, sizeof name);
+    }
+};
+
 /** Subset of DNA ColorBand / CBData (ShaderNodeValToRGB storage). */
 struct CBData final : ElemBase {
     float r, g, b, a, pos;

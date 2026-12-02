@@ -2107,6 +2107,16 @@ void Structure::Convert<NodeMapRange>(
 
 //--------------------------------------------------------------------------------
 template <>
+void Structure::Convert<NodeShaderAttribute>(
+        NodeShaderAttribute &dest,
+        const FileDatabase &db) const {
+    ReadFieldArray<ErrorPolicy_Igno>(dest.name, "name", db);
+    ReadField<ErrorPolicy_Igno>(dest.type, "type", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
 void Structure::Convert<NodeShaderOutputAOV>(
         NodeShaderOutputAOV &dest,
         const FileDatabase &db) const {
@@ -2285,6 +2295,8 @@ void Structure::Convert<bNode>(
         const bool isOutputAovNode =
                 (dest.idname[0] != '\0' && std::strcmp(dest.idname, "ShaderNodeOutputAOV") == 0) ||
                 dest.type == 707; // SH_NODE_OUTPUT_AOV
+        const bool isAttributeNode =
+                (dest.idname[0] != '\0' && std::strcmp(dest.idname, "ShaderNodeAttribute") == 0);
         const char *forceStorageType = nullptr;
         if (isUvMapNode) {
             forceStorageType = "NodeShaderUVMap";
@@ -2302,6 +2314,8 @@ void Structure::Convert<bNode>(
             forceStorageType = "NodeMapRange";
         } else if (isOutputAovNode) {
             forceStorageType = "NodeShaderOutputAOV";
+        } else if (isAttributeNode) {
+            forceStorageType = "NodeShaderAttribute";
         }
         if (ptrval.val && forceStorageType != nullptr) {
             const FileBlockHead *block = LocateFileBlockForAddress(ptrval, db);
@@ -3118,6 +3132,7 @@ void DNA::RegisterConverters() {
     converters["Lamp"] = DNA::FactoryPair(&Structure::Allocate<Lamp>, &Structure::Convert<Lamp>);
     converters["Light"] = DNA::FactoryPair(&Structure::Allocate<Lamp>, &Structure::Convert<Lamp>);
     converters["NodeShaderOutputAOV"] = DNA::FactoryPair(&Structure::Allocate<NodeShaderOutputAOV>, &Structure::Convert<NodeShaderOutputAOV>);
+    converters["NodeShaderAttribute"] = DNA::FactoryPair(&Structure::Allocate<NodeShaderAttribute>, &Structure::Convert<NodeShaderAttribute>);
     converters["FreestyleLineStyle"] = DNA::FactoryPair(&Structure::Allocate<FreestyleLineStyle>, &Structure::Convert<FreestyleLineStyle>);
     converters["MDeformWeight"] = DNA::FactoryPair(&Structure::Allocate<MDeformWeight>, &Structure::Convert<MDeformWeight>);
     converters["PackedFile"] = DNA::FactoryPair(&Structure::Allocate<PackedFile>, &Structure::Convert<PackedFile>);

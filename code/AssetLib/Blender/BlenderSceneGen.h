@@ -371,6 +371,11 @@ void Structure::Convert<NodeShaderOutputAOV>(
         const FileDatabase &db) const;
 
 template <>
+void Structure::Convert<NodeShaderAttribute>(
+        NodeShaderAttribute &dest,
+        const FileDatabase &db) const;
+
+template <>
 void Structure::Convert<FreestyleLineStyle>(
         FreestyleLineStyle &dest,
         const FileDatabase &db) const;
