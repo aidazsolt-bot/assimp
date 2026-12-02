@@ -7871,6 +7871,9 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
             if (ocean->hasResolution) {
                 settings << ",\"resolution\":" << ocean->resolution;
             }
+            if (ocean->hasViewportResolution) {
+                settings << ",\"viewport_resolution\":" << ocean->viewport_resolution;
+            }
             if (ocean->hasSpatialSize) {
                 settings << ",\"spatial_size\":" << ocean->spatial_size;
             }
@@ -7888,6 +7891,34 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
             }
             if (ocean->hasWindVelocity) {
                 settings << ",\"wind_velocity\":" << ocean->wind_velocity;
+            }
+            if (ocean->hasDamp) {
+                settings << ",\"damp\":" << ocean->damp;
+            }
+            if (ocean->hasSmallestWave) {
+                settings << ",\"smallest_wave\":" << ocean->smallest_wave;
+            }
+            if (ocean->hasSize) {
+                settings << ",\"size\":" << ocean->size;
+            }
+            if (ocean->hasFoamCoverage) {
+                settings << ",\"foam_coverage\":" << ocean->foam_coverage;
+            }
+            if (ocean->hasSeed) {
+                settings << ",\"seed\":" << ocean->seed;
+            }
+            if (ocean->hasGeometryMode) {
+                const char *geom = "generate";
+                if (ocean->geometry_mode == OceanModifierData::Geom_Displace) {
+                    geom = "displace";
+                } else if (ocean->geometry_mode == OceanModifierData::Geom_SimOnly) {
+                    geom = "sim_only";
+                }
+                settings << ",\"geometry_mode\":\"" << geom << '"';
+            }
+            if (ocean->hasFlag) {
+                settings << ",\"use_foam\":"
+                         << ((ocean->flag & OceanModifierData::Flag_GenerateFoam) ? "true" : "false");
             }
             if (ocean->hasCached) {
                 settings << ",\"cached\":" << (ocean->cached ? "true" : "false");

@@ -1194,28 +1194,52 @@ struct CurveModifierData final : SharedModifierData {
 
 /** Subset of DNA OceanModifierData - Water Caustics / ocean waves. */
 struct OceanModifierData final : SharedModifierData {
+    enum GeometryMode {
+        Geom_Generate = 0,
+        Geom_Displace = 1,
+        Geom_SimOnly = 2
+    };
+    enum FlagBits {
+        Flag_GenerateFoam = (1 << 0)
+    };
     int resolution WARN;
+    int viewport_resolution WARN;
     int spatial_size WARN;
     float depth WARN;
     float wave_scale WARN;
     float time WARN;
     float chop_amount WARN;
     float wind_velocity WARN;
+    float damp WARN;
+    float smallest_wave WARN;
+    float size WARN;
+    float foam_coverage WARN;
+    int seed WARN;
+    int geometry_mode WARN; // GeometryMode
+    char flag WARN;         // FlagBits
     char cachepath[1024] WARN;
     char cached WARN;
     // Presence: true only when SDNA field exists on the converted hull.
     bool hasResolution WARN;
+    bool hasViewportResolution WARN;
     bool hasSpatialSize WARN;
     bool hasDepth WARN;
     bool hasWaveScale WARN;
     bool hasTime WARN;
     bool hasChopAmount WARN;
     bool hasWindVelocity WARN;
+    bool hasDamp WARN;
+    bool hasSmallestWave WARN;
+    bool hasSize WARN;
+    bool hasFoamCoverage WARN;
+    bool hasSeed WARN;
+    bool hasGeometryMode WARN;
+    bool hasFlag WARN;
     bool hasCachepath WARN;
     bool hasCached WARN;
 
     OceanModifierData() :
-            resolution(0), spatial_size(0), depth(0.f), wave_scale(0.f), time(0.f), chop_amount(0.f), wind_velocity(0.f), cached(0), hasResolution(false), hasSpatialSize(false), hasDepth(false), hasWaveScale(false), hasTime(false), hasChopAmount(false), hasWindVelocity(false), hasCachepath(false), hasCached(false) {
+            resolution(0), viewport_resolution(0), spatial_size(0), depth(0.f), wave_scale(0.f), time(0.f), chop_amount(0.f), wind_velocity(0.f), damp(0.f), smallest_wave(0.f), size(0.f), foam_coverage(0.f), seed(0), geometry_mode(0), flag(0), cached(0), hasResolution(false), hasViewportResolution(false), hasSpatialSize(false), hasDepth(false), hasWaveScale(false), hasTime(false), hasChopAmount(false), hasWindVelocity(false), hasDamp(false), hasSmallestWave(false), hasSize(false), hasFoamCoverage(false), hasSeed(false), hasGeometryMode(false), hasFlag(false), hasCachepath(false), hasCached(false) {
         cachepath[0] = '\0';
     }
 };
