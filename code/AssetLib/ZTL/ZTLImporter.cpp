@@ -910,10 +910,12 @@ bool ZTLImporter::DecodePolygroupArray(const char *buffer, size_t length, const 
 // ------------------------------------------------------------------------------------------------
 std::vector<ZTLImporter::DecodedSubTool> ZTLImporter::BuildSubTools(const char *buffer, size_t length,
         const std::vector<CodedArray> &arrays) {
-    // Geometry units are typed packets in file order (BLEND hull walk analogue):
-    //   stride12 verts  ->  optional stride8 UV (same N)  ->  stride16 faces
-    //   ->  optional stride4 polygroups (N == faceCount)
-    // Face indices address that unit's vert hull directly — no count/proximity guess.
+    // Geometry units are typed packets between consecutive face arrays (BLEND hull
+    // walk analogue). 4.x Adaptive Skin window is typically:
+    //   HD verts(12) -> UV(8, same N) -> optional cage verts(12) -> faces(16)
+    //   -> optional polygroups(4, N == faceCount)
+    // Face indices select the in-window vert hull with N == maxIndex+1 (else tightest
+    // N >= need) — never a global proximity search across unrelated units.
     std::vector<DecodedSubTool> tools;
     const std::vector<NameMarker> names = ScanNameMarkers(buffer, length);
     const std::vector<WorldTransform> transforms = FindWorldTransforms(buffer, length);
@@ -925,45 +927,19 @@ std::vector<ZTLImporter::DecodedSubTool> ZTLImporter::BuildSubTools(const char *
     std::unordered_map<size_t, VertCache> vertByOffset;
 
     size_t toolIndex = 0;
+    size_t prevFaceIndex = static_cast<size_t>(-1);
     for (size_t fi = 0; fi < arrays.size(); ++fi) {
         const CodedArray &faceArr = arrays[fi];
         if (faceArr.strideBytes != 16) {
             continue;
         }
 
-        // Walk preceding packets in this unit only: skip optional UV, land on verts.
-        // Stop if we hit another face array (previous unit) or leave the local strip.
-        const CodedArray *uvArr = nullptr;
-        const CodedArray *vertArr = nullptr;
-        for (size_t k = fi; k > 0;) {
-            --k;
-            const CodedArray &prev = arrays[k];
-            if (prev.strideBytes == 16) {
-                break; // previous geometry unit
-            }
-            if (prev.strideBytes == 4) {
-                // Polygroups of the previous unit (or noise) — keep scanning for our verts/UV.
-                continue;
-            }
-            if (prev.strideBytes == 8 && vertArr == nullptr) {
-                uvArr = &prev;
-                continue;
-            }
-            if (prev.strideBytes == 12) {
-                vertArr = &prev;
-                break;
-            }
-        }
-        if (vertArr == nullptr) {
-            continue;
-        }
-        // UV belongs to this unit only when it sits between verts and faces and shares N.
-        if (uvArr != nullptr) {
-            if (!(uvArr->outerOffset > vertArr->outerOffset && uvArr->outerOffset < faceArr.outerOffset &&
-                        uvArr->elementCount == vertArr->elementCount)) {
-                uvArr = nullptr;
-            }
-        }
+        // Unit window: coded arrays after the previous face packet and before this one.
+        // 4.x Adaptive Skin layout in that window is typically:
+        //   HD verts(12) + UV(8, same N) + optional cage verts(12) + faces(16)
+        // Face indices address the HD hull (N == maxIndex+1), not the trailing cage.
+        const size_t windowBegin = (prevFaceIndex == static_cast<size_t>(-1)) ? 0 : (prevFaceIndex + 1);
+        prevFaceIndex = fi;
 
         std::vector<uint32_t> quads;
         uint32_t faceCount = 0;
@@ -986,12 +962,39 @@ std::vector<ZTLImporter::DecodedSubTool> ZTLImporter::BuildSubTools(const char *
             continue;
         }
         const uint32_t needVerts = maxIndex + 1;
-        // Indices are authored against this unit's vert hull — reject broken binds.
-        if (needVerts > vertArr->elementCount) {
+
+        const CodedArray *vertArr = nullptr;
+        const CodedArray *vertExact = nullptr;
+        const CodedArray *vertGe = nullptr;
+        for (size_t k = windowBegin; k < fi; ++k) {
+            const CodedArray &a = arrays[k];
+            if (a.strideBytes != 12) {
+                continue;
+            }
+            if (a.elementCount == needVerts) {
+                vertExact = &a; // last exact in-window (HD sits before optional cage)
+            }
+            if (a.elementCount >= needVerts) {
+                if (vertGe == nullptr || a.elementCount < vertGe->elementCount ||
+                        (a.elementCount == vertGe->elementCount && a.outerOffset > vertGe->outerOffset)) {
+                    vertGe = &a;
+                }
+            }
+        }
+        vertArr = vertExact != nullptr ? vertExact : vertGe;
+        if (vertArr == nullptr) {
             ASSIMP_LOG_WARN("ZTL: face array @", faceArr.outerOffset, " maxIndex+1=", needVerts,
-                    " exceeds bound vert hull N=", vertArr->elementCount, " @", vertArr->outerOffset,
-                    " — skip unit");
+                    " has no in-window vert hull — skip unit");
             continue;
+        }
+
+        const CodedArray *uvArr = nullptr;
+        for (size_t k = windowBegin; k < fi; ++k) {
+            const CodedArray &a = arrays[k];
+            if (a.strideBytes == 8 && a.elementCount == vertArr->elementCount &&
+                    a.outerOffset > vertArr->outerOffset) {
+                uvArr = &a;
+            }
         }
 
         VertCache &cache = vertByOffset[vertArr->outerOffset];
