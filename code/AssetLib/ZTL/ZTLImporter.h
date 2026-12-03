@@ -132,7 +132,8 @@ private:
         std::vector<uint32_t> faceIndices; ///< flat v0,v1,v2,v3 per face
         std::vector<uint32_t> polygroups; ///< one id per face (ZBrush polygroup)
         uint32_t faceCount = 0;
-        uint32_t indexedVertexCount = 0; ///< maxFaceIndex+1 (may be < vertices.size() on Adaptive Skin)
+        uint32_t hullVertexCount = 0; ///< decoded stride-12 hull N before Adaptive-Skin emit trim
+        uint32_t indexedVertexCount = 0; ///< maxFaceIndex+1 (may be < hullVertexCount on Adaptive Skin)
         size_t vertexArrayOffset = 0;
         size_t faceArrayOffset = 0;
         size_t uvArrayOffset = 0; ///< 0 if none / rejected

@@ -1015,8 +1015,10 @@ std::vector<ZTLImporter::DecodedSubTool> ZTLImporter::BuildSubTools(const char *
             name << "_" << toolIndex;
             tool.name = name.str();
         }
-        // Bound hull is structural; faces index into it. Adaptive-Skin units often store a
-        // long vert suffix past maxIndex — drop that suffix on emit only (indices stay valid).
+        // Bound hull is fully decoded from PackBits. Adaptive-Skin units often store a
+        // long vert suffix past maxIndex — trim that suffix on emit only (indices stay valid).
+        // Stats keep hullVertexCount so surplus% still reflects unread *suffix*, not "unparsed TLV".
+        tool.hullVertexCount = static_cast<uint32_t>(cache.verts.size());
         tool.vertices = cache.verts;
         if (tool.vertices.size() > needVerts) {
             tool.vertices.resize(needVerts);
@@ -1127,8 +1129,12 @@ void ZTLImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSy
     }
     const std::vector<DecodedSubTool> subtools = BuildSubTools(buffer.data(), buffer.size(), arrays);
 
-    // Coverage: which discovered coded-array records were paired into a SubTool vs left unused
-    // (orphan Adaptive Skin / HD point buffers, rejected UV streams, unpaired faces, ...).
+    // Coverage stats (both counters are intentional Presence metrics, not "file unread"):
+    // - codedDiscard%: TLV coded-array records found by FindCodedArrays but not bound into a
+    //   SubTool (cage leftover when HD wins, rejected UV streams, HD clouds with no face unit).
+    //   Those payloads are catalogued; PackBits is only decompressed for bound hulls.
+    // - surplusVert%: within bound hulls, PackBits-decoded N minus maxIndex+1 (Adaptive-Skin
+    //   suffix trimmed on emit). Faces still use the indexed prefix fully.
     uint64_t codedBytesTotal = 0;
     uint64_t codedBytesUsed = 0;
     uint64_t codedBytesUnused = 0;
@@ -1150,7 +1156,8 @@ void ZTLImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSy
             if (t.polygroupArrayOffset != 0) {
                 usedOffsets.insert(t.polygroupArrayOffset);
             }
-            vertElementsStored += static_cast<uint64_t>(t.vertices.size());
+            // Hull size = PackBits-decoded vert array; may exceed emitted/indexed after trim.
+            vertElementsStored += static_cast<uint64_t>(t.hullVertexCount != 0 ? t.hullVertexCount : t.vertices.size());
             vertElementsIndexed += static_cast<uint64_t>(t.indexedVertexCount);
         }
         for (const CodedArray &a : arrays) {
@@ -1397,10 +1404,11 @@ void ZTLImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSy
         node->mMeshes[0] = static_cast<unsigned int>(mi);
         node->mMetaData = new aiMetadata();
         node->mMetaData->Add("ZTL_vertexCount", static_cast<uint64_t>(tool.vertices.size()));
+        node->mMetaData->Add("ZTL_hullVertexCount", static_cast<uint64_t>(tool.hullVertexCount));
         node->mMetaData->Add("ZTL_indexedVertexCount", static_cast<uint64_t>(tool.indexedVertexCount));
         node->mMetaData->Add("ZTL_surplusVertexCount",
-                static_cast<uint64_t>(tool.vertices.size() > tool.indexedVertexCount ?
-                                              tool.vertices.size() - tool.indexedVertexCount :
+                static_cast<uint64_t>(tool.hullVertexCount > tool.indexedVertexCount ?
+                                              tool.hullVertexCount - tool.indexedVertexCount :
                                               0));
         node->mMetaData->Add("ZTL_faceCount", static_cast<uint64_t>(tool.faceCount));
         node->mMetaData->Add("ZTL_triangleCount", static_cast<uint64_t>(mesh->mNumFaces));
