@@ -910,28 +910,59 @@ bool ZTLImporter::DecodePolygroupArray(const char *buffer, size_t length, const 
 // ------------------------------------------------------------------------------------------------
 std::vector<ZTLImporter::DecodedSubTool> ZTLImporter::BuildSubTools(const char *buffer, size_t length,
         const std::vector<CodedArray> &arrays) {
+    // Geometry units are typed packets in file order (BLEND hull walk analogue):
+    //   stride12 verts  ->  optional stride8 UV (same N)  ->  stride16 faces
+    //   ->  optional stride4 polygroups (N == faceCount)
+    // Face indices address that unit's vert hull directly — no count/proximity guess.
     std::vector<DecodedSubTool> tools;
     const std::vector<NameMarker> names = ScanNameMarkers(buffer, length);
     const std::vector<WorldTransform> transforms = FindWorldTransforms(buffer, length);
 
     struct VertCache {
-        const CodedArray *array = nullptr;
         std::vector<aiVector3D> verts;
         bool decoded = false;
     };
     std::unordered_map<size_t, VertCache> vertByOffset;
-    for (const CodedArray &arr : arrays) {
-        if (arr.strideBytes == 12) {
-            VertCache cache;
-            cache.array = &arr;
-            vertByOffset.emplace(arr.outerOffset, std::move(cache));
-        }
-    }
 
     size_t toolIndex = 0;
-    for (const CodedArray &faceArr : arrays) {
+    for (size_t fi = 0; fi < arrays.size(); ++fi) {
+        const CodedArray &faceArr = arrays[fi];
         if (faceArr.strideBytes != 16) {
             continue;
+        }
+
+        // Walk preceding packets in this unit only: skip optional UV, land on verts.
+        // Stop if we hit another face array (previous unit) or leave the local strip.
+        const CodedArray *uvArr = nullptr;
+        const CodedArray *vertArr = nullptr;
+        for (size_t k = fi; k > 0;) {
+            --k;
+            const CodedArray &prev = arrays[k];
+            if (prev.strideBytes == 16) {
+                break; // previous geometry unit
+            }
+            if (prev.strideBytes == 4) {
+                // Polygroups of the previous unit (or noise) — keep scanning for our verts/UV.
+                continue;
+            }
+            if (prev.strideBytes == 8 && vertArr == nullptr) {
+                uvArr = &prev;
+                continue;
+            }
+            if (prev.strideBytes == 12) {
+                vertArr = &prev;
+                break;
+            }
+        }
+        if (vertArr == nullptr) {
+            continue;
+        }
+        // UV belongs to this unit only when it sits between verts and faces and shares N.
+        if (uvArr != nullptr) {
+            if (!(uvArr->outerOffset > vertArr->outerOffset && uvArr->outerOffset < faceArr.outerOffset &&
+                        uvArr->elementCount == vertArr->elementCount)) {
+                uvArr = nullptr;
+            }
         }
 
         std::vector<uint32_t> quads;
@@ -951,37 +982,21 @@ std::vector<ZTLImporter::DecodedSubTool> ZTLImporter::BuildSubTools(const char *
                 maxIndex = idx;
             }
         }
-        if (!any || maxIndex == std::numeric_limits<uint32_t>::max()) {
+        if (!any) {
             continue;
         }
         const uint32_t needVerts = maxIndex + 1;
-
-        // Prefer nearest preceding vertex array with matching count; otherwise the
-        // nearest preceding array that is large enough (ZBrush 4.0 Adaptive Skin /
-        // ZSphere exports sometimes store more points than face indices reference).
-        const CodedArray *best = nullptr;
-        const CodedArray *bestGe = nullptr;
-        for (const CodedArray &vArr : arrays) {
-            if (vArr.strideBytes != 12 || vArr.outerOffset >= faceArr.outerOffset) {
-                continue;
-            }
-            if (vArr.elementCount == needVerts) {
-                best = &vArr;
-            }
-            if (vArr.elementCount >= needVerts) {
-                bestGe = &vArr;
-            }
-        }
-        if (best == nullptr) {
-            best = bestGe;
-        }
-        if (best == nullptr) {
+        // Indices are authored against this unit's vert hull — reject broken binds.
+        if (needVerts > vertArr->elementCount) {
+            ASSIMP_LOG_WARN("ZTL: face array @", faceArr.outerOffset, " maxIndex+1=", needVerts,
+                    " exceeds bound vert hull N=", vertArr->elementCount, " @", vertArr->outerOffset,
+                    " — skip unit");
             continue;
         }
 
-        VertCache &cache = vertByOffset[best->outerOffset];
+        VertCache &cache = vertByOffset[vertArr->outerOffset];
         if (!cache.decoded) {
-            if (!DecodeVertexArray(buffer, length, *best, cache.verts)) {
+            if (!DecodeVertexArray(buffer, length, *vertArr, cache.verts)) {
                 continue;
             }
             cache.decoded = true;
@@ -993,46 +1008,41 @@ std::vector<ZTLImporter::DecodedSubTool> ZTLImporter::BuildSubTools(const char *
         DecodedSubTool tool;
         {
             std::ostringstream name;
-            name << NameForOffset(names, best->outerOffset, toolIndex);
-            // Keep node/mesh names unique even when several pieces share a SubTool label.
+            name << NameForOffset(names, vertArr->outerOffset, toolIndex);
             name << "_" << toolIndex;
             tool.name = name.str();
         }
+        // Bound hull is structural; faces index into it. Adaptive-Skin units often store a
+        // long vert suffix past maxIndex — drop that suffix on emit only (indices stay valid).
         tool.vertices = cache.verts;
+        if (tool.vertices.size() > needVerts) {
+            tool.vertices.resize(needVerts);
+        }
         tool.faceIndices = std::move(quads);
         tool.faceCount = faceCount;
         tool.indexedVertexCount = needVerts;
-        tool.vertexArrayOffset = best->outerOffset;
+        tool.vertexArrayOffset = vertArr->outerOffset;
         tool.faceArrayOffset = faceArr.outerOffset;
 
-        // UV array: stride 8, same count, typically between verts and faces.
-        const CodedArray *uvArr = nullptr;
-        for (const CodedArray &a : arrays) {
-            if (a.strideBytes != 8 || a.elementCount != needVerts) {
-                continue;
-            }
-            if (a.outerOffset > best->outerOffset && a.outerOffset < faceArr.outerOffset) {
-                uvArr = &a;
-            }
-        }
         if (uvArr != nullptr) {
             bool uvValid = false;
             std::vector<aiVector3D> uvs;
-            if (DecodeUvArray(buffer, length, *uvArr, uvs, uvValid) && uvValid) {
-                tool.uvs = std::move(uvs);
+            if (DecodeUvArray(buffer, length, *uvArr, uvs, uvValid) && uvValid && uvs.size() >= needVerts) {
+                tool.uvs.assign(uvs.begin(), uvs.begin() + static_cast<std::ptrdiff_t>(needVerts));
                 tool.hasValidUVs = true;
                 tool.uvArrayOffset = uvArr->outerOffset;
             }
         }
 
-        // Polygroups: stride 4, one id per face, typically immediately after the face array.
+        // Polygroups: first stride-4 after faces with N == faceCount (same unit trailer).
         const CodedArray *pgArr = nullptr;
-        for (const CodedArray &a : arrays) {
-            if (a.strideBytes != 4 || a.elementCount != faceCount) {
-                continue;
+        for (size_t k = fi + 1; k < arrays.size(); ++k) {
+            const CodedArray &next = arrays[k];
+            if (next.strideBytes == 16 || next.strideBytes == 12) {
+                break;
             }
-            if (a.outerOffset >= faceArr.outerOffset) {
-                pgArr = &a;
+            if (next.strideBytes == 4 && next.elementCount == faceCount) {
+                pgArr = &next;
                 break;
             }
         }
@@ -1044,9 +1054,8 @@ std::vector<ZTLImporter::DecodedSubTool> ZTLImporter::BuildSubTools(const char *
             }
         }
 
-        // World transform in the SubTool neighborhood (OxyBrush window).
         for (const WorldTransform &tr : transforms) {
-            if (tr.offset + 0x20000 < best->outerOffset) {
+            if (tr.offset + 0x20000 < vertArr->outerOffset) {
                 continue;
             }
             if (tr.offset > faceArr.outerOffset + 0x20000) {
@@ -1060,7 +1069,6 @@ std::vector<ZTLImporter::DecodedSubTool> ZTLImporter::BuildSubTools(const char *
             const float s = tool.transformInvScale;
             const aiVector3D t = tool.transformTranslation;
             for (aiVector3D &v : tool.vertices) {
-                // ZBrush tool space: inverse scale, then flip Y/Z for a right-handed scene.
                 v.x = (v.x - t.x) * s;
                 v.y = (-v.y - t.y) * s;
                 v.z = (-v.z - t.z) * s;
