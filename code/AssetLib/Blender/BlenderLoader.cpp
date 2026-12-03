@@ -3356,6 +3356,9 @@ struct BlendWorldEnvFlat {
     const Assimp::Blender::Image *img{ nullptr };
     bool hasStrength{ false };
     float strength{ 0.f };
+    /** Unlinked Background.Color (solid World IR). Omit when Color is Env-linked. */
+    bool hasColor{ false };
+    float color[4]{ 0.f, 0.f, 0.f, 1.f };
 };
 
 BlendWorldEnvFlat BlendFlattenWorldNodes(const Assimp::Blender::World &world) {
@@ -3416,6 +3419,15 @@ BlendWorldEnvFlat BlendFlattenWorldNodes(const Assimp::Blender::World &world) {
                 if (src != nullptr && (BlendNodeIsTexEnvironment(*src) || BlendNodeIsTexImage(*src))) {
                     out.img = BlendNodeImage(*src);
                 }
+            } else {
+                float rgba[4] = { 0.f, 0.f, 0.f, 1.f };
+                if (BlendReadSocketColor(*sock, rgba)) {
+                    out.hasColor = true;
+                    out.color[0] = rgba[0];
+                    out.color[1] = rgba[1];
+                    out.color[2] = rgba[2];
+                    out.color[3] = rgba[3];
+                }
             }
         } else if (BlendSockNameIs(*sock, "Strength") || BlendSockNameIs(*sock, "strength")) {
             if (!g.FindLinkToSocket(*sock)) {
@@ -3443,18 +3455,13 @@ void BlendEmitWorldEnv(const Assimp::Blender::Scene &in, Assimp::Blender::Conver
                 BlendBuildShaderNetworkJson(BlendBuildGraph(*in.world->nodetree), BlendShaderNetRoot::World);
     }
     const BlendWorldEnvFlat flat = BlendFlattenWorldNodes(*in.world);
-    if (flat.img == nullptr) {
+    // Equirect: Environment/Image Texture → Background.Color.
+    // Solid World-IR: unlinked Background Color and/or Strength (no invent).
+    if (flat.img == nullptr && !flat.hasColor && !flat.hasStrength) {
         return;
     }
-    aiString embedName;
-    int embedIndex = -1;
-    if (!BlendEnsureEmbeddedImage(flat.img, conv, embedName, &embedIndex)) {
-        return;
-    }
-    // Presence: only emit worldEnv when an Environment/Image Texture Image was resolved.
     std::ostringstream wj;
     wj << '{';
-    const char *disp = BlendImageDisplayPath(flat.img);
     bool first = true;
     auto sep = [&]() {
         if (!first) {
@@ -3462,20 +3469,38 @@ void BlendEmitWorldEnv(const Assimp::Blender::Scene &in, Assimp::Blender::Conver
         }
         first = false;
     };
-    if (flat.img->name[0] != '\0') {
+    if (flat.img != nullptr) {
+        aiString embedName;
+        int embedIndex = -1;
+        if (!BlendEnsureEmbeddedImage(flat.img, conv, embedName, &embedIndex)) {
+            // Image Present but embed failed — do not invent solid from linked Color.
+            return;
+        }
+        const char *disp = BlendImageDisplayPath(flat.img);
+        if (flat.img->name[0] != '\0') {
+            sep();
+            wj << "\"image\":\"" << BlendJsonEscape(flat.img->name + 2) << '"';
+        }
+        if (disp != nullptr && disp[0] != '\0') {
+            sep();
+            wj << "\"path\":\"" << BlendJsonEscape(disp) << '"';
+        }
+        if (embedIndex >= 0) {
+            sep();
+            wj << "\"embed\":\"*" << embedIndex << '"';
+        }
         sep();
-        wj << "\"image\":\"" << BlendJsonEscape(flat.img->name + 2) << '"';
-    }
-    if (disp != nullptr && disp[0] != '\0') {
+        wj << "\"projection\":\"equirectangular\"";
+    } else {
+        // Solid Background World-IR (classroom-style: Color+Strength, no Env tex).
         sep();
-        wj << "\"path\":\"" << BlendJsonEscape(disp) << '"';
+        wj << "\"projection\":\"solid\"";
+        if (flat.hasColor) {
+            sep();
+            wj << "\"color\":[" << flat.color[0] << ',' << flat.color[1] << ',' << flat.color[2]
+               << ']';
+        }
     }
-    if (embedIndex >= 0) {
-        sep();
-        wj << "\"embed\":\"*" << embedIndex << '"';
-    }
-    sep();
-    wj << "\"projection\":\"equirectangular\"";
     if (flat.hasStrength) {
         sep();
         wj << "\"strength\":" << flat.strength;
