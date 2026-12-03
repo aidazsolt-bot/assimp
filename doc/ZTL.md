@@ -110,16 +110,21 @@ Notes:
 
 ## Pairing SubTools (Assimp)
 
+Typed packet walk (same idea as BLEND converted-hull walk — no proximity/count guess):
+
 ```text
-scan coded arrays in file order
-  for each face array (stride 16):
-    maxIndex = max(face indices except 0xFFFFFFFF)
-    verts = nearest preceding stride-12 with count == maxIndex+1
-            else nearest preceding with count >= maxIndex+1   [4.0 Adaptive Skin]
-    uvs   = stride-8 between verts and faces with same count   [optional]
-    groups= first stride-4 after faces with count == faceCount [optional]
-    xform = transform marker in neighborhood                  [optional]
-    emit aiNode + aiMesh (triangulated)
+geometry unit in file order:
+  stride12 verts
+  [optional stride8 UV with same N]
+  stride16 faces          // indices address THIS unit's vert hull
+  [optional stride4 polygroups with N == faceCount]
+
+for each face array:
+  walk preceding packets in-unit only (skip UV / prior polygroups; stop at prior faces)
+  bind that vert hull; reject if maxIndex+1 > vert.N
+  UV / polygroups from the same unit strip
+  xform marker in neighborhood (optional)
+  emit aiNode + aiMesh (triangulated; OOB indices dropped)
 ```
 
 ## Quick tests used in development
@@ -216,11 +221,10 @@ So “~0.2% of the file unmapped by bytes” does **not** mean “~0.2% of ZBrus
 
 ## Pairing note (4.0 Adaptive Skin)
 
-When `maxIndex+1` does not equal a preceding stride-12 count, Assimp selects the
-nearest preceding vertex array with `elementCount >= maxIndex+1` and keeps the
-full buffer (faces simply do not reference surplus points). This was required for
-`Hydralisk_3D.ZTL` and is documented here so it is not mistaken for an invented
-vertex set.
+Units still bind **structurally** (verts→UV→faces→groups). If the unit’s vert hull is
+larger than `maxIndex+1`, Assimp keeps the authored hull and lets faces index into it
+(surplus points unused; no invent). Unpaired HD stride-12 arrays outside a face unit
+stay out of the scene (no invented faces).
 
 ## Coded-array discard rates (importer)
 
@@ -248,13 +252,11 @@ Scene metadata (after import):
 | Coded arrays found | 96 (30×12, 22×16, 22×8, 22×4) | 96 (same shape) |
 | **Coded bytes discarded (unpaired)** | **~89.6%** | **~2.1%** |
 | Unused breakdown | almost all orphan **stride-12** HD buffers + **100%** of stride-8 UVs | mostly UVs + a few orphan verts/faces |
-| Surplus verts inside paired meshes | **~76.4%** of stored verts unused by face indices | **~0%** (exact `needVerts` match) |
+| Surplus verts inside paired meshes | unit vert hull may be > maxIndex+1 (Adaptive Skin) | usually exact |
 | Authored faces dropped (OOB) | **0%** → tris emitted = 2× quads / 1× tris | **0%** |
 | PackBits chunks rejected on face path | ~0% | ~0.2% |
 
-Why `Hydralisk_3D` looks “incomplete”: ZBrush 4.0 Adaptive Skin / ZSphere skins
-store large point buffers (and extra HD levels as separate stride-12 arrays) while
-the paired face arrays only index a small cage/skin subset. Assimp still emits all
-points of the chosen buffer (surplus kept), and leaves unpaired HD arrays out of
-the scene — that is the ~90% coded-byte discard, not missing face triangles from
-arrays that *did* pair (those triangulate fully).
+Why `Hydralisk_3D` can look sparse vs a ZBrush viewport: many stride-12 HD arrays are
+**not** part of a faces unit (unpaired coded bytes ~90%). Assimp does not invent
+faces for those. Face units that *do* pair triangulate from authored indices into
+their bound vert hull.
