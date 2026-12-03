@@ -110,21 +110,21 @@ Notes:
 
 ## Pairing SubTools (Assimp)
 
-Typed packet walk (same idea as BLEND converted-hull walk — no proximity/count guess):
+Typed packet walk between consecutive face arrays (BLEND converted-hull analogue):
 
 ```text
-geometry unit in file order:
-  stride12 verts
-  [optional stride8 UV with same N]
-  stride16 faces          // indices address THIS unit's vert hull
-  [optional stride4 polygroups with N == faceCount]
+unit window = coded arrays after previous faces .. before this faces
+  typical 4.x Adaptive Skin:
+    HD verts(12) + UV(8, same N) + optional cage verts(12) + faces(16)
+    + optional polygroups(4, N == faceCount)
+  typical simple / 4.0 cage unit:
+    verts(12) + [UV(8)] + faces(16) + [polygroups(4)]
 
 for each face array:
-  walk preceding packets in-unit only (skip UV / prior polygroups; stop at prior faces)
-  bind that vert hull; reject if maxIndex+1 > vert.N
-  UV / polygroups from the same unit strip
-  xform marker in neighborhood (optional)
-  emit aiNode + aiMesh (triangulated; OOB indices dropped)
+  decode indices -> need = maxIndex+1
+  bind in-window stride-12 with N == need (else tightest N >= need)
+  UV in-window with N == bound vert.N; polygroups after faces
+  emit mesh; trim Adaptive-Skin vert suffix past need on emit only
 ```
 
 ## Quick tests used in development
