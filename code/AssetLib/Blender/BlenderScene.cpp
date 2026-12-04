@@ -192,6 +192,21 @@ void Structure::Convert<Object>(
         ReadField<ErrorPolicy_Igno>(dest.colbits, "colbits", db);
     }
 
+    // 0al15: Object.visibility_flag (DNA rename of restrictflag).
+    dest.hasVisibilityFlag = false;
+    dest.visibilityFlagIsModern = false;
+    dest.visibility_flag = 0;
+    if (Get("visibility_flag") != nullptr) {
+        ReadField<ErrorPolicy_Igno>(dest.visibility_flag, "visibility_flag", db);
+        dest.hasVisibilityFlag = true;
+        dest.visibilityFlagIsModern = true;
+    } else if (Get("restrictflag") != nullptr) {
+        // Legacy SDNA name; only OB_HIDE_VIEWPORT/SELECT/RENDER bits are authored.
+        ReadField<ErrorPolicy_Igno>(dest.visibility_flag, "restrictflag", db);
+        dest.hasVisibilityFlag = true;
+        dest.visibilityFlagIsModern = false;
+    }
+
     db.reader->IncPtr(size);
 }
 
@@ -2981,6 +2996,10 @@ void Structure::Convert<FileGlobal>(
     dest.hasCurscene = (Get("*curscene") != nullptr);
     if (dest.hasCurscene) {
         ReadFieldPtr<ErrorPolicy_Igno>(dest.curscene, "*curscene", db);
+    }
+    dest.hasSubversion = (Get("subversion") != nullptr);
+    if (dest.hasSubversion) {
+        ReadField<ErrorPolicy_Igno>(dest.subversion, "subversion", db);
     }
     db.reader->IncPtr(size);
 }

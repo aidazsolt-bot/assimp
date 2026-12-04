@@ -56,9 +56,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BlenderMeshAttributes.h"
 #include "BlenderModifier.h"
 #include "BlenderPath.h"
+#include <assimp/GltfMaterial.h>
 #include <assimp/StringUtils.h>
 #include <assimp/commonMetaData.h>
-#include <assimp/GltfMaterial.h>
 #include <assimp/importerdesc.h>
 #include <assimp/metadata.h>
 #include <assimp/scene.h>
@@ -336,10 +336,48 @@ bool BlendNodeIsGlass(const Assimp::Blender::bNode &n) {
 }
 
 bool BlendNodeIsGlossy(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeBsdfGlossy") == 0) {
+    if (n.idname[0] != '\0' &&
+            (std::strcmp(n.idname, "ShaderNodeBsdfGlossy") == 0 ||
+                    std::strcmp(n.idname, "ShaderNodeBsdfAnisotropic") == 0)) {
         return true;
     }
     return n.type == kSH_NODE_BSDF_GLOSSY || n.type == kSH_NODE_BSDF_GLOSSY_LEGACY;
+}
+
+/** Blender versioning_280 square_roughness_node_insert gate (DNA → RNA perceptual). */
+bool BlendFileNeedsSquaredRoughnessSqrt(const Assimp::Blender::FileDatabase &db) {
+    const int ver = db.blender_file_version;
+    const int sub = db.has_blender_file_subversion ? db.blender_file_subversion : 0;
+    // Matches: !ATLEAST(279,4) || (ATLEAST(280,0) && !ATLEAST(280,5)).
+    if (ver < 279) {
+        return true;
+    }
+    if (ver == 279 && sub < 4) {
+        return true;
+    }
+    if (ver == 280 && sub < 5) {
+        return true;
+    }
+    return false;
+}
+
+bool BlendNodeNeedsSquaredRoughnessSqrt(const Assimp::Blender::bNode &n) {
+    // versioning_280: Glass / Glossy(+legacy) / Refraction. Anisotropic is modern Glossy idname.
+    if (BlendNodeIsGlass(n) || BlendNodeIsGlossy(n)) {
+        return true;
+    }
+    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeBsdfRefraction") == 0) {
+        return true;
+    }
+    return false;
+}
+
+float BlendRoughnessDnaToRna(float dna, const Assimp::Blender::bNode &n,
+        const Assimp::Blender::FileDatabase *db) {
+    if (db == nullptr || !BlendFileNeedsSquaredRoughnessSqrt(*db) || !BlendNodeNeedsSquaredRoughnessSqrt(n)) {
+        return dna;
+    }
+    return dna > 0.f ? std::sqrt(dna) : 0.f;
 }
 
 bool BlendNodeIsDiffuse(const Assimp::Blender::bNode &n) {
@@ -1290,7 +1328,8 @@ enum class BlendShaderNetRoot {
     Light,
     LineStyle
 };
-std::string BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendShaderNetRoot rootKind);
+std::string BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendShaderNetRoot rootKind,
+        const Assimp::Blender::FileDatabase *db = nullptr);
 
 struct BlendNodeGraph {
     std::vector<const Assimp::Blender::bNode *> nodes;
@@ -2182,7 +2221,8 @@ bool BlendReadLinkedOrDefaultColor(const BlendNodeGraph &g, const Assimp::Blende
     return false;
 }
 
-BlendShaderFlat BlendFlattenFromNode(const BlendNodeGraph &g, const Assimp::Blender::bNode &node) {
+BlendShaderFlat BlendFlattenFromNode(const BlendNodeGraph &g, const Assimp::Blender::bNode &node,
+        const Assimp::Blender::FileDatabase *db = nullptr) {
     BlendShaderFlat flat;
     using namespace Assimp::Blender;
 
@@ -2201,6 +2241,14 @@ BlendShaderFlat BlendFlattenFromNode(const BlendNodeGraph &g, const Assimp::Blen
         // Node recognized only counts as flatten success if we resolved something real.
         flat.ok = flat.HasAnyFactor();
         return flat;
+    };
+
+    auto readRoughness = [&](const bNodeSocket &sock, float &out, BlendTexMap *mapOut) -> bool {
+        if (!BlendReadLinkedOrDefaultFloat(g, sock, out, mapOut)) {
+            return false;
+        }
+        out = BlendRoughnessDnaToRna(out, node, db);
+        return true;
     };
 
     if (BlendNodeIsPrincipled(node)) {
@@ -2284,7 +2332,7 @@ BlendShaderFlat BlendFlattenFromNode(const BlendNodeGraph &g, const Assimp::Blen
                     flat.hasBaseColor = true;
                 }
             } else if (BlendSockNameIs(sock, "Roughness")) {
-                if (BlendReadLinkedOrDefaultFloat(g, sock, flat.roughness, &flat.mapRoughness)) {
+                if (readRoughness(sock, flat.roughness, &flat.mapRoughness)) {
                     flat.hasRoughness = true;
                 }
             } else if (BlendSockNameIs(sock, "IOR")) {
@@ -2309,7 +2357,8 @@ BlendShaderFlat BlendFlattenFromNode(const BlendNodeGraph &g, const Assimp::Blen
                     flat.hasBaseColor = true;
                 }
             } else if (BlendSockNameIs(sock, "Roughness")) {
-                if (BlendReadLinkedOrDefaultFloat(g, sock, flat.roughness, &flat.mapRoughness)) {
+                // 0al15: DNA squared → RNA perceptual when file needs versioning_280.
+                if (readRoughness(sock, flat.roughness, &flat.mapRoughness)) {
                     flat.hasRoughness = true;
                 }
             }
@@ -2396,7 +2445,8 @@ BlendShaderFlat BlendFlattenFromNode(const BlendNodeGraph &g, const Assimp::Blen
     return flat;
 }
 
-BlendShaderFlat BlendFlattenMaterialNodes(const Assimp::Blender::Material &mat, const BlendNodeGraph &g) {
+BlendShaderFlat BlendFlattenMaterialNodes(const Assimp::Blender::Material &mat, const BlendNodeGraph &g,
+        const Assimp::Blender::FileDatabase *db = nullptr) {
     using namespace Assimp::Blender;
     BlendShaderFlat flat;
     if (!mat.nodetree) {
@@ -2453,7 +2503,7 @@ BlendShaderFlat BlendFlattenMaterialNodes(const Assimp::Blender::Material &mat, 
     }
 
     if (chosen != nullptr) {
-        flat = BlendFlattenFromNode(g, *chosen);
+        flat = BlendFlattenFromNode(g, *chosen, db);
         flat.mixedGraph = sawMix;
         flat.addShader = sawAdd;
     }
@@ -2467,7 +2517,7 @@ BlendShaderFlat BlendFlattenMaterialNodes(const Assimp::Blender::Material &mat, 
             if (en == nullptr || en == chosen) {
                 continue;
             }
-            const BlendShaderFlat emitFlat = BlendFlattenFromNode(g, *en);
+            const BlendShaderFlat emitFlat = BlendFlattenFromNode(g, *en, db);
             bool merged = false;
             if (emitFlat.hasEmissionColor) {
                 flat.emissionColor[0] = emitFlat.emissionColor[0];
@@ -2626,7 +2676,7 @@ BlendShaderFlat BlendFlattenMaterialNodes(const Assimp::Blender::Material &mat, 
             if (inner == nullptr) {
                 continue;
             }
-            BlendShaderFlat innerFlat = BlendFlattenFromNode(gg, *inner);
+            BlendShaderFlat innerFlat = BlendFlattenFromNode(gg, *inner, db);
             if (!flat.ok || (innerFlat.mapBaseColor && !flat.mapBaseColor) ||
                     (innerFlat.HasAnyFactor() && !flat.HasAnyFactor())) {
                 flat = innerFlat;
@@ -3542,13 +3592,13 @@ static bool BlendIdPropIsEngineGroupName(const char *name) {
         return false;
     }
     static const char *kNames[] = {
-            "cycles",
-            "cycles_curves",
-            "cycles_visibility",
-            "cycles_custom",
-            "hydra_storm",
-            "eevee",
-            nullptr
+        "cycles",
+        "cycles_curves",
+        "cycles_visibility",
+        "cycles_custom",
+        "hydra_storm",
+        "eevee",
+        nullptr
     };
     for (const char **p = kNames; *p; ++p) {
         if (std::strcmp(name, *p) == 0) {
@@ -3901,6 +3951,9 @@ static void BlendAppendSceneCyclesCurves(const Assimp::Blender::Scene &in, rapid
     int subdivVal = 0;
     if (BlendIdPropAsInt(subdiv, subdivVal)) {
         BlendJsonAddInt(obj, a, "cycles_curves_subdivisions", subdivVal);
+    } else {
+        // 0al15: RNA default=2 when cycles_curves group Present but key omitted (ribbons pattern).
+        BlendJsonAddInt(obj, a, "cycles_curves_subdivisions", 2);
     }
 }
 
@@ -4546,7 +4599,8 @@ bool BlendEmitNodeStorageJson(std::ostringstream &nj, const Assimp::Blender::Ele
     return false;
 }
 
-std::string BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendShaderNetRoot rootKind) {
+std::string BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendShaderNetRoot rootKind,
+        const Assimp::Blender::FileDatabase *db) {
     using namespace Assimp::Blender;
 
     // HostEval bag: root nodetree + DNA-resolved ShaderNodeGroup trees inlined
@@ -4942,6 +4996,10 @@ std::string BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendShaderNetR
                         haveScl = true;
                     }
                 } else if (gotF) {
+                    // 0al15: Glossy/Glass/Refraction Roughness DNA² → RNA when versioning applies.
+                    if (BlendSockNameIs(*sock, "Roughness")) {
+                        f = BlendRoughnessDnaToRna(f, *n, db);
+                    }
                     nj << ",\"value\":" << f;
                 }
                 nj << '}';
@@ -5022,8 +5080,7 @@ std::string BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendShaderNetR
 std::string BlendBuildShaderNetworkJson(const Assimp::Blender::Material &mat,
         Assimp::Blender::ConversionData &conv, const BlendNodeGraph &g) {
     (void)mat;
-    (void)conv;
-    return BlendBuildShaderNetworkJson(g, BlendShaderNetRoot::Material);
+    return BlendBuildShaderNetworkJson(g, BlendShaderNetRoot::Material, &conv.db);
 }
 
 std::string BlendBuildShaderNetworkJson(const Assimp::Blender::Material &mat,
@@ -9007,6 +9064,10 @@ void BlenderImporter::ExtractScene(Scene &out, const FileDatabase &file) {
                 file.active_id_scope = bl.address;
                 fgStruc.Convert(fg, file);
                 file.active_id_scope.val = 0;
+                if (fg.hasSubversion) {
+                    file.blender_file_subversion = static_cast<int>(fg.subversion);
+                    file.has_blender_file_subversion = true;
+                }
                 if (fg.hasCurscene && fg.curscene) {
                     out = *fg.curscene;
 #ifndef ASSIMP_BUILD_BLENDER_NO_STATS
@@ -10625,7 +10686,7 @@ void BlenderImporter::BuildMaterials(ConversionData &conv_data) {
             materialGraphPtr = &materialGraph;
         }
         const BlendShaderFlat flat = materialGraphPtr != nullptr ?
-                                             BlendFlattenMaterialNodes(*mat, *materialGraphPtr) :
+                                             BlendFlattenMaterialNodes(*mat, *materialGraphPtr, &conv_data.db) :
                                              BlendFlattenMaterialNodes(*mat);
         if (flat.ok) {
             BlendApplyFlatToMaterial(mout, flat, conv_data, static_cast<unsigned>(matRawIndex));
@@ -12446,6 +12507,64 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
             node->mMetaData->Add("$node.blend.engineIdProps",
                     aiString(Assimp::Blender::BlendJsonSerialize(eng)));
         }
+    }
+
+    // 0al15: Object hide_render / visible_* from DNA visibility_flag (or legacy restrictflag).
+    // Ray-visibility bits only when modern visibility_flag SDNA; legacy uses cycles_visibility IDProp.
+    if (obj->hasVisibilityFlag) {
+        using namespace Assimp::Blender;
+        // DNA_object_types.h OB_HIDE_*
+        constexpr int kHideViewport = 1 << 0;
+        constexpr int kHideSelect = 1 << 1;
+        constexpr int kHideRender = 1 << 2;
+        constexpr int kHideCamera = 1 << 3;
+        constexpr int kHideDiffuse = 1 << 4;
+        constexpr int kHideGlossy = 1 << 5;
+        constexpr int kHideTransmission = 1 << 6;
+        constexpr int kHideVolumeScatter = 1 << 7;
+        constexpr int kHideShadow = 1 << 8;
+        const int vf = obj->visibility_flag;
+        rapidjson::Document vis;
+        vis.SetObject();
+        auto &a = vis.GetAllocator();
+        BlendJsonAddBool(vis, a, "hide_render", (vf & kHideRender) != 0);
+        BlendJsonAddBool(vis, a, "hide_viewport", (vf & kHideViewport) != 0);
+        BlendJsonAddBool(vis, a, "hide_select", (vf & kHideSelect) != 0);
+        if (obj->visibilityFlagIsModern) {
+            // RNA visible_* = negative SDNA (bit set ⇒ not visible).
+            BlendJsonAddBool(vis, a, "visible_camera", (vf & kHideCamera) == 0);
+            BlendJsonAddBool(vis, a, "visible_diffuse", (vf & kHideDiffuse) == 0);
+            BlendJsonAddBool(vis, a, "visible_glossy", (vf & kHideGlossy) == 0);
+            BlendJsonAddBool(vis, a, "visible_transmission", (vf & kHideTransmission) == 0);
+            BlendJsonAddBool(vis, a, "visible_volume_scatter", (vf & kHideVolumeScatter) == 0);
+            BlendJsonAddBool(vis, a, "visible_shadow", (vf & kHideShadow) == 0);
+        } else {
+            // Legacy restrictflag: map Present cycles_visibility IDProp → visible_* (Presence only).
+            const IDProperty *cv = BlendIdPropNamedGroup(obj->id.properties.get(), "cycles_visibility");
+            if (cv != nullptr) {
+                auto emitVis = [&](const char *idKey, const char *outKey) {
+                    const IDProperty *ch = BlendIdPropChildByName(cv, idKey);
+                    int v = 0;
+                    if (ch != nullptr && BlendIdPropAsInt(ch, v)) {
+                        BlendJsonAddBool(vis, a, outKey, v != 0);
+                    }
+                };
+                emitVis("camera", "visible_camera");
+                emitVis("diffuse", "visible_diffuse");
+                emitVis("glossy", "visible_glossy");
+                emitVis("transmission", "visible_transmission");
+                emitVis("scatter", "visible_volume_scatter");
+                emitVis("shadow", "visible_shadow");
+            }
+        }
+        if (node->mMetaData == nullptr) {
+            node->mMetaData = new aiMetadata();
+        }
+        node->mMetaData->Add("$node.blend.visibility",
+                aiString(Assimp::Blender::BlendJsonSerialize(vis)));
+        // Convenience bool also as typed metadata for Host hide_render skip.
+        const bool hideRender = (vf & kHideRender) != 0;
+        node->mMetaData->Add("$node.blend.hideRender", hideRender);
     }
 
     return node.release();

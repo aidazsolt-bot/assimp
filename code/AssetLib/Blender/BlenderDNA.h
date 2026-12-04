@@ -772,6 +772,10 @@ public:
     int file_format_version = 0;
     /// BLENDER_FILE_VERSION from header (3 digits for v0, 4 for v1, e.g. 500).
     int blender_file_version = 0;
+    /// DNA FileGlobal.subversion when GLOB Present (pairs with blender_file_version).
+    /// Mutable: filled from GLOB during ExtractScene (const FileDatabase&).
+    mutable int blender_file_subversion = 0;
+    mutable bool has_blender_file_subversion = false;
 
     DNA dna;
     std::shared_ptr<StreamReaderAny> reader;

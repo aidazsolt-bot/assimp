@@ -1233,7 +1233,7 @@ struct OceanModifierData final : SharedModifierData {
     float foam_coverage WARN;
     int seed WARN;
     int geometry_mode WARN; // GeometryMode
-    char flag WARN;         // FlagBits
+    char flag WARN; // FlagBits
     char cachepath[1024] WARN;
     char cached WARN;
     // Presence: true only when SDNA field exists on the converted hull.
@@ -2312,6 +2312,14 @@ struct Object final : ElemBase {
     /** Legacy DNA Object.colbits bitmask (pre-matbits); bit set = OBJECT link. */
     short colbits;
     bool hasColbits;
+    /**
+     * DNA Object.visibility_flag (modern) or restrictflag (legacy rename).
+     * Bit meanings match DNA_object_types.h OB_HIDE_* (restrictflag only bits 0..2).
+     */
+    int visibility_flag;
+    bool hasVisibilityFlag;
+    /** True when SDNA field was visibility_flag (ray-visibility bits trustworthy). */
+    bool visibilityFlagIsModern;
 
     Object() :
             type(Type_EMPTY),
@@ -2325,7 +2333,10 @@ struct Object final : ElemBase {
             totcol(0),
             hasMatbits(false),
             colbits(0),
-            hasColbits(false) {
+            hasColbits(false),
+            visibility_flag(0),
+            hasVisibilityFlag(false),
+            visibilityFlagIsModern(false) {
         // Identity parentinv / unit scale / unit quat (Blender defaults).
         for (unsigned int i = 0; i < 4; ++i) {
             for (unsigned int j = 0; j < 4; ++j) {
@@ -2591,13 +2602,18 @@ struct Scene final : ElemBase {
             hasHydra(false) {}
 };
 
-/** DNA FileGlobal (GLOB block) — active scene pointer only. */
+/** DNA FileGlobal (GLOB block) — active scene + file subversion Presence. */
 struct FileGlobal final : ElemBase {
     std::shared_ptr<Scene> curscene;
     bool hasCurscene;
+    /** DNA FileGlobal.subversion — pairs with header BLENDER_FILE_VERSION. */
+    short subversion;
+    bool hasSubversion;
 
     FileGlobal() :
-            hasCurscene(false) {}
+            hasCurscene(false),
+            subversion(0),
+            hasSubversion(false) {}
 };
 
 // -------------------------------------------------------------------------------
