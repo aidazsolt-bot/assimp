@@ -3736,24 +3736,27 @@ static void BlendEmitLampDnaToPatch(rapidjson::Document &patch, const Assimp::Bl
     if (typed != nullptr) {
         BlendJsonAddInt(patch, a, "aiType", static_cast<int>(typed->mType));
         BlendJsonAddString(patch, a, "aiTypeName", BlendAiLightTypeName(typed->mType));
-        BlendJsonAddFloat3(patch, a, "colorDiffuse", typed->mColorDiffuse.r, typed->mColorDiffuse.g,
-                typed->mColorDiffuse.b);
-        BlendJsonAddFloat3(patch, a, "colorSpecular", typed->mColorSpecular.r, typed->mColorSpecular.g,
-                typed->mColorSpecular.b);
-        BlendJsonAddFloat3(patch, a, "colorAmbient", typed->mColorAmbient.r, typed->mColorAmbient.g,
-                typed->mColorAmbient.b);
-        BlendJsonAddFloat3(patch, a, "position", typed->mPosition.x, typed->mPosition.y,
-                typed->mPosition.z);
+        // Typed ABI ctor zeros/2pi/atten 0,1,0 are not DNA. Copy only fields DNA filled.
+        if (lamp->hasColor) {
+            BlendJsonAddFloat3(patch, a, "colorDiffuse", typed->mColorDiffuse.r, typed->mColorDiffuse.g,
+                    typed->mColorDiffuse.b);
+            BlendJsonAddFloat3(patch, a, "colorSpecular", typed->mColorSpecular.r, typed->mColorSpecular.g,
+                    typed->mColorSpecular.b);
+            BlendJsonAddFloat3(patch, a, "colorAmbient", typed->mColorAmbient.r, typed->mColorAmbient.g,
+                    typed->mColorAmbient.b);
+        }
         if (typed->mType != aiLightSource_POINT) {
             BlendJsonAddFloat3(patch, a, "direction", typed->mDirection.x, typed->mDirection.y,
                     typed->mDirection.z);
             BlendJsonAddFloat3(patch, a, "up", typed->mUp.x, typed->mUp.y, typed->mUp.z);
         }
-        if (typed->mType == aiLightSource_SPOT) {
-            BlendJsonAddDouble(patch, a, "angleInnerCone", typed->mAngleInnerCone);
+        if (typed->mType == aiLightSource_SPOT && lamp->hasSpotSize) {
             BlendJsonAddDouble(patch, a, "angleOuterCone", typed->mAngleOuterCone);
+            if (lamp->hasSpotBlend) {
+                BlendJsonAddDouble(patch, a, "angleInnerCone", typed->mAngleInnerCone);
+            }
         }
-        if (typed->mType == aiLightSource_AREA) {
+        if (typed->mType == aiLightSource_AREA && lamp->hasAreaSize) {
             BlendJsonAddFloat2(patch, a, "size", typed->mSize.x, typed->mSize.y);
         }
         if (lamp->hasAttCoeff) {
@@ -4206,8 +4209,8 @@ static void BlendAppendParticleCyclesThickness(const Assimp::Blender::ParticleSe
     if (haveShape) {
         partJson << ",\"shape\":" << shape;
     }
-    if (haveClose && closeTip) {
-        partJson << ",\"use_close_tip\":true";
+    if (haveClose) {
+        partJson << ",\"use_close_tip\":" << (closeTip ? "true" : "false");
     }
 }
 
@@ -7525,9 +7528,8 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
             }
             if (p.hasShapeFlag) {
                 partJson << ",\"shape_flag\":" << static_cast<int>(p.shape_flag);
-                if (p.shape_flag & ParticleSettings::Shape_CloseTip) {
-                    partJson << ",\"use_close_tip\":true";
-                }
+                partJson << ",\"use_close_tip\":"
+                         << ((p.shape_flag & ParticleSettings::Shape_CloseTip) ? "true" : "false");
             }
             // 0al13: pre-2.80 cycles IDProp fill when DNA rad_* unresolved (not size invent).
             BlendAppendParticleCyclesThickness(p, partJson);
@@ -10058,7 +10060,8 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
     }
 
     // Object TRS + Armature pose.bones + ShapeKey morph + MeshCache MDD -> typed anim.
-    // mTicksPerSecond only when RenderData.frs_sec Present (no fps=24 invent).
+    // mTicksPerSecond only when RenderData.frs_sec Present (authored 0 is 0).
+    // Unread: leave ABI unspecified; do not emit sidecar FPS as 0.
     {
         std::vector<aiAnimation *> anims;
         Assimp::Blender::BlendConvertObjectAnimations(anims, conv);

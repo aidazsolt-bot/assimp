@@ -483,11 +483,14 @@ dist invent). Same DNA also lands on `$light.blend.*` and `lights[]`. Mesh Emiss
 shaders stay materials, not extra `aiLight`s.
 
 **0al20 Invent decommission:** omit sidecar keys when the DNA/IDProp **key** is absent.
-No RNA-default fill (`ribbons`, subdiv `2`, `rad_scale=0.01`, `use_close_tip=true`).
-No `energy=1` / `spotblend=0` / `fps=24` / `metersPerUnit=1` substitutes. Scene FPS /
-unit scale / frame range only when `RenderData` / `UnitSettings` SDNA Present.
-Typed `aiAnimation.mTicksPerSecond` uses the same DNA FPS when Present; otherwise
-left at 0 (unread), never substituted with 24.
+Unread is **not** the number `0` / `false` / `24` / RNA default. Authored `0` is
+emitted only when that key is Present. No RNA-default fill (`ribbons`, subdiv `2`,
+`rad_scale=0.01`, `use_close_tip=true`). No `energy=1` / `spotblend=0` / `fps=24` /
+`metersPerUnit=1` substitutes. Scene FPS / unit scale / frame range only when
+`RenderData` / `UnitSettings` SDNA Present. Typed `aiAnimation.mTicksPerSecond` is
+set to DNA FPS when Present (including authored `0`); when unread the Assimp ABI
+default stays unspecified — Host must not treat ABI `0` as FPS `0`. `use_close_tip`
+is `true`/`false` when `shape_flag` or cycles `use_closetip` is Present.
 
 ### BLEND Drivers (`BLEND_drivers`, C5)
 
