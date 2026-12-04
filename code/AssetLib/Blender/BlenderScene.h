@@ -930,6 +930,18 @@ struct Lamp final : ElemBase {
     /** DNA Light/Lamp.sun_angle (radians); Presence only when SDNA has the field. */
     float sun_angle = 0.f;
     bool hasSunAngle = false;
+    /**
+     * 0al17: DNA Light.radius (RNA shadow_soft_size). Presence only when SDNA
+     * has `radius` — do not map legacy Lamp.soft (shadow-buffer soft, different meaning).
+     */
+    float radius = 0.f;
+    bool hasRadius = false;
+    /** DNA Light.exposure — strength × exp2(exposure). Absent on pre-2.8 Lamp. */
+    float exposure = 0.f;
+    bool hasExposure = false;
+    /** DNA Light.mode — LA_UNNORMALIZED (1<<25) → normalize=false. */
+    int mode = 0;
+    bool hasMode = false;
     // float sun_size;
     // float backscattered_light;
     // float sun_intensity;

@@ -12077,6 +12077,33 @@ aiLight *BlenderImporter::ConvertLight(const Scene & /*in*/, const Object *obj, 
     // Lamp/Light.cycles IDProps (MIS / portal / cast_shadow / …).
     BlendMergeEngineIdPropsOntoExtras(conv_data.lightSidecarExtras, out->mName.C_Str(), lamp->id.properties.get());
 
+    // 0al17: radius / exposure / normalize → lights[] extras (Host Cycles soft size).
+    // normalize only when modern Light fields Present or LA_UNNORMALIZED explicitly set —
+    // legacy Lamp.mode alone must not invent RNA normalize.
+    {
+        constexpr int kLaUnnormalized = 1 << 25; // DNA_light_types.h LA_UNNORMALIZED
+        rapidjson::Document patch;
+        patch.SetObject();
+        auto &a = patch.GetAllocator();
+        if (lamp->hasRadius) {
+            BlendJsonAddDouble(patch, a, "radius", lamp->radius);
+            BlendJsonAddDouble(patch, a, "shadow_soft_size", lamp->radius);
+        }
+        if (lamp->hasExposure) {
+            BlendJsonAddDouble(patch, a, "exposure", lamp->exposure);
+        }
+        if (lamp->hasMode) {
+            const bool unnormalized = (lamp->mode & kLaUnnormalized) != 0;
+            if (unnormalized || lamp->hasRadius || lamp->hasExposure) {
+                BlendJsonAddBool(patch, a, "normalize", !unnormalized);
+                BlendJsonAddBool(patch, a, "use_normalized", !unnormalized);
+            }
+        }
+        if (!patch.ObjectEmpty()) {
+            BlendJsonMergeExtraMap(conv_data.lightSidecarExtras, out->mName.C_Str(), patch);
+        }
+    }
+
     return out.release();
 }
 
@@ -12682,11 +12709,35 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
             if (mesh) {
                 conv_data.lights->push_back(mesh);
             }
-            if (lamp != nullptr && lamp->hasSunAngle && lamp->type == Lamp::Type_Sun) {
-                if (node->mMetaData == nullptr) {
-                    node->mMetaData = new aiMetadata();
+            if (lamp != nullptr) {
+                if (lamp->hasSunAngle && lamp->type == Lamp::Type_Sun) {
+                    if (node->mMetaData == nullptr) {
+                        node->mMetaData = new aiMetadata();
+                    }
+                    node->mMetaData->Add("$light.blend.sunAngle", lamp->sun_angle);
                 }
-                node->mMetaData->Add("$light.blend.sunAngle", lamp->sun_angle);
+                // 0al17: typed meta preferred for Host bind (authoring units).
+                {
+                    constexpr int kLaUnnormalized = 1 << 25;
+                    const bool unnormalized =
+                            lamp->hasMode && (lamp->mode & kLaUnnormalized) != 0;
+                    const bool emitNormalize =
+                            unnormalized || lamp->hasRadius || lamp->hasExposure;
+                    if (lamp->hasRadius || lamp->hasExposure || emitNormalize) {
+                        if (node->mMetaData == nullptr) {
+                            node->mMetaData = new aiMetadata();
+                        }
+                        if (lamp->hasRadius) {
+                            node->mMetaData->Add("$light.blend.radius", lamp->radius);
+                        }
+                        if (lamp->hasExposure) {
+                            node->mMetaData->Add("$light.blend.exposure", lamp->exposure);
+                        }
+                        if (emitNormalize) {
+                            node->mMetaData->Add("$light.blend.normalize", !unnormalized);
+                        }
+                    }
+                }
             }
         } break;
         case Object::Type_CAMERA: {

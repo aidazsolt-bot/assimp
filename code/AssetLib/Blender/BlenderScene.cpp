@@ -1803,6 +1803,20 @@ void Structure::Convert<Lamp>(
     if (dest.hasSunAngle) {
         ReadField<ErrorPolicy_Igno>(dest.sun_angle, "sun_angle", db);
     }
+    // 0al17: soft size / exposure / normalize (Presence only — no invent defaults).
+    // DNA name must be `radius` (modern Light). Legacy Lamp.soft is NOT soft size.
+    dest.hasRadius = (Get("radius") != nullptr);
+    if (dest.hasRadius) {
+        ReadField<ErrorPolicy_Igno>(dest.radius, "radius", db);
+    }
+    dest.hasExposure = (Get("exposure") != nullptr);
+    if (dest.hasExposure) {
+        ReadField<ErrorPolicy_Igno>(dest.exposure, "exposure", db);
+    }
+    dest.hasMode = (Get("mode") != nullptr);
+    if (dest.hasMode) {
+        ReadField<ErrorPolicy_Igno>(dest.mode, "mode", db);
+    }
     ReadField<ErrorPolicy_Igno>(dest.area_size, "area_size", db);
     ReadField<ErrorPolicy_Igno>(dest.area_sizey, "area_sizey", db);
     ReadField<ErrorPolicy_Igno>(dest.area_sizez, "area_sizez", db);
