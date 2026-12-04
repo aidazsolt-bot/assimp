@@ -3533,6 +3533,222 @@ static bool BlendIdPropAsBool(const Assimp::Blender::IDProperty *p, bool &out) {
     return true;
 }
 
+/**
+ * Engine / render IDProperty group whitelist (Cycles / Hydra Storm / rare eevee IDProp).
+ * Addon junk (blenderkit, SunPos, …) stays out — Presence only for these names.
+ */
+static bool BlendIdPropIsEngineGroupName(const char *name) {
+    if (name == nullptr || name[0] == '\0') {
+        return false;
+    }
+    static const char *kNames[] = {
+            "cycles",
+            "cycles_curves",
+            "cycles_visibility",
+            "cycles_custom",
+            "hydra_storm",
+            "eevee",
+            nullptr
+    };
+    for (const char **p = kNames; *p; ++p) {
+        if (std::strcmp(name, *p) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool BlendIdPropToRapidJson(const Assimp::Blender::IDProperty *p, rapidjson::Value &out,
+        rapidjson::Document::AllocatorType &a);
+
+static bool BlendIdPropGroupToObject(const Assimp::Blender::IDProperty *group, rapidjson::Value &out,
+        rapidjson::Document::AllocatorType &a) {
+    using namespace Assimp::Blender;
+    if (group == nullptr || group->type != IDProperty::Type_Group) {
+        return false;
+    }
+    out.SetObject();
+    bool any = false;
+    for (std::shared_ptr<ElemBase> e = group->data.group.first; e;) {
+        if (!BlendElemConvertedHullIs(*e, "IDProperty") &&
+                (e->dna_type == nullptr || std::strcmp(e->dna_type, "IDProperty") != 0)) {
+            break;
+        }
+        const IDProperty *child = static_cast<const IDProperty *>(e.get());
+        rapidjson::Value childVal;
+        if (BlendIdPropToRapidJson(child, childVal, a) && child->name[0] != '\0') {
+            rapidjson::Value k(child->name, a);
+            out.AddMember(k, childVal, a);
+            any = true;
+        }
+        e = child->next;
+    }
+    return any;
+}
+
+static bool BlendIdPropToRapidJson(const Assimp::Blender::IDProperty *p, rapidjson::Value &out,
+        rapidjson::Document::AllocatorType &a) {
+    using namespace Assimp::Blender;
+    if (p == nullptr) {
+        return false;
+    }
+    switch (p->type) {
+    case IDProperty::Type_String:
+        if (p->str.empty()) {
+            return false;
+        }
+        out.SetString(p->str.c_str(), static_cast<rapidjson::SizeType>(p->str.size()), a);
+        return true;
+    case IDProperty::Type_Int:
+        out.SetInt(p->data.val);
+        return true;
+    case IDProperty::Type_Float: {
+        float f = 0.f;
+        if (!BlendIdPropAsFloat(p, f)) {
+            return false;
+        }
+        out.SetDouble(f);
+        return true;
+    }
+    case IDProperty::Type_Group:
+        return BlendIdPropGroupToObject(p, out, a);
+    case IDProperty::Type_Array:
+        out.SetArray();
+        if (p->subtype == IDProperty::Array_Int) {
+            for (int v : p->intArray) {
+                out.PushBack(v, a);
+            }
+            return !p->intArray.empty();
+        }
+        if (p->subtype == IDProperty::Array_Float || p->subtype == IDProperty::Array_Double) {
+            for (float v : p->floatArray) {
+                out.PushBack(v, a);
+            }
+            return !p->floatArray.empty();
+        }
+        return false;
+    default:
+        return false;
+    }
+}
+
+/** Add whitelisted engine IDProp groups from @p root onto @p dest (Presence only). */
+static void BlendEmitEngineIdPropGroups(const Assimp::Blender::IDProperty *root, rapidjson::Value &dest,
+        rapidjson::Document::AllocatorType &a) {
+    using namespace Assimp::Blender;
+    if (root == nullptr || root->type != IDProperty::Type_Group || !dest.IsObject()) {
+        return;
+    }
+    // Root itself may be a named engine group (rare) or a container of children.
+    if (BlendIdPropIsEngineGroupName(root->name)) {
+        rapidjson::Value obj;
+        if (BlendIdPropGroupToObject(root, obj, a) && !obj.ObjectEmpty()) {
+            rapidjson::Value k(root->name, a);
+            auto found = dest.FindMember(k);
+            if (found != dest.MemberEnd()) {
+                dest.RemoveMember(found);
+            }
+            dest.AddMember(k, obj, a);
+        }
+        return;
+    }
+    for (std::shared_ptr<ElemBase> e = root->data.group.first; e;) {
+        if (!BlendElemConvertedHullIs(*e, "IDProperty") &&
+                (e->dna_type == nullptr || std::strcmp(e->dna_type, "IDProperty") != 0)) {
+            break;
+        }
+        const IDProperty *child = static_cast<const IDProperty *>(e.get());
+        if (BlendIdPropIsEngineGroupName(child->name) && child->type == IDProperty::Type_Group) {
+            rapidjson::Value obj;
+            if (BlendIdPropGroupToObject(child, obj, a) && !obj.ObjectEmpty()) {
+                rapidjson::Value k(child->name, a);
+                auto found = dest.FindMember(k);
+                if (found != dest.MemberEnd()) {
+                    dest.RemoveMember(found);
+                }
+                dest.AddMember(k, obj, a);
+            }
+        }
+        e = child->next;
+    }
+}
+
+/** DNA SceneEEVEE → JSON object (Presence fields only). */
+static void BlendEmitSceneEeveeDna(const Assimp::Blender::SceneEEVEE &ee, rapidjson::Value &dest,
+        rapidjson::Document::AllocatorType &a) {
+    using Assimp::Blender::BlendJsonAddDouble;
+    using Assimp::Blender::BlendJsonAddInt;
+    rapidjson::Value obj(rapidjson::kObjectType);
+    if (ee.hasFlag) {
+        BlendJsonAddInt(obj, a, "flag", ee.flag);
+    }
+    if (ee.hasGiDiffuseBounces) {
+        BlendJsonAddInt(obj, a, "gi_diffuse_bounces", ee.gi_diffuse_bounces);
+    }
+    if (ee.hasTaaSamples) {
+        BlendJsonAddInt(obj, a, "taa_samples", ee.taa_samples);
+    }
+    if (ee.hasTaaRenderSamples) {
+        BlendJsonAddInt(obj, a, "taa_render_samples", ee.taa_render_samples);
+    }
+    if (ee.hasVolumetricStart) {
+        BlendJsonAddDouble(obj, a, "volumetric_start", ee.volumetric_start);
+    }
+    if (ee.hasVolumetricEnd) {
+        BlendJsonAddDouble(obj, a, "volumetric_end", ee.volumetric_end);
+    }
+    if (ee.hasVolumetricTileSize) {
+        BlendJsonAddInt(obj, a, "volumetric_tile_size", ee.volumetric_tile_size);
+    }
+    if (ee.hasVolumetricSamples) {
+        BlendJsonAddInt(obj, a, "volumetric_samples", ee.volumetric_samples);
+    }
+    if (ee.hasShadowPoolSize) {
+        BlendJsonAddInt(obj, a, "shadow_pool_size", ee.shadow_pool_size);
+    }
+    if (!obj.ObjectEmpty()) {
+        rapidjson::Value k("eevee", a);
+        dest.AddMember(k, obj, a);
+    }
+}
+
+/** DNA SceneHydra → JSON object. */
+static void BlendEmitSceneHydraDna(const Assimp::Blender::SceneHydra &hy, rapidjson::Value &dest,
+        rapidjson::Document::AllocatorType &a) {
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddString;
+    if (!hy.hasExportMethod) {
+        return;
+    }
+    rapidjson::Value obj(rapidjson::kObjectType);
+    BlendJsonAddInt(obj, a, "export_method", hy.export_method);
+    const char *lab = nullptr;
+    switch (hy.export_method) {
+    case Assimp::Blender::SceneHydra::Export_Hydra: lab = "HYDRA"; break;
+    case Assimp::Blender::SceneHydra::Export_Usd: lab = "USD"; break;
+    default: break;
+    }
+    if (lab != nullptr) {
+        BlendJsonAddString(obj, a, "export_method_kind", lab);
+    }
+    rapidjson::Value k("hydra", a);
+    dest.AddMember(k, obj, a);
+}
+
+/** Attach ID.id.properties engine groups as a patch onto light/camera extras map. */
+static void BlendMergeEngineIdPropsOntoExtras(std::unordered_map<std::string, std::string> &extras,
+        const std::string &key, const Assimp::Blender::IDProperty *root) {
+    if (root == nullptr) {
+        return;
+    }
+    rapidjson::Document patch;
+    patch.SetObject();
+    BlendEmitEngineIdPropGroups(root, patch, patch.GetAllocator());
+    if (!patch.ObjectEmpty()) {
+        Assimp::Blender::BlendJsonMergeExtraMap(extras, key, patch);
+    }
+}
+
 /** World Cycles sampling_method / sample_map_resolution from ID.properties (Presence). */
 static void BlendAppendWorldCyclesSampling(const Assimp::Blender::World &world, rapidjson::Value &obj,
         rapidjson::Document::AllocatorType &a) {
@@ -4910,6 +5126,18 @@ std::string BlendBuildMaterialSidecarJson(const Assimp::Blender::Material &mat, 
         mjson << ",\"use_nodes\":false,\"engine\":\"INTERNAL\"";
     }
     mjson << '}';
+    // Material.cycles / related engine IDProps (Presence dump).
+    {
+        rapidjson::Document eng;
+        eng.SetObject();
+        BlendEmitEngineIdPropGroups(mat.id.properties.get(), eng, eng.GetAllocator());
+        if (!eng.ObjectEmpty()) {
+            const std::string engJson = Assimp::Blender::BlendJsonSerialize(eng);
+            if (engJson.size() >= 2) {
+                mjson << ',' << engJson.substr(1, engJson.size() - 2);
+            }
+        }
+    }
     // DNA blend_method / alpha_threshold Presence (mirror of typed GLTF_* keys).
     if (mat.hasBlendMethod) {
         const char *dnaName = nullptr;
@@ -6945,6 +7173,18 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
             }
             // 0al13: pre-2.80 cycles IDProp fill when DNA rad_* unresolved (not size invent).
             BlendAppendParticleCyclesThickness(p, partJson);
+            // Full ParticleSettings.cycles IDProp group when Present (Presence dump).
+            {
+                rapidjson::Document eng;
+                eng.SetObject();
+                BlendEmitEngineIdPropGroups(p.id.properties.get(), eng, eng.GetAllocator());
+                if (!eng.ObjectEmpty()) {
+                    const std::string engJson = Assimp::Blender::BlendJsonSerialize(eng);
+                    if (engJson.size() >= 2) {
+                        partJson << ',' << engJson.substr(1, engJson.size() - 2);
+                    }
+                }
+            }
             // 0al5: Child-Distribution DNA factors (Host expands after parents; no invent).
             if (p.hasChildtype) {
                 partJson << ",\"childtype\":" << static_cast<int>(p.childtype);
@@ -9905,6 +10145,22 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         }
         // 0al13: real cycles_curves_shape from Scene.id.properties["cycles_curves"].
         BlendAppendSceneCyclesCurves(in, blendScene, sa);
+        // Engine IDProps (cycles / cycles_curves / hydra_storm / …) + DNA eevee/hydra.
+        BlendEmitEngineIdPropGroups(in.id.properties.get(), blendScene, sa);
+        if (in.hasEevee) {
+            BlendEmitSceneEeveeDna(in.eevee, blendScene, sa);
+        }
+        if (in.hasHydra) {
+            BlendEmitSceneHydraDna(in.hydra, blendScene, sa);
+        }
+        if (in.world) {
+            rapidjson::Value worldEng(rapidjson::kObjectType);
+            BlendEmitEngineIdPropGroups(in.world->id.properties.get(), worldEng, sa);
+            if (!worldEng.ObjectEmpty()) {
+                rapidjson::Value k("worldEngine", sa);
+                blendScene.AddMember(k, worldEng, sa);
+            }
+        }
         {
             rapidjson::Value k("BLEND_scene", sa);
             sceneDoc.AddMember(k, blendScene, sa);
@@ -11354,6 +11610,8 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
         }
         BlendJsonMergeExtraMap(conv_data.cameraSidecarExtras, out->mName.C_Str(), patch);
     }
+    // Camera.cycles / cycles_custom IDProps (e.g. aperture_size on pre-DNA DOF).
+    BlendMergeEngineIdPropsOntoExtras(conv_data.cameraSidecarExtras, out->mName.C_Str(), cam->id.properties.get());
 
     return out.release();
 }
@@ -11437,6 +11695,8 @@ aiLight *BlenderImporter::ConvertLight(const Scene & /*in*/, const Object *obj, 
             BlendJsonMergeExtraMap(conv_data.lightSidecarExtras, out->mName.C_Str(), patch);
         }
     }
+    // Lamp/Light.cycles IDProps (MIS / portal / cast_shadow / …).
+    BlendMergeEngineIdPropsOntoExtras(conv_data.lightSidecarExtras, out->mName.C_Str(), lamp->id.properties.get());
 
     return out.release();
 }
@@ -12173,6 +12433,20 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
 
     // Asset Browser fields on Object ID (Presence).
     BlendEmitAssetBrowserMetadata(node->mMetaData, obj->id.asset_data.get(), false);
+
+    // Object.cycles / cycles_visibility engine IDProps (Presence JSON bag).
+    {
+        rapidjson::Document eng;
+        eng.SetObject();
+        BlendEmitEngineIdPropGroups(obj->id.properties.get(), eng, eng.GetAllocator());
+        if (!eng.ObjectEmpty()) {
+            if (node->mMetaData == nullptr) {
+                node->mMetaData = new aiMetadata();
+            }
+            node->mMetaData->Add("$node.blend.engineIdProps",
+                    aiString(Assimp::Blender::BlendJsonSerialize(eng)));
+        }
+    }
 
     return node.release();
 }

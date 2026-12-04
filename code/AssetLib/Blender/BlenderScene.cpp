@@ -2894,6 +2894,60 @@ void Structure::Convert<ToolSettings>(
 
 //--------------------------------------------------------------------------------
 template <>
+void Structure::Convert<SceneEEVEE>(
+        SceneEEVEE &dest,
+        const FileDatabase &db) const {
+    dest.hasFlag = (Get("flag") != nullptr);
+    if (dest.hasFlag) {
+        ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    }
+    dest.hasGiDiffuseBounces = (Get("gi_diffuse_bounces") != nullptr);
+    if (dest.hasGiDiffuseBounces) {
+        ReadField<ErrorPolicy_Igno>(dest.gi_diffuse_bounces, "gi_diffuse_bounces", db);
+    }
+    dest.hasTaaSamples = (Get("taa_samples") != nullptr);
+    if (dest.hasTaaSamples) {
+        ReadField<ErrorPolicy_Igno>(dest.taa_samples, "taa_samples", db);
+    }
+    dest.hasTaaRenderSamples = (Get("taa_render_samples") != nullptr);
+    if (dest.hasTaaRenderSamples) {
+        ReadField<ErrorPolicy_Igno>(dest.taa_render_samples, "taa_render_samples", db);
+    }
+    dest.hasVolumetricStart = (Get("volumetric_start") != nullptr);
+    if (dest.hasVolumetricStart) {
+        ReadField<ErrorPolicy_Igno>(dest.volumetric_start, "volumetric_start", db);
+    }
+    dest.hasVolumetricEnd = (Get("volumetric_end") != nullptr);
+    if (dest.hasVolumetricEnd) {
+        ReadField<ErrorPolicy_Igno>(dest.volumetric_end, "volumetric_end", db);
+    }
+    dest.hasVolumetricTileSize = (Get("volumetric_tile_size") != nullptr);
+    if (dest.hasVolumetricTileSize) {
+        ReadField<ErrorPolicy_Igno>(dest.volumetric_tile_size, "volumetric_tile_size", db);
+    }
+    dest.hasVolumetricSamples = (Get("volumetric_samples") != nullptr);
+    if (dest.hasVolumetricSamples) {
+        ReadField<ErrorPolicy_Igno>(dest.volumetric_samples, "volumetric_samples", db);
+    }
+    dest.hasShadowPoolSize = (Get("shadow_pool_size") != nullptr);
+    if (dest.hasShadowPoolSize) {
+        ReadField<ErrorPolicy_Igno>(dest.shadow_pool_size, "shadow_pool_size", db);
+    }
+    db.reader->IncPtr(size);
+}
+
+template <>
+void Structure::Convert<SceneHydra>(
+        SceneHydra &dest,
+        const FileDatabase &db) const {
+    dest.hasExportMethod = (Get("export_method") != nullptr);
+    if (dest.hasExportMethod) {
+        ReadField<ErrorPolicy_Igno>(dest.export_method, "export_method", db);
+    }
+    db.reader->IncPtr(size);
+}
+
+template <>
 void Structure::Convert<Scene>(
         Scene &dest,
         const FileDatabase &db) const {
@@ -2907,6 +2961,14 @@ void Structure::Convert<Scene>(
     ReadField<ErrorPolicy_Igno>(dest.base, "base", db);
     ReadField<ErrorPolicy_Warn>(dest.r, "r", db);
     ReadField<ErrorPolicy_Warn>(dest.unit, "unit", db);
+    dest.hasEevee = (Get("eevee") != nullptr);
+    if (dest.hasEevee) {
+        ReadField<ErrorPolicy_Igno>(dest.eevee, "eevee", db);
+    }
+    dest.hasHydra = (Get("hydra") != nullptr);
+    if (dest.hasHydra) {
+        ReadField<ErrorPolicy_Igno>(dest.hydra, "hydra", db);
+    }
 
     db.reader->IncPtr(size);
 }
@@ -3235,6 +3297,8 @@ void DNA::RegisterConverters() {
     converters["World"] = DNA::FactoryPair(&Structure::Allocate<World>, &Structure::Convert<World>);
     converters["RenderData"] = DNA::FactoryPair(&Structure::Allocate<RenderData>, &Structure::Convert<RenderData>);
     converters["UnitSettings"] = DNA::FactoryPair(&Structure::Allocate<UnitSettings>, &Structure::Convert<UnitSettings>);
+    converters["SceneEEVEE"] = DNA::FactoryPair(&Structure::Allocate<SceneEEVEE>, &Structure::Convert<SceneEEVEE>);
+    converters["SceneHydra"] = DNA::FactoryPair(&Structure::Allocate<SceneHydra>, &Structure::Convert<SceneHydra>);
     converters["MLoopCol"] = DNA::FactoryPair(&Structure::Allocate<MLoopCol>, &Structure::Convert<MLoopCol>);
     converters["MVert"] = DNA::FactoryPair(&Structure::Allocate<MVert>, &Structure::Convert<MVert>);
     converters["MEdge"] = DNA::FactoryPair(&Structure::Allocate<MEdge>, &Structure::Convert<MEdge>);

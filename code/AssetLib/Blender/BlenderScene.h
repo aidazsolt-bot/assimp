@@ -2392,6 +2392,65 @@ struct UnitSettings final : ElemBase {
 };
 
 /**
+ * DNA SceneEEVEE subset (Presence per field) — not IDProp; EEVEE lives on Scene.eevee.
+ * Host may mirror volumetric / TAA / shadow pools when Present.
+ */
+struct SceneEEVEE final : ElemBase {
+    int flag WARN;
+    int gi_diffuse_bounces WARN;
+    int taa_samples WARN;
+    int taa_render_samples WARN;
+    float volumetric_start WARN;
+    float volumetric_end WARN;
+    int volumetric_tile_size WARN;
+    int volumetric_samples WARN;
+    int shadow_pool_size WARN;
+    bool hasFlag WARN;
+    bool hasGiDiffuseBounces WARN;
+    bool hasTaaSamples WARN;
+    bool hasTaaRenderSamples WARN;
+    bool hasVolumetricStart WARN;
+    bool hasVolumetricEnd WARN;
+    bool hasVolumetricTileSize WARN;
+    bool hasVolumetricSamples WARN;
+    bool hasShadowPoolSize WARN;
+
+    SceneEEVEE() :
+            flag(0),
+            gi_diffuse_bounces(0),
+            taa_samples(0),
+            taa_render_samples(0),
+            volumetric_start(0.f),
+            volumetric_end(0.f),
+            volumetric_tile_size(0),
+            volumetric_samples(0),
+            shadow_pool_size(0),
+            hasFlag(false),
+            hasGiDiffuseBounces(false),
+            hasTaaSamples(false),
+            hasTaaRenderSamples(false),
+            hasVolumetricStart(false),
+            hasVolumetricEnd(false),
+            hasVolumetricTileSize(false),
+            hasVolumetricSamples(false),
+            hasShadowPoolSize(false) {}
+};
+
+/** DNA SceneHydra (Presence) — export_method HYDRA/USD. */
+struct SceneHydra final : ElemBase {
+    enum ExportMethod {
+        Export_Hydra = 0,
+        Export_Usd = 1
+    };
+    int export_method WARN;
+    bool hasExportMethod WARN;
+
+    SceneHydra() :
+            export_method(Export_Hydra),
+            hasExportMethod(false) {}
+};
+
+/**
  * DNA Brush subset for sculpt cloth Presence.
  * Field list + enums from blender.git makesdna:
  *   DNA_brush_types.h (struct Brush cloth_* / flag2 / boundary_*)
@@ -2520,8 +2579,16 @@ struct Scene final : ElemBase {
 
     RenderData r WARN;
     UnitSettings unit WARN;
+    /** DNA Scene.eevee — Present when SDNA has member (not Cycles IDProp). */
+    SceneEEVEE eevee WARN;
+    bool hasEevee WARN;
+    /** DNA Scene.hydra — Present when SDNA has member. */
+    SceneHydra hydra WARN;
+    bool hasHydra WARN;
 
-    Scene() = default;
+    Scene() :
+            hasEevee(false),
+            hasHydra(false) {}
 };
 
 /** DNA FileGlobal (GLOB block) — active scene pointer only. */

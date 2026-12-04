@@ -436,6 +436,16 @@ void Structure::Convert<UnitSettings>(
         const FileDatabase &db) const;
 
 template <>
+void Structure::Convert<SceneEEVEE>(
+        SceneEEVEE &dest,
+        const FileDatabase &db) const;
+
+template <>
+void Structure::Convert<SceneHydra>(
+        SceneHydra &dest,
+        const FileDatabase &db) const;
+
+template <>
 void Structure::Convert<MLoopCol>(
         MLoopCol &dest,
         const FileDatabase &db) const;

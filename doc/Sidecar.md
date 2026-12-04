@@ -455,6 +455,15 @@ BI procedural `TEX_ENVMAP` without Image stays in `skipped[]` (unchanged).
 from `hair_type`. Shader bag Hair BSDF: `kind:"Hair"` + `component`/`custom1` from
 `bNode.custom1` (`0=Reflection`, `1=Transmission`).
 
+**Engine IDProps / DNA (whitelist Presence):** IDProperty groups named `cycles`,
+`cycles_curves`, `cycles_visibility`, `cycles_custom`, `hydra_storm`, `eevee` dump onto
+`BLEND_scene` (Scene), `worldEngine` (World), lights[]/cameras[] extras (Lamp/Camera),
+material sidecar, particle `settings`, and `$node.blend.engineIdProps` (Object). **EEVEE
+is DNA** `Scene.eevee` → `BLEND_scene.eevee{flag,taa_*,volumetric_*,…}` when SDNA Present
+(not an IDProp). **Hydra DNA** `Scene.hydra` → `BLEND_scene.hydra{export_method,_kind}`;
+Storm addon IDProp is `hydra_storm` when Present. Addon junk (blenderkit/SunPos/…) is not
+dumped.
+
 ### BLEND Drivers (`BLEND_drivers`, C5)
 
 Blender Drivers live on `AnimData.drivers` (FCurve list) with `FCurve.driver` ->
