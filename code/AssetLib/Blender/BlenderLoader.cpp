@@ -7207,7 +7207,9 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                         }
                     }
                     partJson << '}';
-                    // 0al9: baked ChildParticle dens coords when DNA child[] resolves.
+                    // 0al9 / 0al12: ChildParticle meta (fuv/parent/…) when DNA child[] resolves.
+                    // arraysResolved means path key arrays (keyCount + positions[/worldPositions]) —
+                    // ChildParticle DNA has no HairKey paths, so never claim path arraysResolved.
                     if (!ps->child.empty()) {
                         size_t childWithFuv = 0;
                         for (size_t ci = 0; ci < ps->child.size(); ++ci) {
@@ -7217,7 +7219,9 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                         }
                         if (childWithFuv > 0) {
                             partJson << ",\"childHairPaths\":{\"source\":\"ChildParticle\""
-                                     << ",\"arraysResolved\":true"
+                                     << ",\"arraysKind\":\"childParticleMeta\""
+                                     << ",\"arraysResolved\":false"
+                                     << ",\"pathsResolved\":false"
                                      << ",\"strandCount\":" << ps->child.size()
                                      << ",\"fuv\":[";
                             for (size_t ci = 0; ci < ps->child.size(); ++ci) {
@@ -7273,6 +7277,9 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                                 partJson << ']';
                             }
                             partJson << '}';
+                            conv.skippedCategories.push_back(
+                                    std::string("BLEND_C14_child_paths_unresolved:") +
+                                    (objName ? objName : "?") + "/" + (psName ? psName : "?"));
                         }
                     }
                 } else if (p.type == ParticleSettings::Type_Hair) {

@@ -272,7 +272,8 @@ Fluid / smoke nodes additionally bind the visual mesh:
 | `settings.show_dead` / `show_unborn` | DNA `ParticleSettings.flag` `PART_DIED` / `PART_UNBORN` — true-only Presence (Host default off) |
 | `hairPaths.evalFrame` | MeshCache `eval_frame` on same object when Present (**0al3**) |
 | `settings.seed` | DNA `ParticleSystem.seed` when Present (`psys_frand`) |
-| `childHairPaths.fuv` / `birthFace` / `parent` / `foffset` | DNA `ChildParticle` when baked in file |
+| `childHairPaths.fuv` / `birthFace` / `parent` / `foffset` | DNA `ChildParticle` meta when Present (**0al12**: meta ≠ path bake) |
+| `childHairPaths.arraysResolved` / `pathsResolved` | **`true` only with path keys** (`keyCount>0` + `keyCounts[]` + `positions`/`worldPositions`). Meta-only ChildParticle → `arraysResolved:false`, `pathsResolved:false`, `arraysKind:"childParticleMeta"` (+ optional `skipped[]` `BLEND_C14_child_paths_unresolved:…`) |
 
 **Typed Particle MTex (0al4 — Sidecar `textures[]` decommissioned):** when Image resolves, Assimp emits an `aiMaterial` named after `ParticleSettings` with `$mat.blend.particleSettings=1` and per-slot (`aiTextureType_UNKNOWN`):
 
@@ -294,6 +295,12 @@ Omit keys when DNA missing — no invent. Host filters palate/cavity strands fro
 `part_kind=hair` but no keys in file: `hairPathsResolved:false` + scene `skipped[]`
 `BLEND_C14_hair_paths_unresolved:…` (no invent; no Depsgraph). OB_CURVE mesh still
 typed NotSupported (separate Curve DNA).
+
+**C14 child hair (`childHairPaths`, 0al12):** `arraysResolved` means **Assimp shipped path key
+arrays**, same honesty as parent `hairPaths` / C13 — not “any DNA `child[]` field resolved”.
+DNA `ChildParticle` currently yields dens/parent meta only (`fuv`/`parent`/`birthFace`/`foffset`);
+emit those with `arraysResolved:false` + `pathsResolved:false` + `arraysKind:childParticleMeta`.
+Host expands SIMPLE/INTERP from `childtype`+`child_nbr` when no path bake.
 
 `BLEND_physics_blast`: ExplodeModifier inventory (`index`/`settings`); Geometry Nodes fracture is listed under scene `skipped[]` (unevaluated - no invent chunks).
 
