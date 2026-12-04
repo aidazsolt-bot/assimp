@@ -889,24 +889,35 @@ struct Lamp final : ElemBase {
     // AnimData *adt;
 
     Type type FAIL;
-    short flags;
+    short flags = 0;
+    bool hasFlags = false;
 
     // int mode;
 
-    short colormodel, totex;
-    float r, g, b, k WARN;
+    short colormodel = 0, totex = 0;
+    float r = 0.f, g = 0.f, b = 0.f, k = 0.f;
+    bool hasColor = false;
+    bool hasK = false;
     // float shdwr, shdwg, shdwb;
 
-    float energy, dist, spotsize, spotblend;
+    float energy = 0.f, dist = 0.f, spotsize = 0.f, spotblend = 0.f;
+    bool hasEnergy = false;
+    bool hasDist = false;
+    bool hasSpotSize = false;
+    bool hasSpotBlend = false;
     // float haint;
 
-    float constant_coefficient;
-    float linear_coefficient;
-    float quadratic_coefficient;
+    float constant_coefficient = 0.f;
+    float linear_coefficient = 0.f;
+    float quadratic_coefficient = 0.f;
+    bool hasAttCoeff = false;
 
-    float att1, att2;
+    float att1 = 0.f, att2 = 0.f;
+    bool hasAtt1 = false;
+    bool hasAtt2 = false;
     // struct CurveMapping *curfalloff;
-    FalloffType falloff_type;
+    FalloffType falloff_type = FalloffType_Constant;
+    bool hasFalloff = false;
 
     // float clipsta, clipend, shadspotsize;
     // float bias, soft, compressthresh;
@@ -915,8 +926,10 @@ struct Lamp final : ElemBase {
 
     // short ray_samp, ray_sampy, ray_sampz;
     // short ray_samp_type;
-    short area_shape;
-    float area_size, area_sizey, area_sizez;
+    short area_shape = 0;
+    float area_size = 0.f, area_sizey = 0.f, area_sizez = 0.f;
+    bool hasAreaShape = false;
+    bool hasAreaSize = false;
     // float adapt_thresh;
     // short ray_samp_method;
 

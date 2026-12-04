@@ -1780,24 +1780,62 @@ void Structure::Convert<Lamp>(
     int temp = 0;
     ReadField<ErrorPolicy_Fail>(temp, "type", db);
     dest.type = static_cast<Assimp::Blender::Lamp::Type>(temp);
-    ReadField<ErrorPolicy_Igno>(dest.flags, "flag", db);
+    dest.hasFlags = (Get("flag") != nullptr);
+    if (dest.hasFlags) {
+        ReadField<ErrorPolicy_Igno>(dest.flags, "flag", db);
+    }
     ReadField<ErrorPolicy_Igno>(dest.colormodel, "colormodel", db);
     ReadField<ErrorPolicy_Igno>(dest.totex, "totex", db);
-    ReadField<ErrorPolicy_Warn>(dest.r, "r", db);
-    ReadField<ErrorPolicy_Warn>(dest.g, "g", db);
-    ReadField<ErrorPolicy_Warn>(dest.b, "b", db);
-    ReadField<ErrorPolicy_Warn>(dest.k, "k", db);
-    ReadField<ErrorPolicy_Igno>(dest.energy, "energy", db);
-    ReadField<ErrorPolicy_Warn>(dest.dist, "dist", db);
-    ReadField<ErrorPolicy_Igno>(dest.spotsize, "spotsize", db);
-    ReadField<ErrorPolicy_Igno>(dest.spotblend, "spotblend", db);
-    ReadField<ErrorPolicy_Warn>(dest.constant_coefficient, "coeff_const", db);
-    ReadField<ErrorPolicy_Warn>(dest.linear_coefficient, "coeff_lin", db);
-    ReadField<ErrorPolicy_Warn>(dest.quadratic_coefficient, "coeff_quad", db);
-    ReadField<ErrorPolicy_Igno>(dest.att1, "att1", db);
-    ReadField<ErrorPolicy_Igno>(dest.att2, "att2", db);
-    ReadField<ErrorPolicy_Igno>(temp, "falloff_type", db);
-    dest.falloff_type = static_cast<Assimp::Blender::Lamp::FalloffType>(temp);
+    dest.hasColor = (Get("r") != nullptr);
+    if (dest.hasColor) {
+        ReadField<ErrorPolicy_Warn>(dest.r, "r", db);
+        ReadField<ErrorPolicy_Warn>(dest.g, "g", db);
+        ReadField<ErrorPolicy_Warn>(dest.b, "b", db);
+    }
+    dest.hasK = (Get("k") != nullptr);
+    if (dest.hasK) {
+        ReadField<ErrorPolicy_Warn>(dest.k, "k", db);
+    }
+    dest.hasEnergy = (Get("energy") != nullptr);
+    if (dest.hasEnergy) {
+        ReadField<ErrorPolicy_Igno>(dest.energy, "energy", db);
+    }
+    dest.hasDist = (Get("dist") != nullptr);
+    if (dest.hasDist) {
+        ReadField<ErrorPolicy_Warn>(dest.dist, "dist", db);
+    }
+    dest.hasSpotSize = (Get("spotsize") != nullptr);
+    if (dest.hasSpotSize) {
+        ReadField<ErrorPolicy_Igno>(dest.spotsize, "spotsize", db);
+    }
+    dest.hasSpotBlend = (Get("spotblend") != nullptr);
+    if (dest.hasSpotBlend) {
+        ReadField<ErrorPolicy_Igno>(dest.spotblend, "spotblend", db);
+    }
+    dest.hasAttCoeff = (Get("coeff_const") != nullptr) || (Get("coeff_lin") != nullptr) ||
+                       (Get("coeff_quad") != nullptr);
+    if (Get("coeff_const") != nullptr) {
+        ReadField<ErrorPolicy_Warn>(dest.constant_coefficient, "coeff_const", db);
+    }
+    if (Get("coeff_lin") != nullptr) {
+        ReadField<ErrorPolicy_Warn>(dest.linear_coefficient, "coeff_lin", db);
+    }
+    if (Get("coeff_quad") != nullptr) {
+        ReadField<ErrorPolicy_Warn>(dest.quadratic_coefficient, "coeff_quad", db);
+    }
+    dest.hasAtt1 = (Get("att1") != nullptr);
+    if (dest.hasAtt1) {
+        ReadField<ErrorPolicy_Igno>(dest.att1, "att1", db);
+    }
+    dest.hasAtt2 = (Get("att2") != nullptr);
+    if (dest.hasAtt2) {
+        ReadField<ErrorPolicy_Igno>(dest.att2, "att2", db);
+    }
+    dest.hasFalloff = (Get("falloff_type") != nullptr);
+    if (dest.hasFalloff) {
+        ReadField<ErrorPolicy_Igno>(temp, "falloff_type", db);
+        dest.falloff_type = static_cast<Assimp::Blender::Lamp::FalloffType>(temp);
+    }
     ReadField<ErrorPolicy_Igno>(dest.sun_brightness, "sun_brightness", db);
     dest.hasSunAngle = (Get("sun_angle") != nullptr);
     if (dest.hasSunAngle) {
@@ -1817,10 +1855,16 @@ void Structure::Convert<Lamp>(
     if (dest.hasMode) {
         ReadField<ErrorPolicy_Igno>(dest.mode, "mode", db);
     }
-    ReadField<ErrorPolicy_Igno>(dest.area_size, "area_size", db);
-    ReadField<ErrorPolicy_Igno>(dest.area_sizey, "area_sizey", db);
-    ReadField<ErrorPolicy_Igno>(dest.area_sizez, "area_sizez", db);
-    ReadField<ErrorPolicy_Igno>(dest.area_shape, "area_shape", db);
+    dest.hasAreaSize = (Get("area_size") != nullptr);
+    if (dest.hasAreaSize) {
+        ReadField<ErrorPolicy_Igno>(dest.area_size, "area_size", db);
+        ReadField<ErrorPolicy_Igno>(dest.area_sizey, "area_sizey", db);
+        ReadField<ErrorPolicy_Igno>(dest.area_sizez, "area_sizez", db);
+    }
+    dest.hasAreaShape = (Get("area_shape") != nullptr);
+    if (dest.hasAreaShape) {
+        ReadField<ErrorPolicy_Igno>(dest.area_shape, "area_shape", db);
+    }
     ReadFieldPtr<ErrorPolicy_Igno>(dest.nodetree, "*nodetree", db);
 
     db.reader->IncPtr(size);

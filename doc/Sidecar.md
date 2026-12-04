@@ -472,6 +472,15 @@ overwrites from Light `cycles.cast_shadow` IDProp when that **key** is Present (
 default invent). 0al14 `lights[].cycles.cast_shadow` stays when the group Present.
 MIS stays IDProp-only.
 
+**0al19 Typed `aiLight` + Lamp DNA Presence:** every `Object` with Lamp/Light data
+emits a typed `aiScene::mLights[]` entry (`mName` matches the object node) with Assimp
+fields filled from DNA when Present: `mType` (Hemi -> DIRECTIONAL), `mPosition=(0,0,0)`,
+`mDirection`/`mUp` (-Z/+Y for sun/spot/area), `mColor*` = `color*energy`, spot cones,
+area `mSize`, attenuation only when `coeff_*` SDNA Present (no dist invent). Same DNA
+also lands on `$light.blend.*` (type/energy/color/dist/spot/area/falloff/att/…) and
+`lights[]` (`lampType`, `aiType`/`aiTypeName`, `colorDiffuse`, …). Mesh Emission
+shaders stay materials, not extra `aiLight`s.
+
 ### BLEND Drivers (`BLEND_drivers`, C5)
 
 Blender Drivers live on `AnimData.drivers` (FCurve list) with `FCurve.driver` ->

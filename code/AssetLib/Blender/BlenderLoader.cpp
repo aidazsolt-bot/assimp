@@ -76,6 +76,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -3614,6 +3615,281 @@ static bool BlendLampCastShadowRna(const Assimp::Blender::Lamp *lamp,
         }
     }
     return castShadow;
+}
+
+static const char *BlendLampTypeKind(Assimp::Blender::Lamp::Type t) {
+    using Assimp::Blender::Lamp;
+    switch (t) {
+    case Lamp::Type_Local: return "point";
+    case Lamp::Type_Sun: return "sun";
+    case Lamp::Type_Spot: return "spot";
+    case Lamp::Type_Hemi: return "hemi";
+    case Lamp::Type_Area: return "area";
+    default: return nullptr;
+    }
+}
+
+static const char *BlendAiLightTypeName(aiLightSourceType t) {
+    switch (t) {
+    case aiLightSource_DIRECTIONAL: return "DIRECTIONAL";
+    case aiLightSource_POINT: return "POINT";
+    case aiLightSource_SPOT: return "SPOT";
+    case aiLightSource_AMBIENT: return "AMBIENT";
+    case aiLightSource_AREA: return "AREA";
+    default: return "UNDEFINED";
+    }
+}
+
+static const char *BlendLampFalloffKind(Assimp::Blender::Lamp::FalloffType t) {
+    using Assimp::Blender::Lamp;
+    switch (t) {
+    case Lamp::FalloffType_Constant: return "constant";
+    case Lamp::FalloffType_InvLinear: return "inverse_linear";
+    case Lamp::FalloffType_InvSquare: return "inverse_square";
+    default: return nullptr;
+    }
+}
+
+/** Fill aiLight typed fields from DNA Lamp/Light. No invent when SDNA absent. */
+static void BlendFillTypedAiLight(aiLight *out, const Assimp::Blender::Lamp *lamp) {
+    using Assimp::Blender::Lamp;
+    if (out == nullptr || lamp == nullptr) {
+        return;
+    }
+    out->mPosition = aiVector3D(0.f, 0.f, 0.f);
+    switch (lamp->type) {
+    case Lamp::Type_Local:
+        out->mType = aiLightSource_POINT;
+        break;
+    case Lamp::Type_Spot:
+        out->mType = aiLightSource_SPOT;
+        out->mDirection = aiVector3D(0.f, 0.f, -1.f);
+        out->mUp = aiVector3D(0.f, 1.f, 0.f);
+        if (lamp->hasSpotSize) {
+            const float blend = lamp->hasSpotBlend ? lamp->spotblend : 0.f;
+            out->mAngleOuterCone = lamp->spotsize;
+            out->mAngleInnerCone = lamp->spotsize * (1.0f - blend);
+        }
+        break;
+    case Lamp::Type_Sun:
+        out->mType = aiLightSource_DIRECTIONAL;
+        out->mDirection = aiVector3D(0.f, 0.f, -1.f);
+        out->mUp = aiVector3D(0.f, 1.f, 0.f);
+        break;
+    case Lamp::Type_Hemi:
+        // versioning_280 removed Hemi; files map to Sun / DIRECTIONAL.
+        out->mType = aiLightSource_DIRECTIONAL;
+        out->mDirection = aiVector3D(0.f, 0.f, -1.f);
+        out->mUp = aiVector3D(0.f, 1.f, 0.f);
+        break;
+    case Lamp::Type_Area:
+        out->mType = aiLightSource_AREA;
+        out->mDirection = aiVector3D(0.f, 0.f, -1.f);
+        out->mUp = aiVector3D(0.f, 1.f, 0.f);
+        if (lamp->hasAreaSize) {
+            if (!lamp->hasAreaShape || lamp->area_shape == 0) {
+                out->mSize = aiVector2D(lamp->area_size, lamp->area_size);
+            } else {
+                out->mSize = aiVector2D(lamp->area_size, lamp->area_sizey);
+            }
+        }
+        break;
+    default:
+        break;
+    }
+
+    if (lamp->hasColor) {
+        const float e = lamp->hasEnergy ? lamp->energy : 1.f;
+        const aiColor3D col(lamp->r * e, lamp->g * e, lamp->b * e);
+        out->mColorAmbient = col;
+        out->mColorSpecular = col;
+        out->mColorDiffuse = col;
+    }
+
+    if (lamp->hasAttCoeff) {
+        out->mAttenuationConstant = lamp->constant_coefficient;
+        out->mAttenuationLinear = lamp->linear_coefficient;
+        out->mAttenuationQuadratic = lamp->quadratic_coefficient;
+    }
+}
+
+/** DNA Lamp/Light Presence onto lights[] extras (not the shader bag). */
+static void BlendEmitLampDnaToPatch(rapidjson::Document &patch, const Assimp::Blender::Lamp *lamp,
+        const aiLight *typed, const Assimp::Blender::FileDatabase &db) {
+    using namespace Assimp::Blender;
+    using Assimp::Blender::Lamp;
+    if (lamp == nullptr) {
+        return;
+    }
+    auto &a = patch.GetAllocator();
+    if (const char *kind = BlendLampTypeKind(lamp->type)) {
+        BlendJsonAddString(patch, a, "lampType", kind);
+        BlendJsonAddString(patch, a, "type", kind);
+    }
+    BlendJsonAddInt(patch, a, "lampTypeCode", static_cast<int>(lamp->type));
+    if (typed != nullptr) {
+        BlendJsonAddInt(patch, a, "aiType", static_cast<int>(typed->mType));
+        BlendJsonAddString(patch, a, "aiTypeName", BlendAiLightTypeName(typed->mType));
+        BlendJsonAddFloat3(patch, a, "colorDiffuse", typed->mColorDiffuse.r, typed->mColorDiffuse.g,
+                typed->mColorDiffuse.b);
+        BlendJsonAddFloat3(patch, a, "colorSpecular", typed->mColorSpecular.r, typed->mColorSpecular.g,
+                typed->mColorSpecular.b);
+        BlendJsonAddFloat3(patch, a, "colorAmbient", typed->mColorAmbient.r, typed->mColorAmbient.g,
+                typed->mColorAmbient.b);
+        BlendJsonAddFloat3(patch, a, "position", typed->mPosition.x, typed->mPosition.y,
+                typed->mPosition.z);
+        if (typed->mType != aiLightSource_POINT) {
+            BlendJsonAddFloat3(patch, a, "direction", typed->mDirection.x, typed->mDirection.y,
+                    typed->mDirection.z);
+            BlendJsonAddFloat3(patch, a, "up", typed->mUp.x, typed->mUp.y, typed->mUp.z);
+        }
+        if (typed->mType == aiLightSource_SPOT) {
+            BlendJsonAddDouble(patch, a, "angleInnerCone", typed->mAngleInnerCone);
+            BlendJsonAddDouble(patch, a, "angleOuterCone", typed->mAngleOuterCone);
+        }
+        if (typed->mType == aiLightSource_AREA) {
+            BlendJsonAddFloat2(patch, a, "size", typed->mSize.x, typed->mSize.y);
+        }
+        if (lamp->hasAttCoeff) {
+            BlendJsonAddDouble(patch, a, "attenuationConstant", typed->mAttenuationConstant);
+            BlendJsonAddDouble(patch, a, "attenuationLinear", typed->mAttenuationLinear);
+            BlendJsonAddDouble(patch, a, "attenuationQuadratic", typed->mAttenuationQuadratic);
+        }
+    }
+    if (lamp->hasColor) {
+        BlendJsonAddFloat3(patch, a, "color", lamp->r, lamp->g, lamp->b);
+    }
+    if (lamp->hasEnergy) {
+        BlendJsonAddDouble(patch, a, "energy", lamp->energy);
+    }
+    if (lamp->hasK) {
+        BlendJsonAddDouble(patch, a, "k", lamp->k);
+    }
+    if (lamp->hasDist) {
+        BlendJsonAddDouble(patch, a, "dist", lamp->dist);
+    }
+    if (lamp->hasSpotSize) {
+        BlendJsonAddDouble(patch, a, "spotsize", lamp->spotsize);
+    }
+    if (lamp->hasSpotBlend) {
+        BlendJsonAddDouble(patch, a, "spotblend", lamp->spotblend);
+    }
+    if (lamp->hasFalloff) {
+        BlendJsonAddInt(patch, a, "falloffType", static_cast<int>(lamp->falloff_type));
+        if (const char *fk = BlendLampFalloffKind(lamp->falloff_type)) {
+            BlendJsonAddString(patch, a, "falloff", fk);
+        }
+    }
+    if (lamp->hasAtt1) {
+        BlendJsonAddDouble(patch, a, "att1", lamp->att1);
+    }
+    if (lamp->hasAtt2) {
+        BlendJsonAddDouble(patch, a, "att2", lamp->att2);
+    }
+    if (lamp->hasAttCoeff) {
+        BlendJsonAddDouble(patch, a, "coeffConst", lamp->constant_coefficient);
+        BlendJsonAddDouble(patch, a, "coeffLin", lamp->linear_coefficient);
+        BlendJsonAddDouble(patch, a, "coeffQuad", lamp->quadratic_coefficient);
+    }
+    if (lamp->hasAreaShape) {
+        BlendJsonAddInt(patch, a, "areaShape", lamp->area_shape);
+    }
+    if (lamp->hasAreaSize) {
+        BlendJsonAddDouble(patch, a, "areaSize", lamp->area_size);
+        BlendJsonAddDouble(patch, a, "areaSizeY", lamp->area_sizey);
+        BlendJsonAddDouble(patch, a, "areaSizeZ", lamp->area_sizez);
+    }
+    if (lamp->hasFlags) {
+        BlendJsonAddInt(patch, a, "flag", lamp->flags);
+    }
+    if (lamp->hasSunAngle) {
+        BlendJsonAddDouble(patch, a, "sunAngle", lamp->sun_angle);
+    }
+    constexpr int kLaUnnormalized = 1 << 25;
+    if (lamp->hasRadius) {
+        BlendJsonAddDouble(patch, a, "radius", lamp->radius);
+        BlendJsonAddDouble(patch, a, "shadow_soft_size", lamp->radius);
+    }
+    if (lamp->hasExposure) {
+        BlendJsonAddDouble(patch, a, "exposure", lamp->exposure);
+    }
+    if (lamp->hasMode) {
+        const bool unnormalized = (lamp->mode & kLaUnnormalized) != 0;
+        if (unnormalized || lamp->hasRadius || lamp->hasExposure) {
+            BlendJsonAddBool(patch, a, "normalize", !unnormalized);
+            BlendJsonAddBool(patch, a, "use_normalized", !unnormalized);
+        }
+        const bool castShadow = BlendLampCastShadowRna(lamp, db);
+        BlendJsonAddBool(patch, a, "cast_shadow", castShadow);
+        BlendJsonAddBool(patch, a, "use_shadow", castShadow);
+    }
+}
+
+static void BlendEmitLampNodeMeta(aiNode *node, const Assimp::Blender::Lamp *lamp,
+        const aiLight *typed, const Assimp::Blender::FileDatabase &db) {
+    using Assimp::Blender::Lamp;
+    if (node == nullptr || lamp == nullptr) {
+        return;
+    }
+    if (node->mMetaData == nullptr) {
+        node->mMetaData = new aiMetadata();
+    }
+    if (const char *kind = BlendLampTypeKind(lamp->type)) {
+        node->mMetaData->Add("$light.blend.type", aiString(kind));
+    }
+    if (typed != nullptr) {
+        node->mMetaData->Add("$light.blend.aiType", static_cast<int32_t>(typed->mType));
+    }
+    if (lamp->hasColor) {
+        node->mMetaData->Add("$light.blend.color", aiVector3D(lamp->r, lamp->g, lamp->b));
+    }
+    if (lamp->hasEnergy) {
+        node->mMetaData->Add("$light.blend.energy", lamp->energy);
+    }
+    if (lamp->hasDist) {
+        node->mMetaData->Add("$light.blend.dist", lamp->dist);
+    }
+    if (lamp->hasSpotSize) {
+        node->mMetaData->Add("$light.blend.spotsize", lamp->spotsize);
+    }
+    if (lamp->hasSpotBlend) {
+        node->mMetaData->Add("$light.blend.spotblend", lamp->spotblend);
+    }
+    if (lamp->hasFalloff) {
+        node->mMetaData->Add("$light.blend.falloffType", static_cast<int32_t>(lamp->falloff_type));
+    }
+    if (lamp->hasAtt1) {
+        node->mMetaData->Add("$light.blend.att1", lamp->att1);
+    }
+    if (lamp->hasAtt2) {
+        node->mMetaData->Add("$light.blend.att2", lamp->att2);
+    }
+    if (lamp->hasAreaSize) {
+        node->mMetaData->Add("$light.blend.areaSize", lamp->area_size);
+        node->mMetaData->Add("$light.blend.areaSizeY", lamp->area_sizey);
+    }
+    if (lamp->hasAreaShape) {
+        node->mMetaData->Add("$light.blend.areaShape", static_cast<int32_t>(lamp->area_shape));
+    }
+    if (lamp->hasSunAngle && lamp->type == Lamp::Type_Sun) {
+        node->mMetaData->Add("$light.blend.sunAngle", lamp->sun_angle);
+    }
+    constexpr int kLaUnnormalized = 1 << 25;
+    if (lamp->hasRadius) {
+        node->mMetaData->Add("$light.blend.radius", lamp->radius);
+    }
+    if (lamp->hasExposure) {
+        node->mMetaData->Add("$light.blend.exposure", lamp->exposure);
+    }
+    if (lamp->hasMode) {
+        const bool unnormalized = (lamp->mode & kLaUnnormalized) != 0;
+        if (unnormalized || lamp->hasRadius || lamp->hasExposure) {
+            node->mMetaData->Add("$light.blend.normalize", !unnormalized);
+        }
+        const bool castShadow = BlendLampCastShadowRna(lamp, db);
+        node->mMetaData->Add("$light.blend.castShadow", castShadow);
+        node->mMetaData->Add("$light.blend.useShadow", castShadow);
+    }
 }
 
 /**
@@ -12032,70 +12308,7 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
 aiLight *BlenderImporter::ConvertLight(const Scene & /*in*/, const Object *obj, const Lamp *lamp, ConversionData &conv_data) {
     std::unique_ptr<aiLight> out(new aiLight());
     out->mName = obj->id.name + 2;
-
-    switch (lamp->type) {
-    case Lamp::Type_Local:
-        out->mType = aiLightSource_POINT;
-        break;
-    case Lamp::Type_Spot:
-        out->mType = aiLightSource_SPOT;
-
-        // blender orients directional lights as facing toward -z
-        out->mDirection = aiVector3D(0.f, 0.f, -1.f);
-        out->mUp = aiVector3D(0.f, 1.f, 0.f);
-
-        out->mAngleInnerCone = lamp->spotsize * (1.0f - lamp->spotblend);
-        out->mAngleOuterCone = lamp->spotsize;
-        break;
-    case Lamp::Type_Sun:
-        out->mType = aiLightSource_DIRECTIONAL;
-
-        // blender orients directional lights as facing toward -z
-        out->mDirection = aiVector3D(0.f, 0.f, -1.f);
-        out->mUp = aiVector3D(0.f, 1.f, 0.f);
-        // DNA sun_angle (radians) — Presence only; Host sets Cycles SunLight angle.
-        if (lamp->hasSunAngle) {
-            rapidjson::Document patch;
-            patch.SetObject();
-            BlendJsonAddDouble(patch, patch.GetAllocator(), "sunAngle", lamp->sun_angle);
-            BlendJsonMergeExtraMap(conv_data.lightSidecarExtras, out->mName.C_Str(), patch);
-        }
-        break;
-
-    case Lamp::Type_Area:
-        out->mType = aiLightSource_AREA;
-
-        if (lamp->area_shape == 0) {
-            out->mSize = aiVector2D(lamp->area_size, lamp->area_size);
-        } else {
-            out->mSize = aiVector2D(lamp->area_size, lamp->area_sizey);
-        }
-
-        // blender orients directional lights as facing toward -z
-        out->mDirection = aiVector3D(0.f, 0.f, -1.f);
-        out->mUp = aiVector3D(0.f, 1.f, 0.f);
-        break;
-
-    default:
-        break;
-    }
-
-    out->mColorAmbient = aiColor3D(lamp->r, lamp->g, lamp->b) * lamp->energy;
-    out->mColorSpecular = aiColor3D(lamp->r, lamp->g, lamp->b) * lamp->energy;
-    out->mColorDiffuse = aiColor3D(lamp->r, lamp->g, lamp->b) * lamp->energy;
-
-    // If default values are supplied, compute the coefficients from light's max distance
-    // Read this: https://imdoingitwrong.wordpress.com/2011/01/31/light-attenuation/
-    //
-    if (lamp->constant_coefficient == 1.0f && lamp->linear_coefficient == 0.0f && lamp->quadratic_coefficient == 0.0f && lamp->dist > 0.0f) {
-        out->mAttenuationConstant = 1.0f;
-        out->mAttenuationLinear = 2.0f / lamp->dist;
-        out->mAttenuationQuadratic = 1.0f / (lamp->dist * lamp->dist);
-    } else {
-        out->mAttenuationConstant = lamp->constant_coefficient;
-        out->mAttenuationLinear = lamp->linear_coefficient;
-        out->mAttenuationQuadratic = lamp->quadratic_coefficient;
-    }
+    BlendFillTypedAiLight(out.get(), lamp);
 
     if (lamp->nodetree) {
         const std::string net = BlendBuildShaderNetworkJson(
@@ -12110,33 +12323,11 @@ aiLight *BlenderImporter::ConvertLight(const Scene & /*in*/, const Object *obj, 
     // Lamp/Light.cycles IDProps (MIS / portal / cast_shadow / …).
     BlendMergeEngineIdPropsOntoExtras(conv_data.lightSidecarExtras, out->mName.C_Str(), lamp->id.properties.get());
 
-    // 0al17: radius / exposure / normalize → lights[] extras (Host Cycles soft size).
-    // normalize only when modern Light fields Present or LA_UNNORMALIZED explicitly set —
-    // legacy Lamp.mode alone must not invent RNA normalize.
-    // 0al18: RNA Light.use_shadow (DNA LA_SHADOW after versioning_280/402.39).
-    // 0al14 cycles.cast_shadow stays in the IDProp bag when that group Present.
+    // 0al19: DNA Lamp/Light Presence + typed aiLight inventory on lights[].
     {
-        constexpr int kLaUnnormalized = 1 << 25; // DNA_light_types.h LA_UNNORMALIZED
         rapidjson::Document patch;
         patch.SetObject();
-        auto &a = patch.GetAllocator();
-        if (lamp->hasRadius) {
-            BlendJsonAddDouble(patch, a, "radius", lamp->radius);
-            BlendJsonAddDouble(patch, a, "shadow_soft_size", lamp->radius);
-        }
-        if (lamp->hasExposure) {
-            BlendJsonAddDouble(patch, a, "exposure", lamp->exposure);
-        }
-        if (lamp->hasMode) {
-            const bool unnormalized = (lamp->mode & kLaUnnormalized) != 0;
-            if (unnormalized || lamp->hasRadius || lamp->hasExposure) {
-                BlendJsonAddBool(patch, a, "normalize", !unnormalized);
-                BlendJsonAddBool(patch, a, "use_normalized", !unnormalized);
-            }
-            const bool castShadow = BlendLampCastShadowRna(lamp, conv_data.db);
-            BlendJsonAddBool(patch, a, "cast_shadow", castShadow);
-            BlendJsonAddBool(patch, a, "use_shadow", castShadow);
-        }
+        BlendEmitLampDnaToPatch(patch, lamp, out.get(), conv_data.db);
         if (!patch.ObjectEmpty()) {
             BlendJsonMergeExtraMap(conv_data.lightSidecarExtras, out->mName.C_Str(), patch);
         }
@@ -12748,40 +12939,7 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
                 conv_data.lights->push_back(mesh);
             }
             if (lamp != nullptr) {
-                if (lamp->hasSunAngle && lamp->type == Lamp::Type_Sun) {
-                    if (node->mMetaData == nullptr) {
-                        node->mMetaData = new aiMetadata();
-                    }
-                    node->mMetaData->Add("$light.blend.sunAngle", lamp->sun_angle);
-                }
-                // 0al17: typed meta preferred for Host bind (authoring units).
-                // 0al18: RNA use_shadow → $light.blend.castShadow / useShadow (every lamp).
-                {
-                    constexpr int kLaUnnormalized = 1 << 25;
-                    const bool unnormalized =
-                            lamp->hasMode && (lamp->mode & kLaUnnormalized) != 0;
-                    const bool emitNormalize =
-                            unnormalized || lamp->hasRadius || lamp->hasExposure;
-                    if (lamp->hasRadius || lamp->hasExposure || emitNormalize || lamp->hasMode) {
-                        if (node->mMetaData == nullptr) {
-                            node->mMetaData = new aiMetadata();
-                        }
-                        if (lamp->hasRadius) {
-                            node->mMetaData->Add("$light.blend.radius", lamp->radius);
-                        }
-                        if (lamp->hasExposure) {
-                            node->mMetaData->Add("$light.blend.exposure", lamp->exposure);
-                        }
-                        if (emitNormalize) {
-                            node->mMetaData->Add("$light.blend.normalize", !unnormalized);
-                        }
-                        if (lamp->hasMode) {
-                            const bool castShadow = BlendLampCastShadowRna(lamp, conv_data.db);
-                            node->mMetaData->Add("$light.blend.castShadow", castShadow);
-                            node->mMetaData->Add("$light.blend.useShadow", castShadow);
-                        }
-                    }
-                }
+                BlendEmitLampNodeMeta(node.get(), lamp, mesh, conv_data.db);
             }
         } break;
         case Object::Type_CAMERA: {

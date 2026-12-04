@@ -102,6 +102,15 @@ inline void BlendJsonAddDouble(rapidjson::Value &obj, rapidjson::Document::Alloc
     obj.AddMember(k, val, a);
 }
 
+inline void BlendJsonAddFloat2(rapidjson::Value &obj, rapidjson::Document::AllocatorType &a,
+        const char *key, float x, float y) {
+    rapidjson::Value arr(rapidjson::kArrayType);
+    arr.PushBack(x, a);
+    arr.PushBack(y, a);
+    rapidjson::Value k(key, a);
+    obj.AddMember(k, arr, a);
+}
+
 inline void BlendJsonAddFloat3(rapidjson::Value &obj, rapidjson::Document::AllocatorType &a,
         const char *key, float x, float y, float z) {
     rapidjson::Value arr(rapidjson::kArrayType);
