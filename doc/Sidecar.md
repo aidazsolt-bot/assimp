@@ -464,6 +464,14 @@ is DNA** `Scene.eevee` → `BLEND_scene.eevee{flag,taa_*,volumetric_*,…}` when
 Storm addon IDProp is `hydra_storm` when Present. Addon junk (blenderkit/SunPos/…) is not
 dumped.
 
+**0al18 Light RNA `use_shadow`:** when `Lamp`/`Light.mode` SDNA Present, emit
+`$light.blend.castShadow` / `$light.blend.useShadow` and `lights[].cast_shadow` /
+`lights[].use_shadow`. Value is RNA after Blender versioning, not raw bit0 alone:
+`versioning_280` `LA_SHAD_RAY` (1<<13) promotes to `LA_SHADOW`; `versioning_402.39`
+overwrites from Light `cycles.cast_shadow` IDProp when that **key** is Present (no
+default invent). 0al14 `lights[].cycles.cast_shadow` stays when the group Present.
+MIS stays IDProp-only.
+
 ### BLEND Drivers (`BLEND_drivers`, C5)
 
 Blender Drivers live on `AnimData.drivers` (FCurve list) with `FCurve.driver` ->

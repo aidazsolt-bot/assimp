@@ -939,7 +939,7 @@ struct Lamp final : ElemBase {
     /** DNA Light.exposure — strength × exp2(exposure). Absent on pre-2.8 Lamp. */
     float exposure = 0.f;
     bool hasExposure = false;
-    /** DNA Light.mode — LA_UNNORMALIZED (1<<25) → normalize=false. */
+    /** DNA Light/Lamp.mode — LA_SHADOW (1<<0), LA_UNNORMALIZED (1<<25). */
     int mode = 0;
     bool hasMode = false;
     // float sun_size;

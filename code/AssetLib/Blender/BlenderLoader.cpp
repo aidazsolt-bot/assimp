@@ -3584,6 +3584,39 @@ static bool BlendIdPropAsBool(const Assimp::Blender::IDProperty *p, bool &out) {
 }
 
 /**
+ * RNA Light.use_shadow after Blender load versioning (not raw DNA bit0 alone).
+ * versioning_280.cc !ATLEAST(280,11): LA_SHAD_RAY (1<<13) promotes to LA_SHADOW.
+ * versioning_402.cc !ATLEAST(402,39): when Light.cycles.cast_shadow IDProp is Present,
+ * that value overwrites DNA LA_SHADOW (Cycles/EEVEE unify). Key absent -> keep DNA.
+ */
+static bool BlendLampCastShadowRna(const Assimp::Blender::Lamp *lamp,
+        const Assimp::Blender::FileDatabase &db) {
+    using namespace Assimp::Blender;
+    constexpr int kLaShadow = 1 << 0;
+    constexpr int kLaShadRay = 1 << 13;
+    if (lamp == nullptr || !lamp->hasMode) {
+        return false;
+    }
+    bool castShadow = (lamp->mode & kLaShadow) != 0;
+    const int ver = db.blender_file_version;
+    const int sub = db.has_blender_file_subversion ? db.blender_file_subversion : 0;
+    if ((ver < 280 || (ver == 280 && sub < 11)) && (lamp->mode & kLaShadRay) != 0) {
+        castShadow = true;
+    }
+    if (ver < 402 || (ver == 402 && sub < 39)) {
+        const IDProperty *cycles = BlendIdPropNamedGroup(lamp->id.properties.get(), "cycles");
+        if (cycles != nullptr) {
+            const IDProperty *cs = BlendIdPropChildByName(cycles, "cast_shadow");
+            bool idp = false;
+            if (BlendIdPropAsBool(cs, idp)) {
+                castShadow = idp;
+            }
+        }
+    }
+    return castShadow;
+}
+
+/**
  * Engine / render IDProperty group whitelist (Cycles / Hydra Storm / rare eevee IDProp).
  * Addon junk (blenderkit, SunPos, …) stays out — Presence only for these names.
  */
@@ -9312,7 +9345,7 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
                 continue;
             }
             const bool alreadyScene = byName.count(cptr->id.name + 2) != 0 &&
-                    cols[byName[cptr->id.name + 2]].sceneLinked;
+                                      cols[byName[cptr->id.name + 2]].sceneLinked;
             if (alreadyScene) {
                 continue; // fully walked from master
             }
@@ -12080,6 +12113,8 @@ aiLight *BlenderImporter::ConvertLight(const Scene & /*in*/, const Object *obj, 
     // 0al17: radius / exposure / normalize → lights[] extras (Host Cycles soft size).
     // normalize only when modern Light fields Present or LA_UNNORMALIZED explicitly set —
     // legacy Lamp.mode alone must not invent RNA normalize.
+    // 0al18: RNA Light.use_shadow (DNA LA_SHADOW after versioning_280/402.39).
+    // 0al14 cycles.cast_shadow stays in the IDProp bag when that group Present.
     {
         constexpr int kLaUnnormalized = 1 << 25; // DNA_light_types.h LA_UNNORMALIZED
         rapidjson::Document patch;
@@ -12098,6 +12133,9 @@ aiLight *BlenderImporter::ConvertLight(const Scene & /*in*/, const Object *obj, 
                 BlendJsonAddBool(patch, a, "normalize", !unnormalized);
                 BlendJsonAddBool(patch, a, "use_normalized", !unnormalized);
             }
+            const bool castShadow = BlendLampCastShadowRna(lamp, conv_data.db);
+            BlendJsonAddBool(patch, a, "cast_shadow", castShadow);
+            BlendJsonAddBool(patch, a, "use_shadow", castShadow);
         }
         if (!patch.ObjectEmpty()) {
             BlendJsonMergeExtraMap(conv_data.lightSidecarExtras, out->mName.C_Str(), patch);
@@ -12717,13 +12755,14 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
                     node->mMetaData->Add("$light.blend.sunAngle", lamp->sun_angle);
                 }
                 // 0al17: typed meta preferred for Host bind (authoring units).
+                // 0al18: RNA use_shadow → $light.blend.castShadow / useShadow (every lamp).
                 {
                     constexpr int kLaUnnormalized = 1 << 25;
                     const bool unnormalized =
                             lamp->hasMode && (lamp->mode & kLaUnnormalized) != 0;
                     const bool emitNormalize =
                             unnormalized || lamp->hasRadius || lamp->hasExposure;
-                    if (lamp->hasRadius || lamp->hasExposure || emitNormalize) {
+                    if (lamp->hasRadius || lamp->hasExposure || emitNormalize || lamp->hasMode) {
                         if (node->mMetaData == nullptr) {
                             node->mMetaData = new aiMetadata();
                         }
@@ -12735,6 +12774,11 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
                         }
                         if (emitNormalize) {
                             node->mMetaData->Add("$light.blend.normalize", !unnormalized);
+                        }
+                        if (lamp->hasMode) {
+                            const bool castShadow = BlendLampCastShadowRna(lamp, conv_data.db);
+                            node->mMetaData->Add("$light.blend.castShadow", castShadow);
+                            node->mMetaData->Add("$light.blend.useShadow", castShadow);
                         }
                     }
                 }
