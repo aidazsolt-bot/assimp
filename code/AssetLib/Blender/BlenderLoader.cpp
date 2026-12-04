@@ -134,6 +134,7 @@ enum BlendShaderNodeType : short {
     kSH_NODE_TEX_BRICK = 169,
     kSH_NODE_VALTORGB = 104,
     kSH_NODE_BSDF_PRINCIPLED = 193,
+    kSH_NODE_BSDF_HAIR = 194, // legacy; modern idname ShaderNodeBsdfHair
     kSH_NODE_VOLUME_PRINCIPLED = 200,
     kSH_NODE_NORMAL_MAP = 175,
     kSH_NODE_BUMP = 170,
@@ -346,6 +347,13 @@ bool BlendNodeIsDiffuse(const Assimp::Blender::bNode &n) {
         return true;
     }
     return n.type == kSH_NODE_BSDF_DIFFUSE;
+}
+
+bool BlendNodeIsHair(const Assimp::Blender::bNode &n) {
+    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeBsdfHair") == 0) {
+        return true;
+    }
+    return n.type == kSH_NODE_BSDF_HAIR;
 }
 
 bool BlendNodeIsOutput(const Assimp::Blender::bNode &n) {
@@ -3465,6 +3473,66 @@ static const Assimp::Blender::IDProperty *BlendIdPropChildByName(const Assimp::B
     return nullptr;
 }
 
+/** Resolve named GROUP under ID.properties (root may itself be the named group). */
+static const Assimp::Blender::IDProperty *BlendIdPropNamedGroup(const Assimp::Blender::IDProperty *root,
+        const char *want) {
+    using namespace Assimp::Blender;
+    if (root == nullptr || want == nullptr || root->type != IDProperty::Type_Group) {
+        return nullptr;
+    }
+    if (std::strcmp(root->name, want) == 0) {
+        return root;
+    }
+    return BlendIdPropChildByName(root, want);
+}
+
+/** IDProperty INT/FLOAT bits → float (Blender stores floats in data.val). */
+static bool BlendIdPropAsFloat(const Assimp::Blender::IDProperty *p, float &out) {
+    using namespace Assimp::Blender;
+    if (p == nullptr) {
+        return false;
+    }
+    if (p->type == IDProperty::Type_Float) {
+        int bits = p->data.val;
+        std::memcpy(&out, &bits, sizeof(float));
+        return true;
+    }
+    if (p->type == IDProperty::Type_Int) {
+        out = static_cast<float>(p->data.val);
+        return true;
+    }
+    return false;
+}
+
+static bool BlendIdPropAsInt(const Assimp::Blender::IDProperty *p, int &out) {
+    using namespace Assimp::Blender;
+    if (p == nullptr) {
+        return false;
+    }
+    if (p->type == IDProperty::Type_Int) {
+        out = p->data.val;
+        return true;
+    }
+    if (p->type == IDProperty::Type_Float) {
+        float f = 0.f;
+        if (!BlendIdPropAsFloat(p, f)) {
+            return false;
+        }
+        out = static_cast<int>(f);
+        return true;
+    }
+    return false;
+}
+
+static bool BlendIdPropAsBool(const Assimp::Blender::IDProperty *p, bool &out) {
+    int v = 0;
+    if (!BlendIdPropAsInt(p, v)) {
+        return false;
+    }
+    out = (v != 0);
+    return true;
+}
+
 /** World Cycles sampling_method / sample_map_resolution from ID.properties (Presence). */
 static void BlendAppendWorldCyclesSampling(const Assimp::Blender::World &world, rapidjson::Value &obj,
         rapidjson::Document::AllocatorType &a) {
@@ -3505,6 +3573,118 @@ static void BlendAppendWorldCyclesSampling(const Assimp::Blender::World &world, 
     }
     if (mapRes != nullptr && mapRes->type == IDProperty::Type_Int) {
         BlendJsonAddInt(obj, a, "sampleMapResolution", mapRes->data.val);
+    }
+}
+
+/**
+ * 0al13: Pre-2.80 hair thickness from ParticleSettings.id.properties["cycles"]
+ * when DNA rad_* / shape_flag unresolved (Blender versioning_280 contract).
+ * Appends JSON fragments into partJson (leading commas).
+ */
+static void BlendAppendParticleCyclesThickness(const Assimp::Blender::ParticleSettings &p,
+        std::ostringstream &partJson) {
+    using namespace Assimp::Blender;
+    const bool needRoot = !p.hasRadRoot;
+    const bool needTip = !p.hasRadTip;
+    const bool needScale = !p.hasRadScale;
+    const bool needShape = !p.hasShape;
+    const bool needClose = !p.hasShapeFlag;
+    if (!needRoot && !needTip && !needScale && !needShape && !needClose) {
+        return;
+    }
+    const IDProperty *cycles = BlendIdPropNamedGroup(p.id.properties.get(), "cycles");
+    if (cycles == nullptr) {
+        return;
+    }
+    const IDProperty *rootW = BlendIdPropChildByName(cycles, "root_width");
+    const IDProperty *tipW = BlendIdPropChildByName(cycles, "tip_width");
+    const IDProperty *radScale = BlendIdPropChildByName(cycles, "radius_scale");
+    const IDProperty *shapeP = BlendIdPropChildByName(cycles, "shape");
+    const IDProperty *closeP = BlendIdPropChildByName(cycles, "use_closetip");
+
+    float root = 0.f, tip = 0.f, scale = 0.f, shape = 0.f;
+    const bool haveRoot = needRoot && BlendIdPropAsFloat(rootW, root);
+    const bool haveTip = needTip && BlendIdPropAsFloat(tipW, tip);
+    bool haveScale = needScale && BlendIdPropAsFloat(radScale, scale);
+    // Blender version_cycles_property_float(..., 0.01) when cycles group Present with
+    // root/tip width but radius_scale key absent — not a Host mid invent.
+    if (needScale && !haveScale && (haveRoot || haveTip || rootW != nullptr || tipW != nullptr)) {
+        scale = 0.01f;
+        haveScale = true;
+    }
+    const bool haveShape = needShape && BlendIdPropAsFloat(shapeP, shape);
+    bool closeTip = false;
+    bool haveClose = false;
+    if (needClose) {
+        if (closeP != nullptr) {
+            haveClose = BlendIdPropAsBool(closeP, closeTip);
+        } else {
+            // version_cycles_property_boolean(..., true) when cycles group Present.
+            closeTip = true;
+            haveClose = true;
+        }
+    }
+
+    if (haveRoot) {
+        partJson << ",\"rad_root\":" << root << ",\"root_radius\":" << root;
+    }
+    if (haveTip) {
+        partJson << ",\"rad_tip\":" << tip << ",\"tip_radius\":" << tip;
+    }
+    if (haveScale) {
+        partJson << ",\"rad_scale\":" << scale << ",\"radius_scale\":" << scale;
+    }
+    if (haveShape) {
+        partJson << ",\"shape\":" << shape;
+    }
+    if (haveClose && closeTip) {
+        partJson << ",\"use_close_tip\":true";
+    }
+}
+
+/**
+ * 0al13: Real CyclesCurveRenderSettings from Scene.id.properties["cycles_curves"].
+ * Distinct from DNA RenderData.hair_type (kept as hair_type / hair_type_kind only).
+ */
+static void BlendAppendSceneCyclesCurves(const Assimp::Blender::Scene &in, rapidjson::Value &obj,
+        rapidjson::Document::AllocatorType &a) {
+    using namespace Assimp::Blender;
+    const IDProperty *cc = BlendIdPropNamedGroup(in.id.properties.get(), "cycles_curves");
+    if (cc == nullptr) {
+        return;
+    }
+    const IDProperty *shape = BlendIdPropChildByName(cc, "shape");
+    if (shape != nullptr) {
+        if (shape->type == IDProperty::Type_String && !shape->str.empty()) {
+            std::string s = shape->str;
+            for (char &c : s) {
+                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
+            BlendJsonAddString(obj, a, "cycles_curves_shape", s);
+        } else {
+            int code = -1;
+            if (BlendIdPropAsInt(shape, code)) {
+                // Cycles enum_curve_shape order: RIBBONS, THICK, THICK_LINEAR.
+                const char *lab = nullptr;
+                switch (code) {
+                case 0: lab = "ribbons"; break;
+                case 1: lab = "thick"; break;
+                case 2: lab = "thick_linear"; break;
+                default: break;
+                }
+                if (lab != nullptr) {
+                    BlendJsonAddString(obj, a, "cycles_curves_shape", lab);
+                }
+            }
+        }
+    } else {
+        // RNA default='RIBBONS' when cycles_curves group Present but shape omitted.
+        BlendJsonAddString(obj, a, "cycles_curves_shape", "ribbons");
+    }
+    const IDProperty *subdiv = BlendIdPropChildByName(cc, "subdivisions");
+    int subdivVal = 0;
+    if (BlendIdPropAsInt(subdiv, subdivVal)) {
+        BlendJsonAddInt(obj, a, "cycles_curves_subdivisions", subdivVal);
     }
 }
 
@@ -4475,6 +4655,15 @@ std::string BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendShaderNetR
             nj << ",\"kind\":\"Glossy\"";
         } else if (BlendNodeIsDiffuse(*n)) {
             nj << ",\"kind\":\"Diffuse\"";
+        } else if (BlendNodeIsHair(*n)) {
+            // 0al13: Hair BSDF Component from DNA bNode.custom1 (SHD_HAIR_*).
+            nj << ",\"kind\":\"Hair\"";
+            nj << ",\"custom1\":" << static_cast<int>(n->custom1);
+            if (n->custom1 == 0) {
+                nj << ",\"component\":\"Reflection\"";
+            } else if (n->custom1 == 1) {
+                nj << ",\"component\":\"Transmission\"";
+            }
         } else if (BlendNodeIsAnyShaderOutput(*n)) {
             BlendEmitOutputPresence(nj, *n);
         } else if (BlendNodeIsAddShader(*n)) {
@@ -6740,13 +6929,13 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                 partJson << ",\"shape\":" << p.shape;
             }
             if (p.hasRadRoot) {
-                partJson << ",\"rad_root\":" << p.rad_root;
+                partJson << ",\"rad_root\":" << p.rad_root << ",\"root_radius\":" << p.rad_root;
             }
             if (p.hasRadTip) {
-                partJson << ",\"rad_tip\":" << p.rad_tip;
+                partJson << ",\"rad_tip\":" << p.rad_tip << ",\"tip_radius\":" << p.rad_tip;
             }
             if (p.hasRadScale) {
-                partJson << ",\"rad_scale\":" << p.rad_scale;
+                partJson << ",\"rad_scale\":" << p.rad_scale << ",\"radius_scale\":" << p.rad_scale;
             }
             if (p.hasShapeFlag) {
                 partJson << ",\"shape_flag\":" << static_cast<int>(p.shape_flag);
@@ -6754,6 +6943,8 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                     partJson << ",\"use_close_tip\":true";
                 }
             }
+            // 0al13: pre-2.80 cycles IDProp fill when DNA rad_* unresolved (not size invent).
+            BlendAppendParticleCyclesThickness(p, partJson);
             // 0al5: Child-Distribution DNA factors (Host expands after parents; no invent).
             if (p.hasChildtype) {
                 partJson << ",\"childtype\":" << static_cast<int>(p.childtype);
@@ -9698,7 +9889,7 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         if (!conv.worldShaderNetworkJson.empty()) {
             BlendJsonAddParsed(blendScene, sa, "worldShaderNetwork", conv.worldShaderNetworkJson);
         }
-        // Optional cycles_curves.shape stand-in from DNA RenderData.hair_type (Presence).
+        // DNA RenderData.hair_type only (strand/strip/cylinder) — not CyclesCurveRenderSettings.
         if (in.r.hasHairType) {
             BlendJsonAddInt(blendScene, sa, "hair_type", static_cast<int>(in.r.hair_type));
             const char *hairKind = nullptr;
@@ -9710,10 +9901,10 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
             }
             if (hairKind != nullptr) {
                 BlendJsonAddString(blendScene, sa, "hair_type_kind", hairKind);
-                // Host alias used in 0al6 backlog (Cycles curves shape label).
-                BlendJsonAddString(blendScene, sa, "cycles_curves_shape", hairKind);
             }
         }
+        // 0al13: real cycles_curves_shape from Scene.id.properties["cycles_curves"].
+        BlendAppendSceneCyclesCurves(in, blendScene, sa);
         {
             rapidjson::Value k("BLEND_scene", sa);
             sceneDoc.AddMember(k, blendScene, sa);

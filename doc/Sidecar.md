@@ -252,7 +252,7 @@ Fluid / smoke nodes additionally bind the visual mesh:
 
 `BLEND_modifier_curve`: CurveModifier DNA — `curveObject`, `defaxis`, optional `vgroup`.
 
-`BLEND_physics_particles`: `part_kind` from DNA `eParticleType` (`hair`, `emitter`, `fluid_spray`, …); `ren_as_kind`; `path_start`/`path_end` when SDNA present. When `phystype` SDNA present: numeric `phystype` + `phys_kind` (`newtonian`/`keyed`/`boids`/`fluid`/`no`). Hair thickness Presence when SDNA present: `rad_root`/`rad_tip`/`rad_scale`/`shape`/`shape_flag` (+ `use_close_tip` when `PART_SHAPE_CLOSE_TIP`); Cycles uses these, not `size`. **0al6** when SDNA `omat` present: numeric `omat` + `typedMaterial` = PATH object/mesh slot mat name when `omat>=1` resolves (mat ensured in typed scene even if unused on faces); **`settingsMaterial`** = ParticleSettings id when MTex maps queue the synthetic influence mat (0al4). **0al5 Child-Distribution** when SDNA present: `childtype`/`child_type`, `child_nbr`|`child_percent`, `ren_child_nbr`|`child_render_percent`, `child_flag` (+ curve/noise bools when bits set), `childrad`/`childsize`/`childrandsize`/`childflat`/`parents`/`child_seed`, `clumpfac`/`clumppow`, `kink`/`kink_kind` + `kink_amp`/`kink_freq`/`kink_shape`/…, `parting_*`/`branch_thres`/`clength`/`clength_thres`; optional `child_effect`/`child_long_hair`/`child_guide` when `flag` bits set. Host expands children after parents; no invent / no Depsgraph child paths. No invent for dust/damage (no DNA types).
+`BLEND_physics_particles`: `part_kind` from DNA `eParticleType` (`hair`, `emitter`, `fluid_spray`, …); `ren_as_kind`; `path_start`/`path_end` when SDNA present. When `phystype` SDNA present: numeric `phystype` + `phys_kind` (`newtonian`/`keyed`/`boids`/`fluid`/`no`). Hair thickness Presence when SDNA present: `rad_root`/`rad_tip`/`rad_scale`/`shape`/`shape_flag` (+ `use_close_tip` when `PART_SHAPE_CLOSE_TIP`); Cycles uses these, not `size`. **0al13:** when DNA `rad_*` unresolved, fill from `ParticleSettings.id.properties["cycles"]` (`root_width`→`rad_root`, `tip_width`→`rad_tip`, `radius_scale`→`rad_scale` or Blender default `0.01` when group Present with root/tip, `use_closetip`→`use_close_tip`) — never invent from `size`. **0al6** when SDNA `omat` present: numeric `omat` + `typedMaterial` = PATH object/mesh slot mat name when `omat>=1` resolves (mat ensured in typed scene even if unused on faces); **`settingsMaterial`** = ParticleSettings id when MTex maps queue the synthetic influence mat (0al4). **0al5 Child-Distribution** when SDNA present: `childtype`/`child_type`, `child_nbr`|`child_percent`, `ren_child_nbr`|`child_render_percent`, `child_flag` (+ curve/noise bools when bits set), `childrad`/`childsize`/`childrandsize`/`childflat`/`parents`/`child_seed`, `clumpfac`/`clumppow`, `kink`/`kink_kind` + `kink_amp`/`kink_freq`/`kink_shape`/…, `parting_*`/`branch_thres`/`clength`/`clength_thres`; optional `child_effect`/`child_long_hair`/`child_guide` when `flag` bits set. Host expands children after parents; no invent / no Depsgraph child paths. No invent for dust/damage (no DNA types).
 
 **Emitter / Force Presence (2026-11-26):** classic DNA as above. Geometry Nodes particle modifier (`NodesModifierData`): read `settings.properties` IDProperty inputs + `node_group.inputs` labels — emit `inputs{label:value}`, and when resolved: `totpart` (socket `Count`/`Amount`/`Number` only — never from `Lifetime`), `emissionDensity` (`Emission Density`), `lifetime` (`Lifetime`), `attractionStrength` + `forcefield_kind:"attraction"` (`Attraction Strength`), `gravity[]` + `phys_kind:"newtonian"` (`Gravity`). Omit keys when DNA/input missing. Host Force-Step from these keys (no Name-Score).
 
@@ -448,8 +448,12 @@ World Output with a resolved Image, Assimp embeds it as `aiTexture` and emits
 Presence: omit `worldEnv` entirely if no Image (solid Background is not a skymap).
 BI procedural `TEX_ENVMAP` without Image stays in `skipped[]` (unchanged).
 
-`BLEND_scene.hair_type` / `hair_type_kind` / `cycles_curves_shape`: DNA
-`RenderData.hair_type` Presence (`strand`/`strip`/`cylinder`) — omit when unread.
+`BLEND_scene.hair_type` / `hair_type_kind`: DNA `RenderData.hair_type`
+(`strand`/`strip`/`cylinder`) — omit when unread. **0al13:** `cycles_curves_shape` /
+`cycles_curves_subdivisions` come from `Scene.id.properties["cycles_curves"]` only
+(RNA default `ribbons` when group Present but `shape` omitted) — **not** overloaded
+from `hair_type`. Shader bag Hair BSDF: `kind:"Hair"` + `component`/`custom1` from
+`bNode.custom1` (`0=Reflection`, `1=Transmission`).
 
 ### BLEND Drivers (`BLEND_drivers`, C5)
 
