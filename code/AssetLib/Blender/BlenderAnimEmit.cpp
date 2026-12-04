@@ -9,9 +9,10 @@ Typed BLEND animation emit (Object TRS, pose, morph). MeshCache MDD is Host-only
 
 #include "BlenderAnimEmit.h"
 #include <assimp/CreateAnimMesh.h>
-#include <assimp/IOSystem.hpp>
 #include <algorithm>
+#include <assimp/IOSystem.hpp>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -19,7 +20,6 @@ Typed BLEND animation emit (Object TRS, pose, morph). MeshCache MDD is Host-only
 #include <set>
 #include <string>
 #include <unordered_map>
-#include <cstdio>
 
 using namespace Assimp;
 using namespace Assimp::Blender;
@@ -435,7 +435,7 @@ void BlendPushObjectActionAnim(std::vector<aiAnimation *> &anims, const Object &
     }
     aiAnimation *anim = new aiAnimation();
     anim->mName.Set(act.id.name[0] ? act.id.name + 2 : (obj.id.name + 2));
-    anim->mTicksPerSecond = 24.0;
+    // mTicksPerSecond: DNA RenderData.frs_sec only (ConvertBlend applies when Present).
     anim->mNumChannels = 1;
     anim->mChannels = new aiNodeAnim *[1];
     anim->mChannels[0] = channel;
@@ -760,7 +760,7 @@ void BlendPushArmatureActionAnim(std::vector<aiAnimation *> &anims, const Object
 
     aiAnimation *anim = new aiAnimation();
     anim->mName.Set(act.id.name[0] ? act.id.name + 2 : armName.c_str());
-    anim->mTicksPerSecond = 24.0;
+    // mTicksPerSecond: DNA RenderData.frs_sec only (ConvertBlend applies when Present).
     anim->mDuration = tmax;
     anim->mNumChannels = static_cast<unsigned int>(channels.size());
     anim->mChannels = new aiNodeAnim *[anim->mNumChannels];
@@ -921,8 +921,8 @@ void Assimp::Blender::BlendConvertShapeKeyAnimations(std::vector<aiAnimation *> 
                 }
                 for (std::shared_ptr<ElemBase> scur = track->strips.first; scur;) {
                     const NlaStrip *strip = (scur->dna_type == nullptr || std::strcmp(scur->dna_type, "NlaStrip") == 0) ?
-                                                   static_cast<const NlaStrip *>(scur.get()) :
-                                                   nullptr;
+                                                    static_cast<const NlaStrip *>(scur.get()) :
+                                                    nullptr;
                     if (strip == nullptr) {
                         break;
                     }
@@ -987,7 +987,7 @@ void Assimp::Blender::BlendConvertShapeKeyAnimations(std::vector<aiAnimation *> 
 
         aiAnimation *anim = new aiAnimation();
         anim->mName.Set(ref.meshName + "_ShapeKeys");
-        anim->mTicksPerSecond = 24.0;
+        // mTicksPerSecond: DNA RenderData.frs_sec only (ConvertBlend applies when Present).
         anim->mDuration = tmax;
         anim->mNumMorphMeshChannels = 1;
         anim->mMorphMeshChannels = new aiMeshMorphAnim *[1];

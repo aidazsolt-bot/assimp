@@ -3666,9 +3666,10 @@ static void BlendFillTypedAiLight(aiLight *out, const Assimp::Blender::Lamp *lam
         out->mDirection = aiVector3D(0.f, 0.f, -1.f);
         out->mUp = aiVector3D(0.f, 1.f, 0.f);
         if (lamp->hasSpotSize) {
-            const float blend = lamp->hasSpotBlend ? lamp->spotblend : 0.f;
             out->mAngleOuterCone = lamp->spotsize;
-            out->mAngleInnerCone = lamp->spotsize * (1.0f - blend);
+            if (lamp->hasSpotBlend) {
+                out->mAngleInnerCone = lamp->spotsize * (1.0f - lamp->spotblend);
+            }
         }
         break;
     case Lamp::Type_Sun:
@@ -3699,8 +3700,13 @@ static void BlendFillTypedAiLight(aiLight *out, const Assimp::Blender::Lamp *lam
     }
 
     if (lamp->hasColor) {
-        const float e = lamp->hasEnergy ? lamp->energy : 1.f;
-        const aiColor3D col(lamp->r * e, lamp->g * e, lamp->b * e);
+        float r = lamp->r, g = lamp->g, b = lamp->b;
+        if (lamp->hasEnergy) {
+            r *= lamp->energy;
+            g *= lamp->energy;
+            b *= lamp->energy;
+        }
+        const aiColor3D col(r, g, b);
         out->mColorAmbient = col;
         out->mColorSpecular = col;
         out->mColorDiffuse = col;
@@ -4180,24 +4186,12 @@ static void BlendAppendParticleCyclesThickness(const Assimp::Blender::ParticleSe
     float root = 0.f, tip = 0.f, scale = 0.f, shape = 0.f;
     const bool haveRoot = needRoot && BlendIdPropAsFloat(rootW, root);
     const bool haveTip = needTip && BlendIdPropAsFloat(tipW, tip);
-    bool haveScale = needScale && BlendIdPropAsFloat(radScale, scale);
-    // Blender version_cycles_property_float(..., 0.01) when cycles group Present with
-    // root/tip width but radius_scale key absent — not a Host mid invent.
-    if (needScale && !haveScale && (haveRoot || haveTip || rootW != nullptr || tipW != nullptr)) {
-        scale = 0.01f;
-        haveScale = true;
-    }
+    const bool haveScale = needScale && BlendIdPropAsFloat(radScale, scale);
     const bool haveShape = needShape && BlendIdPropAsFloat(shapeP, shape);
     bool closeTip = false;
     bool haveClose = false;
-    if (needClose) {
-        if (closeP != nullptr) {
-            haveClose = BlendIdPropAsBool(closeP, closeTip);
-        } else {
-            // version_cycles_property_boolean(..., true) when cycles group Present.
-            closeTip = true;
-            haveClose = true;
-        }
+    if (needClose && closeP != nullptr) {
+        haveClose = BlendIdPropAsBool(closeP, closeTip);
     }
 
     if (haveRoot) {
@@ -4252,17 +4246,11 @@ static void BlendAppendSceneCyclesCurves(const Assimp::Blender::Scene &in, rapid
                 }
             }
         }
-    } else {
-        // RNA default='RIBBONS' when cycles_curves group Present but shape omitted.
-        BlendJsonAddString(obj, a, "cycles_curves_shape", "ribbons");
     }
     const IDProperty *subdiv = BlendIdPropChildByName(cc, "subdivisions");
     int subdivVal = 0;
     if (BlendIdPropAsInt(subdiv, subdivVal)) {
         BlendJsonAddInt(obj, a, "cycles_curves_subdivisions", subdivVal);
-    } else {
-        // 0al15: RNA default=2 when cycles_curves group Present but key omitted (ribbons pattern).
-        BlendJsonAddInt(obj, a, "cycles_curves_subdivisions", 2);
     }
 }
 
@@ -5434,9 +5422,13 @@ void BlendApplyFlatToMaterial(aiMaterial *mout, const BlendShaderFlat &flat,
                          (flat.hasEmissionColor &&
                                  (flat.emissionColor[0] + flat.emissionColor[1] + flat.emissionColor[2]) > 1e-4f &&
                                  (!flat.hasEmissionStrength || flat.emissionStrength > 0.f));
-    if (hasEmit) {
-        const float s = (flat.hasEmissionStrength && flat.emissionStrength > 0.f) ? flat.emissionStrength : 1.f;
-        aiColor3D emit(flat.emissionColor[0] * s, flat.emissionColor[1] * s, flat.emissionColor[2] * s);
+    if (hasEmit && flat.hasEmissionColor) {
+        aiColor3D emit(flat.emissionColor[0], flat.emissionColor[1], flat.emissionColor[2]);
+        if (flat.hasEmissionStrength) {
+            emit.r *= flat.emissionStrength;
+            emit.g *= flat.emissionStrength;
+            emit.b *= flat.emissionStrength;
+        }
         mout->AddProperty(&emit, 1, AI_MATKEY_COLOR_EMISSIVE);
     }
     BlendAttachNodeImage(mout, flat.mapBaseColor, aiTextureType_BASE_COLOR, conv_data, matIndex, "baseColor");
@@ -10054,7 +10046,19 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         conv.textures.dismiss();
     }
 
+    bool haveFps = false;
+    float fps = 0.f;
+    if (in.r.hasFrsSec) {
+        haveFps = true;
+        if (in.r.hasFrsSecBase && in.r.frs_sec_base != 0.f) {
+            fps = in.r.frs_sec / in.r.frs_sec_base;
+        } else {
+            fps = in.r.frs_sec;
+        }
+    }
+
     // Object TRS + Armature pose.bones + ShapeKey morph + MeshCache MDD -> typed anim.
+    // mTicksPerSecond only when RenderData.frs_sec Present (no fps=24 invent).
     {
         std::vector<aiAnimation *> anims;
         Assimp::Blender::BlendConvertObjectAnimations(anims, conv);
@@ -10062,6 +10066,13 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         Assimp::Blender::BlendConvertShapeKeyAnimations(anims, conv);
         anims.insert(anims.end(), conv.pendingMeshAnims.begin(), conv.pendingMeshAnims.end());
         conv.pendingMeshAnims.clear();
+        if (haveFps) {
+            for (aiAnimation *anim : anims) {
+                if (anim != nullptr) {
+                    anim->mTicksPerSecond = fps;
+                }
+            }
+        }
         if (!anims.empty()) {
             out->mNumAnimations = static_cast<unsigned int>(anims.size());
             out->mAnimations = new aiAnimation *[out->mNumAnimations];
@@ -10082,14 +10093,6 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
     if (out->mMetaData == nullptr) {
         out->mMetaData = new aiMetadata();
     }
-    const float fpsDenom = (in.r.frs_sec_base > 0.f) ? in.r.frs_sec_base : 1.f;
-    float fps = (fpsDenom != 0.f) ? (in.r.frs_sec / fpsDenom) : in.r.frs_sec;
-    // 0al7: Mesh Cache / pointer Actions use frame keys - reject absurd DNA FPS
-    // (e.g. frs_sec/frs_sec_base ~0.0007) so Host durationSec stays sane.
-    if (!(fps >= 1.f && fps <= 1000.f)) {
-        fps = 24.f;
-    }
-    const float metersPerUnit = (in.unit.scale_length > 0.f) ? in.unit.scale_length : 1.f;
 
     // S1 mesh CustomData layers + DNA srcVert buffer (MDD / Mesh Cache bind).
     for (unsigned int mi = 0; mi < out->mNumMeshes; ++mi) {
@@ -10484,20 +10487,8 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
             const std::vector<size_t> &chs = kv.second;
             aiAnimation *anim = new aiAnimation();
             anim->mName.Set(kv.first);
-            // Frame-keyed Mesh Cache / eval_frame Actions: ticks = frames (24 or Scene FPS).
-            bool frameKeyed = false;
-            for (size_t ci : chs) {
-                const std::string &rp = conv.animPointerChannels[ci].rnaPath;
-                if (rp.find("eval_frame") != std::string::npos ||
-                        rp.find("Mesh Cache") != std::string::npos ||
-                        rp.find("mesh_cache") != std::string::npos) {
-                    frameKeyed = true;
-                    break;
-                }
-            }
-            anim->mTicksPerSecond = frameKeyed ? (fps >= 1.f ? fps : 24.0) : (fps > 0.f ? fps : 24.0);
-            if (frameKeyed && anim->mTicksPerSecond < 1.0) {
-                anim->mTicksPerSecond = 24.0;
+            if (haveFps) {
+                anim->mTicksPerSecond = fps;
             }
             anim->mNumChannels = 0;
             anim->mChannels = nullptr;
@@ -10565,7 +10556,9 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         out->mNumAnimations = baseAnim + 1u;
         aiAnimation *anim = new aiAnimation();
         anim->mName.Set("BLEND_drivers");
-        anim->mTicksPerSecond = fps > 0.f ? fps : 24.0;
+        if (haveFps) {
+            anim->mTicksPerSecond = fps;
+        }
         anim->mNumChannels = 0;
         anim->mChannels = nullptr;
         anim->mDuration = 0.0;
@@ -10748,11 +10741,19 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         }
         BlendJsonAddInt(source, sa, "formatVersion", file.file_format_version);
         BlendJsonAddInt(source, sa, "blenderFileVersion", file.blender_file_version);
-        BlendJsonAddDouble(source, sa, "metersPerUnit", metersPerUnit);
-        BlendJsonAddDouble(source, sa, "timeCodesPerSecond", fps);
-        BlendJsonAddDouble(source, sa, "framesPerSecond", fps);
-        BlendJsonAddDouble(source, sa, "startTimeCode", static_cast<double>(in.r.sfra));
-        BlendJsonAddDouble(source, sa, "endTimeCode", static_cast<double>(in.r.efra));
+        if (in.unit.hasScaleLength) {
+            BlendJsonAddDouble(source, sa, "metersPerUnit", in.unit.scale_length);
+        }
+        if (haveFps) {
+            BlendJsonAddDouble(source, sa, "timeCodesPerSecond", fps);
+            BlendJsonAddDouble(source, sa, "framesPerSecond", fps);
+        }
+        if (in.r.hasSfra) {
+            BlendJsonAddDouble(source, sa, "startTimeCode", static_cast<double>(in.r.sfra));
+        }
+        if (in.r.hasEfra) {
+            BlendJsonAddDouble(source, sa, "endTimeCode", static_cast<double>(in.r.efra));
+        }
         {
             rapidjson::Value k("source", sa);
             sceneDoc.AddMember(k, source, sa);

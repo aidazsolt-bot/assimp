@@ -2667,10 +2667,22 @@ void Structure::Convert<RenderData>(
         RenderData &dest,
         const FileDatabase &db) const {
 
-    ReadField<ErrorPolicy_Warn>(dest.sfra, "sfra", db);
-    ReadField<ErrorPolicy_Warn>(dest.efra, "efra", db);
-    ReadField<ErrorPolicy_Warn>(dest.frs_sec, "frs_sec", db);
-    ReadField<ErrorPolicy_Warn>(dest.frs_sec_base, "frs_sec_base", db);
+    dest.hasSfra = (Get("sfra") != nullptr);
+    if (dest.hasSfra) {
+        ReadField<ErrorPolicy_Warn>(dest.sfra, "sfra", db);
+    }
+    dest.hasEfra = (Get("efra") != nullptr);
+    if (dest.hasEfra) {
+        ReadField<ErrorPolicy_Warn>(dest.efra, "efra", db);
+    }
+    dest.hasFrsSec = (Get("frs_sec") != nullptr);
+    if (dest.hasFrsSec) {
+        ReadField<ErrorPolicy_Warn>(dest.frs_sec, "frs_sec", db);
+    }
+    dest.hasFrsSecBase = (Get("frs_sec_base") != nullptr);
+    if (dest.hasFrsSecBase) {
+        ReadField<ErrorPolicy_Warn>(dest.frs_sec_base, "frs_sec_base", db);
+    }
     dest.hasHairType = (Get("hair_type") != nullptr);
     if (dest.hasHairType) {
         ReadField<ErrorPolicy_Igno>(dest.hair_type, "hair_type", db);
@@ -2685,7 +2697,10 @@ void Structure::Convert<UnitSettings>(
         UnitSettings &dest,
         const FileDatabase &db) const {
 
-    ReadField<ErrorPolicy_Warn>(dest.scale_length, "scale_length", db);
+    dest.hasScaleLength = (Get("scale_length") != nullptr);
+    if (dest.hasScaleLength) {
+        ReadField<ErrorPolicy_Warn>(dest.scale_length, "scale_length", db);
+    }
 
     db.reader->IncPtr(size);
 }

@@ -2014,7 +2014,7 @@ struct ParticleSettings final : ElemBase {
             shape(0.f),
             rad_root(1.f),
             rad_tip(0.f),
-            rad_scale(0.01f),
+            rad_scale(0.f),
             shape_flag(0),
             childtype(0),
             child_flag(0),
@@ -2443,16 +2443,24 @@ struct RenderData final : ElemBase {
     int sfra WARN; ///< Start frame
     int efra WARN; ///< End frame
     float frs_sec WARN; ///< Frames per second (numerator)
-    float frs_sec_base WARN; ///< Frames per second (denominator); 0 => treat as 1
+    float frs_sec_base WARN; ///< Frames per second (denominator)
     short hair_type WARN;
+    bool hasSfra WARN;
+    bool hasEfra WARN;
+    bool hasFrsSec WARN;
+    bool hasFrsSecBase WARN;
     bool hasHairType WARN;
 
     RenderData() :
-            sfra(1),
-            efra(250),
-            frs_sec(24.f),
-            frs_sec_base(1.f),
+            sfra(0),
+            efra(0),
+            frs_sec(0.f),
+            frs_sec_base(0.f),
             hair_type(Hair_Strand),
+            hasSfra(false),
+            hasEfra(false),
+            hasFrsSec(false),
+            hasFrsSecBase(false),
             hasHairType(false) {}
 };
 
@@ -2460,9 +2468,11 @@ struct RenderData final : ElemBase {
 /** Subset of DNA UnitSettings - scale_length for metersPerUnit mapping. */
 struct UnitSettings final : ElemBase {
     float scale_length WARN;
+    bool hasScaleLength WARN;
 
     UnitSettings() :
-            scale_length(1.f) {}
+            scale_length(0.f),
+            hasScaleLength(false) {}
 };
 
 /**

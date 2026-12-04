@@ -449,11 +449,13 @@ Presence: omit `worldEnv` entirely if no Image (solid Background is not a skymap
 BI procedural `TEX_ENVMAP` without Image stays in `skipped[]` (unchanged).
 
 `BLEND_scene.hair_type` / `hair_type_kind`: DNA `RenderData.hair_type`
-(`strand`/`strip`/`cylinder`) — omit when unread. **0al13:** `cycles_curves_shape` /
-`cycles_curves_subdivisions` come from `Scene.id.properties["cycles_curves"]` only
-(RNA default `ribbons` when group Present but `shape` omitted) — **not** overloaded
-from `hair_type`. Shader bag Hair BSDF: `kind:"Hair"` + `component`/`custom1` from
-`bNode.custom1` (`0=Reflection`, `1=Transmission`).
+(`strand`/`strip`/`cylinder`) — omit when unread. **0al13 / 0al20:** `cycles_curves_shape` /
+`cycles_curves_subdivisions` come from `Scene.id.properties["cycles_curves"]` **keys**
+only — omit when the key is absent (no RNA default `ribbons` / subdiv `2`). Not
+overloaded from `hair_type`. Pre-2.80 `rad_scale` / `use_close_tip` only when the
+cycles IDProp **key** is Present (no `0.01` / `true` invent). Shader bag Hair BSDF:
+`kind:"Hair"` + `component`/`custom1` from `bNode.custom1` (`0=Reflection`,
+`1=Transmission`).
 
 **Engine IDProps / DNA (whitelist Presence):** IDProperty groups named `cycles`,
 `cycles_curves`, `cycles_visibility`, `cycles_custom`, `hydra_storm`, `eevee` dump onto
@@ -475,11 +477,17 @@ MIS stays IDProp-only.
 **0al19 Typed `aiLight` + Lamp DNA Presence:** every `Object` with Lamp/Light data
 emits a typed `aiScene::mLights[]` entry (`mName` matches the object node) with Assimp
 fields filled from DNA when Present: `mType` (Hemi -> DIRECTIONAL), `mPosition=(0,0,0)`,
-`mDirection`/`mUp` (-Z/+Y for sun/spot/area), `mColor*` = `color*energy`, spot cones,
-area `mSize`, attenuation only when `coeff_*` SDNA Present (no dist invent). Same DNA
-also lands on `$light.blend.*` (type/energy/color/dist/spot/area/falloff/att/…) and
-`lights[]` (`lampType`, `aiType`/`aiTypeName`, `colorDiffuse`, …). Mesh Emission
+`mDirection`/`mUp` (-Z/+Y for sun/spot/area), `mColor*` = `color*energy` when both
+Present, spot cones, area `mSize`, attenuation only when `coeff_*` SDNA Present (no
+dist invent). Same DNA also lands on `$light.blend.*` and `lights[]`. Mesh Emission
 shaders stay materials, not extra `aiLight`s.
+
+**0al20 Invent decommission:** omit sidecar keys when the DNA/IDProp **key** is absent.
+No RNA-default fill (`ribbons`, subdiv `2`, `rad_scale=0.01`, `use_close_tip=true`).
+No `energy=1` / `spotblend=0` / `fps=24` / `metersPerUnit=1` substitutes. Scene FPS /
+unit scale / frame range only when `RenderData` / `UnitSettings` SDNA Present.
+Typed `aiAnimation.mTicksPerSecond` uses the same DNA FPS when Present; otherwise
+left at 0 (unread), never substituted with 24.
 
 ### BLEND Drivers (`BLEND_drivers`, C5)
 
