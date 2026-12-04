@@ -3356,6 +3356,9 @@ struct BlendWorldEnvFlat {
     const Assimp::Blender::Image *img{ nullptr };
     bool hasStrength{ false };
     float strength{ 0.f };
+    /** Unlinked Background.Color (solid World IR). Omit when Color is Env-linked. */
+    bool hasColor{ false };
+    float color[4]{ 0.f, 0.f, 0.f, 1.f };
 };
 
 BlendWorldEnvFlat BlendFlattenWorldNodes(const Assimp::Blender::World &world) {
@@ -3415,6 +3418,15 @@ BlendWorldEnvFlat BlendFlattenWorldNodes(const Assimp::Blender::World &world) {
                 const bNode *src = BlendCastNode(l->fromnode.get());
                 if (src != nullptr && (BlendNodeIsTexEnvironment(*src) || BlendNodeIsTexImage(*src))) {
                     out.img = BlendNodeImage(*src);
+                }
+            } else {
+                float rgba[4] = { 0.f, 0.f, 0.f, 1.f };
+                if (BlendReadSocketColor(*sock, rgba)) {
+                    out.hasColor = true;
+                    out.color[0] = rgba[0];
+                    out.color[1] = rgba[1];
+                    out.color[2] = rgba[2];
+                    out.color[3] = rgba[3];
                 }
             }
         } else if (BlendSockNameIs(*sock, "Strength") || BlendSockNameIs(*sock, "strength")) {
@@ -3514,7 +3526,7 @@ void BlendEmitWorldEnv(const Assimp::Blender::Scene &in, Assimp::Blender::Conver
                 BlendBuildShaderNetworkJson(BlendBuildGraph(*in.world->nodetree), BlendShaderNetRoot::World);
     }
     const BlendWorldEnvFlat flat = BlendFlattenWorldNodes(*in.world);
-
+    // Equirect / solid body, and/or Cycles sampling Presence (no invent).
     std::ostringstream wj;
     wj << '{';
     bool first = true;
@@ -3546,14 +3558,26 @@ void BlendEmitWorldEnv(const Assimp::Blender::Scene &in, Assimp::Blender::Conver
             }
             sep();
             wj << "\"projection\":\"equirectangular\"";
-            if (flat.hasStrength) {
-                sep();
-                wj << "\"strength\":" << flat.strength;
-            }
+        } else {
+            // Image Present but embed failed — do not invent solid from linked Color.
+            // Still allow cycles sampling keys below if Present.
+        }
+    } else if (flat.hasColor || flat.hasStrength) {
+        // Solid Background World-IR (classroom-style: Color+Strength, no Env tex).
+        haveBody = true;
+        sep();
+        wj << "\"projection\":\"solid\"";
+        if (flat.hasColor) {
+            sep();
+            wj << "\"color\":[" << flat.color[0] << ',' << flat.color[1] << ',' << flat.color[2]
+               << ']';
         }
     }
+    if (haveBody && flat.hasStrength) {
+        sep();
+        wj << "\"strength\":" << flat.strength;
+    }
 
-    // Cycles World MIS sampling — append even when only sampling Presence (no invent of HDR).
     const size_t beforeCycles = wj.tellp();
     BlendAppendWorldCyclesSampling(*in.world, wj, first);
     const bool haveCycles = static_cast<size_t>(wj.tellp()) > beforeCycles;

@@ -910,29 +910,36 @@ bool ZTLImporter::DecodePolygroupArray(const char *buffer, size_t length, const 
 // ------------------------------------------------------------------------------------------------
 std::vector<ZTLImporter::DecodedSubTool> ZTLImporter::BuildSubTools(const char *buffer, size_t length,
         const std::vector<CodedArray> &arrays) {
+    // Geometry units are typed packets between consecutive face arrays (BLEND hull
+    // walk analogue). 4.x Adaptive Skin window is typically:
+    //   HD verts(12) -> UV(8, same N) -> optional cage verts(12) -> faces(16)
+    //   -> optional polygroups(4, N == faceCount)
+    // Face indices select the in-window vert hull with N == maxIndex+1 (else tightest
+    // N >= need) — never a global proximity search across unrelated units.
     std::vector<DecodedSubTool> tools;
     const std::vector<NameMarker> names = ScanNameMarkers(buffer, length);
     const std::vector<WorldTransform> transforms = FindWorldTransforms(buffer, length);
 
     struct VertCache {
-        const CodedArray *array = nullptr;
         std::vector<aiVector3D> verts;
         bool decoded = false;
     };
     std::unordered_map<size_t, VertCache> vertByOffset;
-    for (const CodedArray &arr : arrays) {
-        if (arr.strideBytes == 12) {
-            VertCache cache;
-            cache.array = &arr;
-            vertByOffset.emplace(arr.outerOffset, std::move(cache));
-        }
-    }
 
     size_t toolIndex = 0;
-    for (const CodedArray &faceArr : arrays) {
+    size_t prevFaceIndex = static_cast<size_t>(-1);
+    for (size_t fi = 0; fi < arrays.size(); ++fi) {
+        const CodedArray &faceArr = arrays[fi];
         if (faceArr.strideBytes != 16) {
             continue;
         }
+
+        // Unit window: coded arrays after the previous face packet and before this one.
+        // 4.x Adaptive Skin layout in that window is typically:
+        //   HD verts(12) + UV(8, same N) + optional cage verts(12) + faces(16)
+        // Face indices address the HD hull (N == maxIndex+1), not the trailing cage.
+        const size_t windowBegin = (prevFaceIndex == static_cast<size_t>(-1)) ? 0 : (prevFaceIndex + 1);
+        prevFaceIndex = fi;
 
         std::vector<uint32_t> quads;
         uint32_t faceCount = 0;
@@ -951,37 +958,48 @@ std::vector<ZTLImporter::DecodedSubTool> ZTLImporter::BuildSubTools(const char *
                 maxIndex = idx;
             }
         }
-        if (!any || maxIndex == std::numeric_limits<uint32_t>::max()) {
+        if (!any) {
             continue;
         }
         const uint32_t needVerts = maxIndex + 1;
 
-        // Prefer nearest preceding vertex array with matching count; otherwise the
-        // nearest preceding array that is large enough (ZBrush 4.0 Adaptive Skin /
-        // ZSphere exports sometimes store more points than face indices reference).
-        const CodedArray *best = nullptr;
-        const CodedArray *bestGe = nullptr;
-        for (const CodedArray &vArr : arrays) {
-            if (vArr.strideBytes != 12 || vArr.outerOffset >= faceArr.outerOffset) {
+        const CodedArray *vertArr = nullptr;
+        const CodedArray *vertExact = nullptr;
+        const CodedArray *vertGe = nullptr;
+        for (size_t k = windowBegin; k < fi; ++k) {
+            const CodedArray &a = arrays[k];
+            if (a.strideBytes != 12) {
                 continue;
             }
-            if (vArr.elementCount == needVerts) {
-                best = &vArr;
+            if (a.elementCount == needVerts) {
+                vertExact = &a; // last exact in-window (HD sits before optional cage)
             }
-            if (vArr.elementCount >= needVerts) {
-                bestGe = &vArr;
+            if (a.elementCount >= needVerts) {
+                if (vertGe == nullptr || a.elementCount < vertGe->elementCount ||
+                        (a.elementCount == vertGe->elementCount && a.outerOffset > vertGe->outerOffset)) {
+                    vertGe = &a;
+                }
             }
         }
-        if (best == nullptr) {
-            best = bestGe;
-        }
-        if (best == nullptr) {
+        vertArr = vertExact != nullptr ? vertExact : vertGe;
+        if (vertArr == nullptr) {
+            ASSIMP_LOG_WARN("ZTL: face array @", faceArr.outerOffset, " maxIndex+1=", needVerts,
+                    " has no in-window vert hull — skip unit");
             continue;
         }
 
-        VertCache &cache = vertByOffset[best->outerOffset];
+        const CodedArray *uvArr = nullptr;
+        for (size_t k = windowBegin; k < fi; ++k) {
+            const CodedArray &a = arrays[k];
+            if (a.strideBytes == 8 && a.elementCount == vertArr->elementCount &&
+                    a.outerOffset > vertArr->outerOffset) {
+                uvArr = &a;
+            }
+        }
+
+        VertCache &cache = vertByOffset[vertArr->outerOffset];
         if (!cache.decoded) {
-            if (!DecodeVertexArray(buffer, length, *best, cache.verts)) {
+            if (!DecodeVertexArray(buffer, length, *vertArr, cache.verts)) {
                 continue;
             }
             cache.decoded = true;
@@ -993,46 +1011,43 @@ std::vector<ZTLImporter::DecodedSubTool> ZTLImporter::BuildSubTools(const char *
         DecodedSubTool tool;
         {
             std::ostringstream name;
-            name << NameForOffset(names, best->outerOffset, toolIndex);
-            // Keep node/mesh names unique even when several pieces share a SubTool label.
+            name << NameForOffset(names, vertArr->outerOffset, toolIndex);
             name << "_" << toolIndex;
             tool.name = name.str();
         }
+        // Bound hull is fully decoded from PackBits. Adaptive-Skin units often store a
+        // long vert suffix past maxIndex — trim that suffix on emit only (indices stay valid).
+        // Stats keep hullVertexCount so surplus% still reflects unread *suffix*, not "unparsed TLV".
+        tool.hullVertexCount = static_cast<uint32_t>(cache.verts.size());
         tool.vertices = cache.verts;
+        if (tool.vertices.size() > needVerts) {
+            tool.vertices.resize(needVerts);
+        }
         tool.faceIndices = std::move(quads);
         tool.faceCount = faceCount;
         tool.indexedVertexCount = needVerts;
-        tool.vertexArrayOffset = best->outerOffset;
+        tool.vertexArrayOffset = vertArr->outerOffset;
         tool.faceArrayOffset = faceArr.outerOffset;
 
-        // UV array: stride 8, same count, typically between verts and faces.
-        const CodedArray *uvArr = nullptr;
-        for (const CodedArray &a : arrays) {
-            if (a.strideBytes != 8 || a.elementCount != needVerts) {
-                continue;
-            }
-            if (a.outerOffset > best->outerOffset && a.outerOffset < faceArr.outerOffset) {
-                uvArr = &a;
-            }
-        }
         if (uvArr != nullptr) {
             bool uvValid = false;
             std::vector<aiVector3D> uvs;
-            if (DecodeUvArray(buffer, length, *uvArr, uvs, uvValid) && uvValid) {
-                tool.uvs = std::move(uvs);
+            if (DecodeUvArray(buffer, length, *uvArr, uvs, uvValid) && uvValid && uvs.size() >= needVerts) {
+                tool.uvs.assign(uvs.begin(), uvs.begin() + static_cast<std::ptrdiff_t>(needVerts));
                 tool.hasValidUVs = true;
                 tool.uvArrayOffset = uvArr->outerOffset;
             }
         }
 
-        // Polygroups: stride 4, one id per face, typically immediately after the face array.
+        // Polygroups: first stride-4 after faces with N == faceCount (same unit trailer).
         const CodedArray *pgArr = nullptr;
-        for (const CodedArray &a : arrays) {
-            if (a.strideBytes != 4 || a.elementCount != faceCount) {
-                continue;
+        for (size_t k = fi + 1; k < arrays.size(); ++k) {
+            const CodedArray &next = arrays[k];
+            if (next.strideBytes == 16 || next.strideBytes == 12) {
+                break;
             }
-            if (a.outerOffset >= faceArr.outerOffset) {
-                pgArr = &a;
+            if (next.strideBytes == 4 && next.elementCount == faceCount) {
+                pgArr = &next;
                 break;
             }
         }
@@ -1044,9 +1059,8 @@ std::vector<ZTLImporter::DecodedSubTool> ZTLImporter::BuildSubTools(const char *
             }
         }
 
-        // World transform in the SubTool neighborhood (OxyBrush window).
         for (const WorldTransform &tr : transforms) {
-            if (tr.offset + 0x20000 < best->outerOffset) {
+            if (tr.offset + 0x20000 < vertArr->outerOffset) {
                 continue;
             }
             if (tr.offset > faceArr.outerOffset + 0x20000) {
@@ -1060,7 +1074,6 @@ std::vector<ZTLImporter::DecodedSubTool> ZTLImporter::BuildSubTools(const char *
             const float s = tool.transformInvScale;
             const aiVector3D t = tool.transformTranslation;
             for (aiVector3D &v : tool.vertices) {
-                // ZBrush tool space: inverse scale, then flip Y/Z for a right-handed scene.
                 v.x = (v.x - t.x) * s;
                 v.y = (-v.y - t.y) * s;
                 v.z = (-v.z - t.z) * s;
@@ -1116,8 +1129,12 @@ void ZTLImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSy
     }
     const std::vector<DecodedSubTool> subtools = BuildSubTools(buffer.data(), buffer.size(), arrays);
 
-    // Coverage: which discovered coded-array records were paired into a SubTool vs left unused
-    // (orphan Adaptive Skin / HD point buffers, rejected UV streams, unpaired faces, ...).
+    // Coverage stats (both counters are intentional Presence metrics, not "file unread"):
+    // - codedDiscard%: TLV coded-array records found by FindCodedArrays but not bound into a
+    //   SubTool (cage leftover when HD wins, rejected UV streams, HD clouds with no face unit).
+    //   Those payloads are catalogued; PackBits is only decompressed for bound hulls.
+    // - surplusVert%: within bound hulls, PackBits-decoded N minus maxIndex+1 (Adaptive-Skin
+    //   suffix trimmed on emit). Faces still use the indexed prefix fully.
     uint64_t codedBytesTotal = 0;
     uint64_t codedBytesUsed = 0;
     uint64_t codedBytesUnused = 0;
@@ -1139,7 +1156,8 @@ void ZTLImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSy
             if (t.polygroupArrayOffset != 0) {
                 usedOffsets.insert(t.polygroupArrayOffset);
             }
-            vertElementsStored += static_cast<uint64_t>(t.vertices.size());
+            // Hull size = PackBits-decoded vert array; may exceed emitted/indexed after trim.
+            vertElementsStored += static_cast<uint64_t>(t.hullVertexCount != 0 ? t.hullVertexCount : t.vertices.size());
             vertElementsIndexed += static_cast<uint64_t>(t.indexedVertexCount);
         }
         for (const CodedArray &a : arrays) {
@@ -1386,10 +1404,11 @@ void ZTLImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSy
         node->mMeshes[0] = static_cast<unsigned int>(mi);
         node->mMetaData = new aiMetadata();
         node->mMetaData->Add("ZTL_vertexCount", static_cast<uint64_t>(tool.vertices.size()));
+        node->mMetaData->Add("ZTL_hullVertexCount", static_cast<uint64_t>(tool.hullVertexCount));
         node->mMetaData->Add("ZTL_indexedVertexCount", static_cast<uint64_t>(tool.indexedVertexCount));
         node->mMetaData->Add("ZTL_surplusVertexCount",
-                static_cast<uint64_t>(tool.vertices.size() > tool.indexedVertexCount ?
-                                              tool.vertices.size() - tool.indexedVertexCount :
+                static_cast<uint64_t>(tool.hullVertexCount > tool.indexedVertexCount ?
+                                              tool.hullVertexCount - tool.indexedVertexCount :
                                               0));
         node->mMetaData->Add("ZTL_faceCount", static_cast<uint64_t>(tool.faceCount));
         node->mMetaData->Add("ZTL_triangleCount", static_cast<uint64_t>(mesh->mNumFaces));
