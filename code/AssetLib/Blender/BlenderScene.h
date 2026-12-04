@@ -205,8 +205,13 @@ struct Collection final : ElemBase {
     ListBase gobject; // CollectionObject
     ListBase children; // CollectionChild
     float instance_offset[3] WARN;
+    /** DNA Collection.flag — COLLECTION_HIDE_VIEWPORT/SELECT/RENDER (2.8+). */
+    char flag WARN;
+    bool hasFlag WARN;
 
-    Collection() {
+    Collection() :
+            flag(0),
+            hasFlag(false) {
         instance_offset[0] = instance_offset[1] = instance_offset[2] = 0.f;
     }
 };
@@ -2320,6 +2325,9 @@ struct Object final : ElemBase {
     bool hasVisibilityFlag;
     /** True when SDNA field was visibility_flag (ray-visibility bits trustworthy). */
     bool visibilityFlagIsModern;
+    /** DNA Object.lay — pre-2.8 layer bitmask (deprecated; versioning → Collections). */
+    int lay;
+    bool hasLay;
 
     Object() :
             type(Type_EMPTY),
@@ -2336,7 +2344,9 @@ struct Object final : ElemBase {
             hasColbits(false),
             visibility_flag(0),
             hasVisibilityFlag(false),
-            visibilityFlagIsModern(false) {
+            visibilityFlagIsModern(false),
+            lay(0),
+            hasLay(false) {
         // Identity parentinv / unit scale / unit quat (Blender defaults).
         for (unsigned int i = 0; i < 4; ++i) {
             for (unsigned int j = 0; j < 4; ++j) {
@@ -2360,10 +2370,38 @@ struct Base final : ElemBase {
     Base *prev WARN;
     std::shared_ptr<Base> next WARN;
     std::shared_ptr<Object> object WARN;
+    /** DNA Base.lay — pre-2.8 layer bitmask (mirrors Object.lay). */
+    int lay WARN;
+    bool hasLay WARN;
 
     Base() :
-            prev(nullptr) {
+            prev(nullptr),
+            lay(0),
+            hasLay(false) {
         // empty
+    }
+};
+
+/** DNA ColorManagedViewSettings (Scene.view_settings). */
+struct ColorManagedViewSettings final : ElemBase {
+    char look[64] WARN;
+    char view_transform[64] WARN;
+    float exposure WARN;
+    float gamma WARN;
+    bool hasLook WARN;
+    bool hasViewTransform WARN;
+    bool hasExposure WARN;
+    bool hasGamma WARN;
+
+    ColorManagedViewSettings() :
+            exposure(0.f),
+            gamma(1.f),
+            hasLook(false),
+            hasViewTransform(false),
+            hasExposure(false),
+            hasGamma(false) {
+        memset(look, 0, sizeof look);
+        memset(view_transform, 0, sizeof view_transform);
     }
 };
 
@@ -2596,10 +2634,19 @@ struct Scene final : ElemBase {
     /** DNA Scene.hydra — Present when SDNA has member. */
     SceneHydra hydra WARN;
     bool hasHydra WARN;
+    /** DNA Scene.lay — pre-2.8 visible layer bitmask. */
+    int lay WARN;
+    bool hasLay WARN;
+    /** DNA Scene.view_settings — color management display transform. */
+    ColorManagedViewSettings view_settings WARN;
+    bool hasViewSettings WARN;
 
     Scene() :
             hasEevee(false),
-            hasHydra(false) {}
+            hasHydra(false),
+            lay(0),
+            hasLay(false),
+            hasViewSettings(false) {}
 };
 
 /** DNA FileGlobal (GLOB block) — active scene + file subversion Presence. */

@@ -248,6 +248,19 @@ struct ConversionData {
     // original file data
     const FileDatabase &db;
 
+    /** 0al16: Object → collection membership + scene-draw renderable (DNA-derived). */
+    struct ObjectCollectionInfo {
+        std::vector<std::string> collections; ///< all DNA collections/groups containing object
+        std::vector<std::string> sceneCollections; ///< subset under Scene Collection tree / layers
+        bool renderable = true; ///< standalone scene draw (collection/layer algebra)
+        bool hasRenderable = false;
+        bool hasCollections = false;
+    };
+    std::unordered_map<const Object *, ObjectCollectionInfo> objectCollectionInfo;
+    /** JSON fragments built once for BLEND_scene.collections / collectionTree. */
+    std::string blendSceneCollectionsJson;
+    std::string blendSceneCollectionTreeJson;
+
     // Parallel to meshes[]: CustomData/primvar JSON for aiMeshSidecar (S1).
     std::vector<std::string> meshSidecarJson;
     /** Parallel to meshes[]: Assimp-vert -> DNA totvert index (C14/MDD bind). Empty if unresolved. */

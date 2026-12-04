@@ -9209,6 +9209,292 @@ static void BlendIndexCollections(
     }
 }
 
+/**
+ * 0al16: Build object↔collection membership, scene collectionTree, and DNA-derived
+ * `$node.blend.renderable` (versioning_280 layers→collections algebra for pre-2.8).
+ */
+static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) {
+    using namespace Assimp::Blender;
+    constexpr int kHideViewport = 1 << 0;
+    constexpr int kHideRender = 1 << 3;
+
+    struct ColRec {
+        std::string name;
+        bool hideRender = false;
+        bool hideViewport = false;
+        bool hasHideRender = false;
+        bool hasHideViewport = false;
+        bool sceneLinked = false;
+        bool fromLayer = false;
+        int layerIndex = -1;
+        std::vector<std::string> objects;
+        std::vector<std::string> children;
+    };
+    std::vector<ColRec> cols;
+    std::unordered_map<std::string, size_t> byName;
+    std::unordered_map<const Object *, ConversionData::ObjectCollectionInfo> info;
+
+    auto ensureCol = [&](const std::string &name) -> ColRec & {
+        auto it = byName.find(name);
+        if (it != byName.end()) {
+            return cols[it->second];
+        }
+        byName[name] = cols.size();
+        cols.push_back(ColRec{});
+        cols.back().name = name;
+        return cols.back();
+    };
+    auto addObjToCol = [&](ColRec &c, Object *ob, bool sceneLinked) {
+        if (ob == nullptr || ob->id.name[0] == '\0') {
+            return;
+        }
+        const std::string oname = ob->id.name + 2;
+        if (std::find(c.objects.begin(), c.objects.end(), oname) == c.objects.end()) {
+            c.objects.push_back(oname);
+        }
+        auto &oi = info[ob];
+        oi.hasCollections = true;
+        if (std::find(oi.collections.begin(), oi.collections.end(), c.name) == oi.collections.end()) {
+            oi.collections.push_back(c.name);
+        }
+        if (sceneLinked) {
+            if (std::find(oi.sceneCollections.begin(), oi.sceneCollections.end(), c.name) ==
+                    oi.sceneCollections.end()) {
+                oi.sceneCollections.push_back(c.name);
+            }
+        }
+    };
+
+    std::function<void(const std::shared_ptr<Collection> &, bool)> walkCol;
+    walkCol = [&](const std::shared_ptr<Collection> &collection, bool sceneLinked) {
+        if (!collection || collection->id.name[0] == '\0') {
+            return;
+        }
+        ColRec &c = ensureCol(collection->id.name + 2);
+        c.sceneLinked = c.sceneLinked || sceneLinked;
+        if (collection->hasFlag) {
+            c.hasHideRender = true;
+            c.hasHideViewport = true;
+            c.hideRender = (collection->flag & kHideRender) != 0;
+            c.hideViewport = (collection->flag & kHideViewport) != 0;
+        }
+        for (std::shared_ptr<CollectionObject> cur =
+                        std::static_pointer_cast<CollectionObject>(collection->gobject.first);
+                cur;
+                cur = cur->next) {
+            addObjToCol(c, cur->ob, sceneLinked);
+        }
+        for (std::shared_ptr<CollectionChild> cur =
+                        std::static_pointer_cast<CollectionChild>(collection->children.first);
+                cur;
+                cur = cur->next) {
+            if (!cur->collection || cur->collection->id.name[0] == '\0') {
+                continue;
+            }
+            const std::string childName = cur->collection->id.name + 2;
+            if (std::find(c.children.begin(), c.children.end(), childName) == c.children.end()) {
+                c.children.push_back(childName);
+            }
+            walkCol(cur->collection, sceneLinked);
+        }
+    };
+
+    // 2.8+: Scene Collection tree (scene-linked).
+    if (in.master_collection) {
+        walkCol(in.master_collection, true);
+    }
+    // All DNA Collection blocks: orphans (e.g. instance_collection targets) stay sceneLinked=false.
+    {
+        std::vector<std::shared_ptr<Collection>> allCols;
+        BlendIndexDnaStructs<Collection>(conv.db, "Collection", allCols);
+        for (const auto &cptr : allCols) {
+            if (!cptr || cptr->id.name[0] == '\0') {
+                continue;
+            }
+            const bool alreadyScene = byName.count(cptr->id.name + 2) != 0 &&
+                    cols[byName[cptr->id.name + 2]].sceneLinked;
+            if (alreadyScene) {
+                continue; // fully walked from master
+            }
+            walkCol(cptr, false);
+        }
+    }
+
+    // Pre-2.8: Scene.lay + Object.lay → Collection N (Blender versioning_280).
+    // Skip when master_collection DNA already owns the scene tree (2.8+ files).
+    if (in.hasLay && !in.master_collection) {
+        std::vector<Object *> sceneObjs;
+        for (std::shared_ptr<Base> cur = std::static_pointer_cast<Base>(in.base.first); cur;
+                cur = cur->next) {
+            if (cur->object) {
+                sceneObjs.push_back(cur->object.get());
+                // Prefer Base.lay when Object.lay unread.
+                if (!cur->object->hasLay && cur->hasLay) {
+                    cur->object->lay = cur->lay;
+                    cur->object->hasLay = true;
+                }
+            }
+        }
+        for (int layer = 0; layer < 20; ++layer) {
+            std::vector<Object *> onLayer;
+            for (Object *ob : sceneObjs) {
+                if (ob && ob->hasLay && (ob->lay & (1u << layer))) {
+                    onLayer.push_back(ob);
+                }
+            }
+            if (onLayer.empty()) {
+                continue;
+            }
+            char nameBuf[32];
+            std::snprintf(nameBuf, sizeof(nameBuf), "Collection %d", layer + 1);
+            ColRec &c = ensureCol(nameBuf);
+            c.fromLayer = true;
+            c.layerIndex = layer;
+            c.sceneLinked = true;
+            c.hasHideRender = true;
+            c.hasHideViewport = true;
+            // versioning_280: !(scene.lay & bit) → HIDE_VIEWPORT|HIDE_RENDER
+            const bool hidden = (in.lay & (1u << layer)) == 0;
+            c.hideRender = hidden;
+            c.hideViewport = hidden;
+            for (Object *ob : onLayer) {
+                addObjToCol(c, ob, true);
+            }
+        }
+        // Master synthetic tree children = layer collections that have objects.
+        if (!in.master_collection) {
+            ColRec &master = ensureCol("Scene Collection");
+            master.sceneLinked = true;
+            master.hasHideRender = true;
+            master.hasHideViewport = true;
+            master.hideRender = false;
+            master.hideViewport = false;
+            for (const ColRec &c : cols) {
+                if (c.fromLayer) {
+                    if (std::find(master.children.begin(), master.children.end(), c.name) ==
+                            master.children.end()) {
+                        master.children.push_back(c.name);
+                    }
+                }
+            }
+        }
+    }
+
+    // Legacy Groups (e.g. Particel instance_collection) — orphan, not scene draws.
+    {
+        std::vector<std::shared_ptr<Group>> groups;
+        BlendIndexDnaStructs<Group>(conv.db, "Group", groups);
+        for (const auto &g : groups) {
+            if (!g || g->id.name[0] == '\0') {
+                continue;
+            }
+            // Skip if a Collection of the same name already exists (2.8 rename).
+            const std::string gname = g->id.name + 2;
+            if (byName.count(gname) && !cols[byName[gname]].fromLayer) {
+                continue;
+            }
+            ColRec &c = ensureCol(gname);
+            c.sceneLinked = false;
+            for (std::shared_ptr<GroupObject> cur = g->gobject; cur; cur = cur->next) {
+                if (cur->ob) {
+                    addObjToCol(c, cur->ob.get(), false);
+                }
+            }
+        }
+    }
+
+    // renderable: in ≥1 scene-linked collection without hide_render.
+    for (auto &kv : info) {
+        ConversionData::ObjectCollectionInfo &oi = kv.second;
+        bool anyScene = false;
+        bool anyVisible = false;
+        for (const std::string &cn : oi.sceneCollections) {
+            auto it = byName.find(cn);
+            if (it == byName.end()) {
+                continue;
+            }
+            const ColRec &c = cols[it->second];
+            anyScene = true;
+            if (!c.hasHideRender || !c.hideRender) {
+                anyVisible = true;
+                break;
+            }
+        }
+        if (anyScene) {
+            oi.hasRenderable = true;
+            oi.renderable = anyVisible;
+        } else if (kv.first && kv.first->hasLay && in.hasLay) {
+            // Object on no scene collection but has layer bits — still use layer ∩ scene.lay.
+            oi.hasRenderable = true;
+            oi.renderable = (kv.first->lay & in.lay) != 0;
+        }
+    }
+
+    // Emit JSON fragments.
+    rapidjson::Document colsDoc;
+    colsDoc.SetArray();
+    auto &a = colsDoc.GetAllocator();
+    for (const ColRec &c : cols) {
+        if (c.name == "Scene Collection" && c.objects.empty() && !c.children.empty()) {
+            // Still emit master as tree root only via collectionTree; include in collections for flags.
+        }
+        rapidjson::Value o(rapidjson::kObjectType);
+        BlendJsonAddString(o, a, "name", c.name);
+        if (c.hasHideRender) {
+            BlendJsonAddBool(o, a, "hide_render", c.hideRender);
+        }
+        if (c.hasHideViewport) {
+            BlendJsonAddBool(o, a, "hide_viewport", c.hideViewport);
+        }
+        BlendJsonAddBool(o, a, "sceneLinked", c.sceneLinked);
+        if (c.fromLayer && c.layerIndex >= 0) {
+            BlendJsonAddInt(o, a, "layer", c.layerIndex);
+        }
+        if (!c.objects.empty()) {
+            rapidjson::Value arr(rapidjson::kArrayType);
+            for (const std::string &on : c.objects) {
+                rapidjson::Value s(on.c_str(), a);
+                arr.PushBack(s, a);
+            }
+            o.AddMember("objects", arr, a);
+        }
+        if (!c.children.empty()) {
+            rapidjson::Value arr(rapidjson::kArrayType);
+            for (const std::string &ch : c.children) {
+                rapidjson::Value s(ch.c_str(), a);
+                arr.PushBack(s, a);
+            }
+            o.AddMember("children", arr, a);
+        }
+        colsDoc.PushBack(o, a);
+    }
+    conv.blendSceneCollectionsJson = BlendJsonSerialize(colsDoc);
+
+    rapidjson::Document treeDoc;
+    treeDoc.SetArray();
+    auto &ta = treeDoc.GetAllocator();
+    if (in.master_collection && in.master_collection->id.name[0] != '\0') {
+        const std::string masterName = in.master_collection->id.name + 2;
+        auto it = byName.find(masterName);
+        if (it != byName.end()) {
+            for (const std::string &ch : cols[it->second].children) {
+                rapidjson::Value s(ch.c_str(), ta);
+                treeDoc.PushBack(s, ta);
+            }
+        }
+    } else {
+        auto it = byName.find("Scene Collection");
+        if (it != byName.end()) {
+            for (const std::string &ch : cols[it->second].children) {
+                rapidjson::Value s(ch.c_str(), ta);
+                treeDoc.PushBack(s, ta);
+            }
+        }
+    }
+    conv.blendSceneCollectionTreeJson = BlendJsonSerialize(treeDoc);
+    conv.objectCollectionInfo = std::move(info);
+}
+
 /** When DNA dup_group/instance_collection is null, bind prototypes to a owning Collection. */
 static std::string BlendResolveCollectionForPrototypes(
         const Scene &in,
@@ -9360,6 +9646,9 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
             }
         }
     }
+
+    // 0al16: collection membership / renderable / view_settings Presence (before ConvertNode).
+    BlendBuildCollectionPresence(in, conv);
 
     aiNode *root = out->mRootNode = new aiNode("<BlenderRoot>");
     // Blender 2.8+: objects live in master_collection. Hierarchy must follow Object.parent
@@ -10213,6 +10502,35 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         }
         if (in.hasHydra) {
             BlendEmitSceneHydraDna(in.hydra, blendScene, sa);
+        }
+        // 0al16: color management + collection tree / list.
+        if (in.hasViewSettings) {
+            rapidjson::Value vs(rapidjson::kObjectType);
+            if (in.view_settings.hasViewTransform && in.view_settings.view_transform[0] != '\0') {
+                BlendJsonAddString(vs, sa, "view_transform", in.view_settings.view_transform);
+            }
+            if (in.view_settings.hasLook && in.view_settings.look[0] != '\0') {
+                BlendJsonAddString(vs, sa, "look", in.view_settings.look);
+            }
+            if (in.view_settings.hasExposure) {
+                BlendJsonAddDouble(vs, sa, "exposure", in.view_settings.exposure);
+            }
+            if (in.view_settings.hasGamma) {
+                BlendJsonAddDouble(vs, sa, "gamma", in.view_settings.gamma);
+            }
+            if (!vs.ObjectEmpty()) {
+                rapidjson::Value k("view_settings", sa);
+                blendScene.AddMember(k, vs, sa);
+            }
+        }
+        if (in.hasLay) {
+            BlendJsonAddInt(blendScene, sa, "lay", in.lay);
+        }
+        if (!conv.blendSceneCollectionsJson.empty()) {
+            BlendJsonAddParsed(blendScene, sa, "collections", conv.blendSceneCollectionsJson);
+        }
+        if (!conv.blendSceneCollectionTreeJson.empty()) {
+            BlendJsonAddParsed(blendScene, sa, "collectionTree", conv.blendSceneCollectionTreeJson);
         }
         if (in.world) {
             rapidjson::Value worldEng(rapidjson::kObjectType);
@@ -12511,60 +12829,101 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
 
     // 0al15: Object hide_render / visible_* from DNA visibility_flag (or legacy restrictflag).
     // Ray-visibility bits only when modern visibility_flag SDNA; legacy uses cycles_visibility IDProp.
-    if (obj->hasVisibilityFlag) {
+    // 0al16: visibility.in_render_layer mirrors $node.blend.renderable when Present.
+    {
         using namespace Assimp::Blender;
-        // DNA_object_types.h OB_HIDE_*
-        constexpr int kHideViewport = 1 << 0;
-        constexpr int kHideSelect = 1 << 1;
-        constexpr int kHideRender = 1 << 2;
-        constexpr int kHideCamera = 1 << 3;
-        constexpr int kHideDiffuse = 1 << 4;
-        constexpr int kHideGlossy = 1 << 5;
-        constexpr int kHideTransmission = 1 << 6;
-        constexpr int kHideVolumeScatter = 1 << 7;
-        constexpr int kHideShadow = 1 << 8;
-        const int vf = obj->visibility_flag;
+        const auto colIt = conv_data.objectCollectionInfo.find(obj);
+        const ConversionData::ObjectCollectionInfo *oci =
+                (colIt != conv_data.objectCollectionInfo.end()) ? &colIt->second : nullptr;
+
         rapidjson::Document vis;
         vis.SetObject();
         auto &a = vis.GetAllocator();
-        BlendJsonAddBool(vis, a, "hide_render", (vf & kHideRender) != 0);
-        BlendJsonAddBool(vis, a, "hide_viewport", (vf & kHideViewport) != 0);
-        BlendJsonAddBool(vis, a, "hide_select", (vf & kHideSelect) != 0);
-        if (obj->visibilityFlagIsModern) {
-            // RNA visible_* = negative SDNA (bit set ⇒ not visible).
-            BlendJsonAddBool(vis, a, "visible_camera", (vf & kHideCamera) == 0);
-            BlendJsonAddBool(vis, a, "visible_diffuse", (vf & kHideDiffuse) == 0);
-            BlendJsonAddBool(vis, a, "visible_glossy", (vf & kHideGlossy) == 0);
-            BlendJsonAddBool(vis, a, "visible_transmission", (vf & kHideTransmission) == 0);
-            BlendJsonAddBool(vis, a, "visible_volume_scatter", (vf & kHideVolumeScatter) == 0);
-            BlendJsonAddBool(vis, a, "visible_shadow", (vf & kHideShadow) == 0);
-        } else {
-            // Legacy restrictflag: map Present cycles_visibility IDProp → visible_* (Presence only).
-            const IDProperty *cv = BlendIdPropNamedGroup(obj->id.properties.get(), "cycles_visibility");
-            if (cv != nullptr) {
-                auto emitVis = [&](const char *idKey, const char *outKey) {
-                    const IDProperty *ch = BlendIdPropChildByName(cv, idKey);
-                    int v = 0;
-                    if (ch != nullptr && BlendIdPropAsInt(ch, v)) {
-                        BlendJsonAddBool(vis, a, outKey, v != 0);
-                    }
-                };
-                emitVis("camera", "visible_camera");
-                emitVis("diffuse", "visible_diffuse");
-                emitVis("glossy", "visible_glossy");
-                emitVis("transmission", "visible_transmission");
-                emitVis("scatter", "visible_volume_scatter");
-                emitVis("shadow", "visible_shadow");
+        bool haveVis = false;
+
+        if (obj->hasVisibilityFlag) {
+            // DNA_object_types.h OB_HIDE_*
+            constexpr int kHideViewport = 1 << 0;
+            constexpr int kHideSelect = 1 << 1;
+            constexpr int kHideRender = 1 << 2;
+            constexpr int kHideCamera = 1 << 3;
+            constexpr int kHideDiffuse = 1 << 4;
+            constexpr int kHideGlossy = 1 << 5;
+            constexpr int kHideTransmission = 1 << 6;
+            constexpr int kHideVolumeScatter = 1 << 7;
+            constexpr int kHideShadow = 1 << 8;
+            const int vf = obj->visibility_flag;
+            BlendJsonAddBool(vis, a, "hide_render", (vf & kHideRender) != 0);
+            BlendJsonAddBool(vis, a, "hide_viewport", (vf & kHideViewport) != 0);
+            BlendJsonAddBool(vis, a, "hide_select", (vf & kHideSelect) != 0);
+            if (obj->visibilityFlagIsModern) {
+                // RNA visible_* = negative SDNA (bit set ⇒ not visible).
+                BlendJsonAddBool(vis, a, "visible_camera", (vf & kHideCamera) == 0);
+                BlendJsonAddBool(vis, a, "visible_diffuse", (vf & kHideDiffuse) == 0);
+                BlendJsonAddBool(vis, a, "visible_glossy", (vf & kHideGlossy) == 0);
+                BlendJsonAddBool(vis, a, "visible_transmission", (vf & kHideTransmission) == 0);
+                BlendJsonAddBool(vis, a, "visible_volume_scatter", (vf & kHideVolumeScatter) == 0);
+                BlendJsonAddBool(vis, a, "visible_shadow", (vf & kHideShadow) == 0);
+            } else {
+                // Legacy restrictflag: map Present cycles_visibility IDProp → visible_* (Presence only).
+                const IDProperty *cv = BlendIdPropNamedGroup(obj->id.properties.get(), "cycles_visibility");
+                if (cv != nullptr) {
+                    auto emitVis = [&](const char *idKey, const char *outKey) {
+                        const IDProperty *ch = BlendIdPropChildByName(cv, idKey);
+                        int v = 0;
+                        if (ch != nullptr && BlendIdPropAsInt(ch, v)) {
+                            BlendJsonAddBool(vis, a, outKey, v != 0);
+                        }
+                    };
+                    emitVis("camera", "visible_camera");
+                    emitVis("diffuse", "visible_diffuse");
+                    emitVis("glossy", "visible_glossy");
+                    emitVis("transmission", "visible_transmission");
+                    emitVis("scatter", "visible_volume_scatter");
+                    emitVis("shadow", "visible_shadow");
+                }
+            }
+            haveVis = true;
+            if (node->mMetaData == nullptr) {
+                node->mMetaData = new aiMetadata();
+            }
+            // Convenience bool also as typed metadata for Host hide_render skip.
+            node->mMetaData->Add("$node.blend.hideRender", (vf & kHideRender) != 0);
+        }
+
+        if (oci != nullptr && oci->hasRenderable) {
+            BlendJsonAddBool(vis, a, "in_render_layer", oci->renderable);
+            haveVis = true;
+        }
+
+        if (haveVis) {
+            if (node->mMetaData == nullptr) {
+                node->mMetaData = new aiMetadata();
+            }
+            node->mMetaData->Add("$node.blend.visibility",
+                    aiString(Assimp::Blender::BlendJsonSerialize(vis)));
+        }
+
+        // 0al16: collection membership + DNA-derived scene-draw renderable.
+        if (oci != nullptr) {
+            if (node->mMetaData == nullptr) {
+                node->mMetaData = new aiMetadata();
+            }
+            if (oci->hasCollections && !oci->collections.empty()) {
+                rapidjson::Document cols;
+                cols.SetArray();
+                auto &ca = cols.GetAllocator();
+                for (const std::string &cn : oci->collections) {
+                    rapidjson::Value s(cn.c_str(), ca);
+                    cols.PushBack(s, ca);
+                }
+                node->mMetaData->Add("$node.blend.collections",
+                        aiString(Assimp::Blender::BlendJsonSerialize(cols)));
+            }
+            if (oci->hasRenderable) {
+                node->mMetaData->Add("$node.blend.renderable", oci->renderable);
             }
         }
-        if (node->mMetaData == nullptr) {
-            node->mMetaData = new aiMetadata();
-        }
-        node->mMetaData->Add("$node.blend.visibility",
-                aiString(Assimp::Blender::BlendJsonSerialize(vis)));
-        // Convenience bool also as typed metadata for Host hide_render skip.
-        const bool hideRender = (vf & kHideRender) != 0;
-        node->mMetaData->Add("$node.blend.hideRender", hideRender);
     }
 
     return node.release();

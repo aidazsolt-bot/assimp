@@ -206,6 +206,11 @@ void Structure::Convert<Object>(
         dest.hasVisibilityFlag = true;
         dest.visibilityFlagIsModern = false;
     }
+    // 0al16: pre-2.8 layer membership (versioning_280 → Collections).
+    dest.hasLay = (Get("lay") != nullptr);
+    if (dest.hasLay) {
+        ReadField<ErrorPolicy_Igno>(dest.lay, "lay", db);
+    }
 
     db.reader->IncPtr(size);
 }
@@ -534,6 +539,11 @@ void Structure::Convert<Collection>(
     }
     if (Get("instance_offset") != nullptr) {
         ReadFieldArray<ErrorPolicy_Igno>(dest.instance_offset, "instance_offset", db);
+    }
+    // 0al16: COLLECTION_HIDE_* bits.
+    dest.hasFlag = (Get("flag") != nullptr);
+    if (dest.hasFlag) {
+        ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
     }
 
     db.reader->IncPtr(size);
@@ -1865,6 +1875,10 @@ void Structure::Convert<Base>(
         cur_dest.prev = nullptr;
 
         ReadFieldPtr<ErrorPolicy_Warn>(cur_dest.object, "*object", db);
+        cur_dest.hasLay = (Get("lay") != nullptr);
+        if (cur_dest.hasLay) {
+            ReadField<ErrorPolicy_Igno>(cur_dest.lay, "lay", db);
+        }
 
         // the return value of ReadFieldPtr indicates whether the object
         // was already cached. In this case, we don't need to resolve
@@ -2963,6 +2977,29 @@ void Structure::Convert<SceneHydra>(
 }
 
 template <>
+void Structure::Convert<ColorManagedViewSettings>(
+        ColorManagedViewSettings &dest,
+        const FileDatabase &db) const {
+    dest.hasLook = (Get("look") != nullptr);
+    if (dest.hasLook) {
+        ReadFieldArray<ErrorPolicy_Igno>(dest.look, "look", db);
+    }
+    dest.hasViewTransform = (Get("view_transform") != nullptr);
+    if (dest.hasViewTransform) {
+        ReadFieldArray<ErrorPolicy_Igno>(dest.view_transform, "view_transform", db);
+    }
+    dest.hasExposure = (Get("exposure") != nullptr);
+    if (dest.hasExposure) {
+        ReadField<ErrorPolicy_Igno>(dest.exposure, "exposure", db);
+    }
+    dest.hasGamma = (Get("gamma") != nullptr);
+    if (dest.hasGamma) {
+        ReadField<ErrorPolicy_Igno>(dest.gamma, "gamma", db);
+    }
+    db.reader->IncPtr(size);
+}
+
+template <>
 void Structure::Convert<Scene>(
         Scene &dest,
         const FileDatabase &db) const {
@@ -2983,6 +3020,15 @@ void Structure::Convert<Scene>(
     dest.hasHydra = (Get("hydra") != nullptr);
     if (dest.hasHydra) {
         ReadField<ErrorPolicy_Igno>(dest.hydra, "hydra", db);
+    }
+    // 0al16: pre-2.8 Scene.lay + ColorManagedViewSettings.
+    dest.hasLay = (Get("lay") != nullptr);
+    if (dest.hasLay) {
+        ReadField<ErrorPolicy_Igno>(dest.lay, "lay", db);
+    }
+    dest.hasViewSettings = (Get("view_settings") != nullptr);
+    if (dest.hasViewSettings) {
+        ReadField<ErrorPolicy_Igno>(dest.view_settings, "view_settings", db);
     }
 
     db.reader->IncPtr(size);
@@ -3334,6 +3380,8 @@ void DNA::RegisterConverters() {
     converters["Sculpt"] = DNA::FactoryPair(&Structure::Allocate<Sculpt>, &Structure::Convert<Sculpt>);
     converters["ToolSettings"] = DNA::FactoryPair(&Structure::Allocate<ToolSettings>, &Structure::Convert<ToolSettings>);
     converters["Scene"] = DNA::FactoryPair(&Structure::Allocate<Scene>, &Structure::Convert<Scene>);
+    converters["ColorManagedViewSettings"] = DNA::FactoryPair(
+            &Structure::Allocate<ColorManagedViewSettings>, &Structure::Convert<ColorManagedViewSettings>);
     converters["FileGlobal"] = DNA::FactoryPair(&Structure::Allocate<FileGlobal>, &Structure::Convert<FileGlobal>);
     converters["Library"] = DNA::FactoryPair(&Structure::Allocate<Library>, &Structure::Convert<Library>);
     converters["Tex"] = DNA::FactoryPair(&Structure::Allocate<Tex>, &Structure::Convert<Tex>);

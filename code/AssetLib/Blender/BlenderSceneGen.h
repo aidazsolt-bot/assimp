@@ -446,6 +446,11 @@ void Structure::Convert<SceneHydra>(
         const FileDatabase &db) const;
 
 template <>
+void Structure::Convert<ColorManagedViewSettings>(
+        ColorManagedViewSettings &dest,
+        const FileDatabase &db) const;
+
+template <>
 void Structure::Convert<MLoopCol>(
         MLoopCol &dest,
         const FileDatabase &db) const;
