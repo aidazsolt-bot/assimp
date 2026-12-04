@@ -52,6 +52,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BlenderBMesh.h"
 #include "BlenderCustomData.h"
 #include "BlenderIntermediate.h"
+#include "BlenderJsonEmit.h"
 #include "BlenderMeshAttributes.h"
 #include "BlenderModifier.h"
 #include "BlenderPath.h"
@@ -3465,14 +3466,9 @@ static const Assimp::Blender::IDProperty *BlendIdPropChildByName(const Assimp::B
 }
 
 /** World Cycles sampling_method / sample_map_resolution from ID.properties (Presence). */
-static void BlendAppendWorldCyclesSampling(const Assimp::Blender::World &world, std::ostringstream &wj, bool &first) {
+static void BlendAppendWorldCyclesSampling(const Assimp::Blender::World &world, rapidjson::Value &obj,
+        rapidjson::Document::AllocatorType &a) {
     using namespace Assimp::Blender;
-    auto sep = [&]() {
-        if (!first) {
-            wj << ',';
-        }
-        first = false;
-    };
     const IDProperty *root = world.id.properties.get();
     if (root == nullptr) {
         return;
@@ -3504,13 +3500,11 @@ static void BlendAppendWorldCyclesSampling(const Assimp::Blender::World &world, 
             }
         }
         if (label != nullptr) {
-            sep();
-            wj << "\"samplingMethod\":\"" << label << '"';
+            BlendJsonAddString(obj, a, "samplingMethod", label);
         }
     }
     if (mapRes != nullptr && mapRes->type == IDProperty::Type_Int) {
-        sep();
-        wj << "\"sampleMapResolution\":" << mapRes->data.val;
+        BlendJsonAddInt(obj, a, "sampleMapResolution", mapRes->data.val);
     }
 }
 
@@ -3526,16 +3520,10 @@ void BlendEmitWorldEnv(const Assimp::Blender::Scene &in, Assimp::Blender::Conver
                 BlendBuildShaderNetworkJson(BlendBuildGraph(*in.world->nodetree), BlendShaderNetRoot::World);
     }
     const BlendWorldEnvFlat flat = BlendFlattenWorldNodes(*in.world);
-    // Equirect / solid body, and/or Cycles sampling Presence (no invent).
-    std::ostringstream wj;
-    wj << '{';
-    bool first = true;
-    auto sep = [&]() {
-        if (!first) {
-            wj << ',';
-        }
-        first = false;
-    };
+    // Equirect / solid body, and/or Cycles sampling Presence (no invent) — RapidJSON emit.
+    rapidjson::Document doc;
+    doc.SetObject();
+    auto &a = doc.GetAllocator();
 
     bool haveBody = false;
     if (flat.img != nullptr) {
@@ -3545,19 +3533,16 @@ void BlendEmitWorldEnv(const Assimp::Blender::Scene &in, Assimp::Blender::Conver
             haveBody = true;
             const char *disp = BlendImageDisplayPath(flat.img);
             if (flat.img->name[0] != '\0') {
-                sep();
-                wj << "\"image\":\"" << BlendJsonEscape(flat.img->name + 2) << '"';
+                BlendJsonAddString(doc, a, "image", flat.img->name + 2);
             }
             if (disp != nullptr && disp[0] != '\0') {
-                sep();
-                wj << "\"path\":\"" << BlendJsonEscape(disp) << '"';
+                BlendJsonAddString(doc, a, "path", disp);
             }
             if (embedIndex >= 0) {
-                sep();
-                wj << "\"embed\":\"*" << embedIndex << '"';
+                const std::string emb = std::string("*") + std::to_string(embedIndex);
+                BlendJsonAddString(doc, a, "embed", emb);
             }
-            sep();
-            wj << "\"projection\":\"equirectangular\"";
+            BlendJsonAddString(doc, a, "projection", "equirectangular");
         } else {
             // Image Present but embed failed — do not invent solid from linked Color.
             // Still allow cycles sampling keys below if Present.
@@ -3565,27 +3550,22 @@ void BlendEmitWorldEnv(const Assimp::Blender::Scene &in, Assimp::Blender::Conver
     } else if (flat.hasColor || flat.hasStrength) {
         // Solid Background World-IR (classroom-style: Color+Strength, no Env tex).
         haveBody = true;
-        sep();
-        wj << "\"projection\":\"solid\"";
+        BlendJsonAddString(doc, a, "projection", "solid");
         if (flat.hasColor) {
-            sep();
-            wj << "\"color\":[" << flat.color[0] << ',' << flat.color[1] << ',' << flat.color[2]
-               << ']';
+            BlendJsonAddFloat3(doc, a, "color", flat.color[0], flat.color[1], flat.color[2]);
         }
     }
     if (haveBody && flat.hasStrength) {
-        sep();
-        wj << "\"strength\":" << flat.strength;
+        BlendJsonAddDouble(doc, a, "strength", flat.strength);
     }
 
-    const size_t beforeCycles = wj.tellp();
-    BlendAppendWorldCyclesSampling(*in.world, wj, first);
-    const bool haveCycles = static_cast<size_t>(wj.tellp()) > beforeCycles;
+    const rapidjson::SizeType beforeCycles = doc.MemberCount();
+    BlendAppendWorldCyclesSampling(*in.world, doc, a);
+    const bool haveCycles = doc.MemberCount() > beforeCycles;
     if (!haveBody && !haveCycles) {
         return;
     }
-    wj << '}';
-    conv.worldEnvJson = wj.str();
+    conv.worldEnvJson = BlendJsonSerialize(doc);
 }
 
 void BlendEmitLineStyleNetworks(Assimp::Blender::ConversionData &conv) {
@@ -3627,10 +3607,12 @@ void BlendEmitLineStyleNetworks(Assimp::Blender::ConversionData &conv) {
         if (net.empty()) {
             continue;
         }
-        std::ostringstream lj;
         const char *lsName = (ls->id.name[0] != '\0' && ls->id.name[2] != '\0') ? ls->id.name + 2 : ls->id.name;
-        lj << "{\"name\":\"" << BlendJsonEscape(lsName) << "\",\"BLEND_shader_network\":" << net << '}';
-        conv.lineStyleJsonEntries.push_back(lj.str());
+        rapidjson::Document lj;
+        lj.SetObject();
+        BlendJsonAddString(lj, lj.GetAllocator(), "name", lsName);
+        BlendJsonAddParsed(lj, lj.GetAllocator(), "BLEND_shader_network", net);
+        conv.lineStyleJsonEntries.push_back(BlendJsonSerialize(lj));
     }
 }
 
@@ -9638,31 +9620,6 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         AttachAnimationSidecar(out, baseAnim, asc);
     }
 
-    std::ostringstream json;
-    json.setf(std::ios::fixed);
-    json.precision(9);
-    json << "{\"schemaVersion\":1,\"source\":{"
-         << "\"format\":\"blend\"";
-    if (blenderVersion != nullptr && blenderVersion[0] != '\0') {
-        json << ",\"generator\":\"Blender " << blenderVersion << '"';
-        out->mMetaData->Add(AI_METADATA_SOURCE_FORMAT_VERSION, aiString(blenderVersion));
-        std::string generator = std::string("Blender ") + blenderVersion;
-        out->mMetaData->Add(AI_METADATA_SOURCE_GENERATOR, aiString(generator));
-    }
-    json << ",\"formatVersion\":" << file.file_format_version
-         << ",\"blenderFileVersion\":" << file.blender_file_version
-         << ",\"metersPerUnit\":" << metersPerUnit
-         << ",\"timeCodesPerSecond\":" << fps
-         << ",\"framesPerSecond\":" << fps
-         << ",\"startTimeCode\":" << static_cast<double>(in.r.sfra)
-         << ",\"endTimeCode\":" << static_cast<double>(in.r.efra)
-         << '}';
-    // Optional BLEND_file bag for host logs (container honesty)
-    json << ",\"BLEND_file\":{"
-         << "\"formatVersion\":" << file.file_format_version
-         << ",\"blenderFileVersion\":" << file.blender_file_version
-         << '}';
-
     // Scene DNA already loaded: active camera / world (Presence - no invent).
     const char *sceneCameraName = nullptr;
     int sceneCameraIndex = -1;
@@ -9675,43 +9632,68 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
             }
         }
     }
-    json << ",\"BLEND_scene\":{";
+
+    // Scene sidecar root — RapidJSON Writer (escape / commas / nesting).
+    // Nested bags still authored elsewhere may arrive as JSON strings and are parsed in.
+    rapidjson::Document sceneDoc;
+    sceneDoc.SetObject();
+    auto &sa = sceneDoc.GetAllocator();
+    BlendJsonAddInt(sceneDoc, sa, "schemaVersion", 1);
+
     {
-        bool sfirst = true;
-        auto ssep = [&]() {
-            if (!sfirst) {
-                json << ',';
-            }
-            sfirst = false;
-        };
+        rapidjson::Value source(rapidjson::kObjectType);
+        BlendJsonAddString(source, sa, "format", "blend");
+        if (blenderVersion != nullptr && blenderVersion[0] != '\0') {
+            const std::string generator = std::string("Blender ") + blenderVersion;
+            BlendJsonAddString(source, sa, "generator", generator);
+            out->mMetaData->Add(AI_METADATA_SOURCE_FORMAT_VERSION, aiString(blenderVersion));
+            out->mMetaData->Add(AI_METADATA_SOURCE_GENERATOR, aiString(generator));
+        }
+        BlendJsonAddInt(source, sa, "formatVersion", file.file_format_version);
+        BlendJsonAddInt(source, sa, "blenderFileVersion", file.blender_file_version);
+        BlendJsonAddDouble(source, sa, "metersPerUnit", metersPerUnit);
+        BlendJsonAddDouble(source, sa, "timeCodesPerSecond", fps);
+        BlendJsonAddDouble(source, sa, "framesPerSecond", fps);
+        BlendJsonAddDouble(source, sa, "startTimeCode", static_cast<double>(in.r.sfra));
+        BlendJsonAddDouble(source, sa, "endTimeCode", static_cast<double>(in.r.efra));
+        {
+            rapidjson::Value k("source", sa);
+            sceneDoc.AddMember(k, source, sa);
+        }
+    }
+
+    {
+        // Optional BLEND_file bag for host logs (container honesty)
+        rapidjson::Value bf(rapidjson::kObjectType);
+        BlendJsonAddInt(bf, sa, "formatVersion", file.file_format_version);
+        BlendJsonAddInt(bf, sa, "blenderFileVersion", file.blender_file_version);
+        rapidjson::Value k("BLEND_file", sa);
+        sceneDoc.AddMember(k, bf, sa);
+    }
+
+    {
+        rapidjson::Value blendScene(rapidjson::kObjectType);
         if (in.id.name[0] != '\0') {
-            ssep();
-            json << "\"name\":\"" << BlendJsonEscape(in.id.name + 2) << '"';
+            BlendJsonAddString(blendScene, sa, "name", in.id.name + 2);
         }
         if (sceneCameraName != nullptr) {
-            ssep();
-            json << "\"camera\":\"" << BlendJsonEscape(sceneCameraName) << '"';
+            BlendJsonAddString(blendScene, sa, "camera", sceneCameraName);
             if (sceneCameraIndex >= 0) {
-                ssep();
-                json << "\"cameraIndex\":" << sceneCameraIndex;
+                BlendJsonAddInt(blendScene, sa, "cameraIndex", sceneCameraIndex);
             }
         }
         if (in.world && in.world->id.name[0] != '\0') {
-            ssep();
-            json << "\"world\":\"" << BlendJsonEscape(in.world->id.name + 2) << '"';
+            BlendJsonAddString(blendScene, sa, "world", in.world->id.name + 2);
         }
         if (!conv.worldEnvJson.empty()) {
-            ssep();
-            json << "\"worldEnv\":" << conv.worldEnvJson;
+            BlendJsonAddParsed(blendScene, sa, "worldEnv", conv.worldEnvJson);
         }
         if (!conv.worldShaderNetworkJson.empty()) {
-            ssep();
-            json << "\"worldShaderNetwork\":" << conv.worldShaderNetworkJson;
+            BlendJsonAddParsed(blendScene, sa, "worldShaderNetwork", conv.worldShaderNetworkJson);
         }
         // Optional cycles_curves.shape stand-in from DNA RenderData.hair_type (Presence).
         if (in.r.hasHairType) {
-            ssep();
-            json << "\"hair_type\":" << static_cast<int>(in.r.hair_type);
+            BlendJsonAddInt(blendScene, sa, "hair_type", static_cast<int>(in.r.hair_type));
             const char *hairKind = nullptr;
             switch (in.r.hair_type) {
             case RenderData::Hair_Strand: hairKind = "strand"; break;
@@ -9720,78 +9702,119 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
             default: break;
             }
             if (hairKind != nullptr) {
-                ssep();
-                json << "\"hair_type_kind\":\"" << hairKind << '"';
+                BlendJsonAddString(blendScene, sa, "hair_type_kind", hairKind);
                 // Host alias used in 0al6 backlog (Cycles curves shape label).
-                ssep();
-                json << "\"cycles_curves_shape\":\"" << hairKind << '"';
+                BlendJsonAddString(blendScene, sa, "cycles_curves_shape", hairKind);
             }
         }
+        {
+            rapidjson::Value k("BLEND_scene", sa);
+            sceneDoc.AddMember(k, blendScene, sa);
+        }
     }
-    json << '}';
 
     // S4 cameras / lights (typed already; bag for host inject inventory)
-    json << ",\"cameras\":[";
-    for (unsigned int ci = 0; ci < out->mNumCameras; ++ci) {
-        if (ci) {
-            json << ',';
+    {
+        rapidjson::Value cameras(rapidjson::kArrayType);
+        for (unsigned int ci = 0; ci < out->mNumCameras; ++ci) {
+            const char *cname = out->mCameras[ci]->mName.C_Str();
+            rapidjson::Value cam(rapidjson::kObjectType);
+            BlendJsonAddUint(cam, sa, "index", ci);
+            BlendJsonAddString(cam, sa, "name", cname);
+            if (sceneCameraName != nullptr && std::strcmp(cname, sceneCameraName) == 0) {
+                BlendJsonAddBool(cam, sa, "sceneCamera", true);
+            }
+            const auto itEx = conv.cameraSidecarExtras.find(cname);
+            if (itEx != conv.cameraSidecarExtras.end() && !itEx->second.empty()) {
+                BlendJsonMergeExtras(cam, sa, itEx->second);
+            }
+            cameras.PushBack(cam, sa);
         }
-        const char *cname = out->mCameras[ci]->mName.C_Str();
-        json << "{\"index\":" << ci << ",\"name\":\"" << BlendJsonEscape(cname) << '"';
-        if (sceneCameraName != nullptr && std::strcmp(cname, sceneCameraName) == 0) {
-            json << ",\"sceneCamera\":true";
+        {
+            rapidjson::Value k("cameras", sa);
+            sceneDoc.AddMember(k, cameras, sa);
         }
-        const auto itEx = conv.cameraSidecarExtras.find(cname);
-        if (itEx != conv.cameraSidecarExtras.end() && !itEx->second.empty()) {
-            json << ',' << itEx->second;
-        }
-        json << '}';
     }
-    json << "],\"lights\":[";
-    for (unsigned int li = 0; li < out->mNumLights; ++li) {
-        if (li) {
-            json << ',';
+    {
+        rapidjson::Value lights(rapidjson::kArrayType);
+        for (unsigned int li = 0; li < out->mNumLights; ++li) {
+            rapidjson::Value light(rapidjson::kObjectType);
+            BlendJsonAddUint(light, sa, "index", li);
+            BlendJsonAddString(light, sa, "name", out->mLights[li]->mName.C_Str());
+            const auto itL = conv.lightSidecarExtras.find(out->mLights[li]->mName.C_Str());
+            if (itL != conv.lightSidecarExtras.end() && !itL->second.empty()) {
+                BlendJsonMergeExtras(light, sa, itL->second);
+            }
+            lights.PushBack(light, sa);
         }
-        json << "{\"index\":" << li << ",\"name\":\"" << BlendJsonEscape(out->mLights[li]->mName.C_Str()) << '"';
-        const auto itL = conv.lightSidecarExtras.find(out->mLights[li]->mName.C_Str());
-        if (itL != conv.lightSidecarExtras.end() && !itL->second.empty()) {
-            json << ',' << itL->second;
+        {
+            rapidjson::Value k("lights", sa);
+            sceneDoc.AddMember(k, lights, sa);
         }
-        json << '}';
     }
-    json << "],\"lineStyles\":[";
-    for (size_t lsi = 0; lsi < conv.lineStyleJsonEntries.size(); ++lsi) {
-        if (lsi) {
-            json << ',';
+    {
+        rapidjson::Value lineStyles(rapidjson::kArrayType);
+        for (const std::string &entry : conv.lineStyleJsonEntries) {
+            rapidjson::Value parsed;
+            if (BlendJsonParseInto(parsed, sa, entry)) {
+                lineStyles.PushBack(parsed, sa);
+            }
         }
-        json << conv.lineStyleJsonEntries[lsi];
+        {
+            rapidjson::Value k("lineStyles", sa);
+            sceneDoc.AddMember(k, lineStyles, sa);
+        }
     }
-    json << "],\"volumes\":[";
-    for (size_t vi = 0; vi < conv.volumeJsonEntries.size(); ++vi) {
-        if (vi) {
-            json << ',';
+    {
+        rapidjson::Value volumes(rapidjson::kArrayType);
+        for (const std::string &entry : conv.volumeJsonEntries) {
+            rapidjson::Value parsed;
+            if (BlendJsonParseInto(parsed, sa, entry)) {
+                volumes.PushBack(parsed, sa);
+            }
         }
-        json << conv.volumeJsonEntries[vi];
+        {
+            rapidjson::Value k("volumes", sa);
+            sceneDoc.AddMember(k, volumes, sa);
+        }
     }
     // C13 detail lives in Physics bag (heap). Scene JSON is heap via aiSceneSidecar
     // (not aiString / AI_MAXLEN - Cityscapes volumes[] + worldEnv exceed 1023).
-    json << "],\"pointInstancers\":[";
-    if (!conv.pointInstancers.empty()) {
-        json << "{\"count\":" << conv.pointInstancers.size()
-             << ",\"bag\":\"BLEND_point_instancers\"}";
-    }
-    json << "],\"composition\":{},\"skipped\":[";
-    for (size_t si = 0; si < conv.skippedCategories.size(); ++si) {
-        if (si) {
-            json << ',';
+    {
+        rapidjson::Value pis(rapidjson::kArrayType);
+        if (!conv.pointInstancers.empty()) {
+            rapidjson::Value pi(rapidjson::kObjectType);
+            BlendJsonAddUint(pi, sa, "count", static_cast<unsigned int>(conv.pointInstancers.size()));
+            BlendJsonAddString(pi, sa, "bag", "BLEND_point_instancers");
+            pis.PushBack(pi, sa);
         }
-        json << '"' << BlendJsonEscape(conv.skippedCategories[si]) << '"';
+        {
+            rapidjson::Value k("pointInstancers", sa);
+            sceneDoc.AddMember(k, pis, sa);
+        }
     }
-    json << "]}";
+    {
+        rapidjson::Value composition(rapidjson::kObjectType);
+        rapidjson::Value k("composition", sa);
+        sceneDoc.AddMember(k, composition, sa);
+    }
+    {
+        rapidjson::Value skipped(rapidjson::kArrayType);
+        for (const std::string &cat : conv.skippedCategories) {
+            rapidjson::Value v;
+            v.SetString(cat.c_str(), static_cast<rapidjson::SizeType>(cat.size()), sa);
+            skipped.PushBack(v, sa);
+        }
+        {
+            rapidjson::Value k("skipped", sa);
+            sceneDoc.AddMember(k, skipped, sa);
+        }
+    }
 
     {
+        const std::string sceneJson = BlendJsonSerialize(sceneDoc);
         auto *ssc = new aiSceneSidecar();
-        ssc->mExtensionsJson = BlendDupJson(json.str(), ssc->mExtensionsJsonLength);
+        ssc->mExtensionsJson = BlendDupJson(sceneJson, ssc->mExtensionsJsonLength);
         AttachSceneSidecar(out, ssc);
     }
     out->mMetaData->Add(AI_METADATA_SOURCE_FORMAT, aiString("blend"));
@@ -11067,34 +11090,24 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
     }
 
     if (dofEnabled || focusObj != nullptr) {
-        std::ostringstream dj;
-        dj << "\"BLEND_camera_dof\":{";
-        bool first = true;
-        auto sep = [&]() {
-            if (!first) {
-                dj << ',';
-            }
-            first = false;
-        };
+        rapidjson::Document patch;
+        patch.SetObject();
+        auto &a = patch.GetAllocator();
+        rapidjson::Value dof(rapidjson::kObjectType);
         if (dofSource != nullptr) {
-            sep();
-            dj << "\"source\":\"" << dofSource << '"';
+            BlendJsonAddString(dof, a, "source", dofSource);
         }
-        sep();
-        dj << "\"enabled\":" << (dofEnabled ? "true" : "false");
+        BlendJsonAddBool(dof, a, "enabled", dofEnabled);
         if (focusObj != nullptr && focusObj->id.name[0] != '\0') {
             const char *fname = focusObj->id.name + 2;
-            sep();
-            dj << "\"focusObject\":\"" << BlendJsonEscape(fname) << '"';
-            sep();
-            dj << "\"focusObjectType\":";
+            BlendJsonAddString(dof, a, "focusObject", fname);
+            const char *ftype = "OTHER";
             if (focusObj->type == Object::Type_CAMERA) {
-                dj << "\"CAMERA\"";
+                ftype = "CAMERA";
             } else if (focusObj->type == Object::Type_EMPTY) {
-                dj << "\"EMPTY\"";
-            } else {
-                dj << "\"OTHER\"";
+                ftype = "EMPTY";
             }
+            BlendJsonAddString(dof, a, "focusObjectType", ftype);
             // Empty display (how Host knows focus is a DOF target empty, not a cam).
             if (focusObj->type == Object::Type_EMPTY) {
                 const char *disp = nullptr;
@@ -11110,12 +11123,10 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
                 default: break;
                 }
                 if (disp != nullptr) {
-                    sep();
-                    dj << "\"emptyDisplayType\":\"" << disp << '"';
+                    BlendJsonAddString(dof, a, "emptyDisplayType", disp);
                 }
                 if (focusObj->empty_drawsize > 0.f) {
-                    sep();
-                    dj << "\"emptyDisplaySize\":" << focusObj->empty_drawsize;
+                    BlendJsonAddDouble(dof, a, "emptyDisplaySize", focusObj->empty_drawsize);
                 }
             }
             // Collect focus object for TRS Action -> aiNodeAnim (e.g. focusAction).
@@ -11131,23 +11142,19 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
             }
         }
         if (hasFocusDistance) {
-            sep();
-            dj << "\"focusDistance\":" << focusDistance;
+            BlendJsonAddDouble(dof, a, "focusDistance", focusDistance);
         }
         if (hasFstop) {
-            sep();
-            dj << "\"apertureFstop\":" << apertureFstop;
+            BlendJsonAddDouble(dof, a, "apertureFstop", apertureFstop);
         }
         if (hasBlades) {
-            sep();
-            dj << "\"apertureBlades\":" << apertureBlades;
+            BlendJsonAddInt(dof, a, "apertureBlades", apertureBlades);
         }
-        dj << '}';
-        std::string &extra = conv_data.cameraSidecarExtras[out->mName.C_Str()];
-        if (!extra.empty()) {
-            extra += ',';
+        {
+            rapidjson::Value k("BLEND_camera_dof", a);
+            patch.AddMember(k, dof, a);
         }
-        extra += dj.str();
+        BlendJsonMergeExtraMap(conv_data.cameraSidecarExtras, out->mName.C_Str(), patch);
     }
 
     return out.release();
@@ -11180,13 +11187,10 @@ aiLight *BlenderImporter::ConvertLight(const Scene & /*in*/, const Object *obj, 
         out->mUp = aiVector3D(0.f, 1.f, 0.f);
         // DNA sun_angle (radians) — Presence only; Host sets Cycles SunLight angle.
         if (lamp->hasSunAngle) {
-            std::ostringstream sj;
-            sj << "\"sunAngle\":" << lamp->sun_angle;
-            std::string &extra = conv_data.lightSidecarExtras[out->mName.C_Str()];
-            if (!extra.empty()) {
-                extra += ',';
-            }
-            extra += sj.str();
+            rapidjson::Document patch;
+            patch.SetObject();
+            BlendJsonAddDouble(patch, patch.GetAllocator(), "sunAngle", lamp->sun_angle);
+            BlendJsonMergeExtraMap(conv_data.lightSidecarExtras, out->mName.C_Str(), patch);
         }
         break;
 
@@ -11229,8 +11233,10 @@ aiLight *BlenderImporter::ConvertLight(const Scene & /*in*/, const Object *obj, 
         const std::string net = BlendBuildShaderNetworkJson(
                 BlendBuildGraph(*lamp->nodetree), BlendShaderNetRoot::Light);
         if (!net.empty()) {
-            conv_data.lightSidecarExtras[out->mName.C_Str()] =
-                    std::string("\"BLEND_shader_network\":") + net;
+            rapidjson::Document patch;
+            patch.SetObject();
+            BlendJsonAddParsed(patch, patch.GetAllocator(), "BLEND_shader_network", net);
+            BlendJsonMergeExtraMap(conv_data.lightSidecarExtras, out->mName.C_Str(), patch);
         }
     }
 

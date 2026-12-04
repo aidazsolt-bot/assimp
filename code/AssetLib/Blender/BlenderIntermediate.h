@@ -204,7 +204,7 @@ struct ConversionData {
     std::vector<ShapeKeyMeshRef> shapeKeyMeshes;
     /** MeshCache MDD -> aiMeshAnim produced during ConvertMesh. */
     std::vector<aiAnimation *> pendingMeshAnims;
-    /** Per aiCamera name: extra JSON fragment for SceneSidecarJson.cameras[] (DOF bind). */
+    /** Per aiCamera name: JSON object string for SceneSidecarJson.cameras[] merge (DOF bind). */
     std::unordered_map<std::string, std::string> cameraSidecarExtras;
     /** Armature objects (bone hierarchy + pose Action -> aiNodeAnim). */
     std::vector<const Object *> armature_objects;
@@ -481,7 +481,7 @@ struct ConversionData {
     std::string worldEnvJson;
     /** Full HostEval bag for World.nodetree (ShaderNodeOutputWorld). */
     std::string worldShaderNetworkJson;
-    /** Per aiLight name: BLEND_shader_network JSON object (Light.nodetree). */
+    /** Per aiLight name: JSON object string for lights[] merge (sunAngle / shader network). */
     std::unordered_map<std::string, std::string> lightSidecarExtras;
     /** FreestyleLineStyle shader bags (ShaderNodeOutputLineStyle). */
     std::vector<std::string> lineStyleJsonEntries;

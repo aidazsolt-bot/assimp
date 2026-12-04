@@ -730,6 +730,7 @@ ADD_ASSIMP_IMPORTER( BLEND
   AssetLib/Blender/BlenderScene.h
   AssetLib/Blender/BlenderSceneGen.h
   AssetLib/Blender/BlenderIntermediate.h
+  AssetLib/Blender/BlenderJsonEmit.h
   AssetLib/Blender/BlenderModifier.h
   AssetLib/Blender/BlenderModifier.cpp
   AssetLib/Blender/BlenderBMesh.h
