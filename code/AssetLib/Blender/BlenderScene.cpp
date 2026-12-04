@@ -507,8 +507,16 @@ void Structure::Convert<Collection>(
         const FileDatabase &db) const {
 
     ReadField<ErrorPolicy_Fail>(dest.id, "id", db);
-    ReadField<ErrorPolicy_Fail>(dest.gobject, "gobject", db);
-    ReadField<ErrorPolicy_Fail>(dest.children, "children", db);
+    // gobject Present on Collection and on pre-2.8 Group DNA (when Convert is
+    // invoked with Structure name Group via typed pointee mismatch — still OK).
+    if (Get("gobject") != nullptr) {
+        ReadField<ErrorPolicy_Fail>(dest.gobject, "gobject", db);
+    }
+    // Nested collections: Blender 2.8+ Collection.children. Absent on Group DNA
+    // (BLENDER-v269) — must not hard-fail whole ReadFile (ASSIMP_REQUEST 2026-12-04).
+    if (Get("children") != nullptr) {
+        ReadField<ErrorPolicy_Igno>(dest.children, "children", db);
+    }
     if (Get("instance_offset") != nullptr) {
         ReadFieldArray<ErrorPolicy_Igno>(dest.instance_offset, "instance_offset", db);
     }
@@ -1598,10 +1606,19 @@ void Structure::Convert<ParticleSettings>(
     if (dest.hasOmat) {
         ReadField<ErrorPolicy_Igno>(dest.omat, "omat", db);
     }
+    // Instance collection / group: DNA type must match C++ hull.
+    // Pre-2.8: Group *dup_group. 2.8+: Collection *instance_collection (or
+    // *dup_group still named but typed Collection). Never Convert<Collection>
+    // against Group SDNA (children Fail on v269 — see ASSIMP_REQUEST 2026-12-04).
     if (Get("*instance_collection") != nullptr) {
-        ReadFieldPtr<ErrorPolicy_Igno>(dest.dup_group, "*instance_collection", db);
-    } else {
-        ReadFieldPtr<ErrorPolicy_Igno>(dest.dup_group, "*dup_group", db);
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.instance_collection, "*instance_collection", db);
+    } else if (Get("*dup_group") != nullptr) {
+        const Field *dupField = Get("*dup_group");
+        if (dupField != nullptr && dupField->type == "Collection") {
+            ReadFieldPtr<ErrorPolicy_Igno>(dest.instance_collection, "*dup_group", db);
+        } else {
+            ReadFieldPtr<ErrorPolicy_Igno>(dest.dup_group, "*dup_group", db);
+        }
     }
     if (Get("instance_weights") != nullptr) {
         ReadField<ErrorPolicy_Igno>(dest.dupliweights, "instance_weights", db);
@@ -1757,6 +1774,10 @@ void Structure::Convert<Lamp>(
     ReadField<ErrorPolicy_Igno>(temp, "falloff_type", db);
     dest.falloff_type = static_cast<Assimp::Blender::Lamp::FalloffType>(temp);
     ReadField<ErrorPolicy_Igno>(dest.sun_brightness, "sun_brightness", db);
+    dest.hasSunAngle = (Get("sun_angle") != nullptr);
+    if (dest.hasSunAngle) {
+        ReadField<ErrorPolicy_Igno>(dest.sun_angle, "sun_angle", db);
+    }
     ReadField<ErrorPolicy_Igno>(dest.area_size, "area_size", db);
     ReadField<ErrorPolicy_Igno>(dest.area_sizey, "area_sizey", db);
     ReadField<ErrorPolicy_Igno>(dest.area_sizez, "area_sizez", db);
@@ -2753,6 +2774,10 @@ void Structure::Convert<ID>(
         ReadFieldPtr<ErrorPolicy_Igno>(dest.asset_data, "*asset_data", db);
     }
     ReadFieldPtr<ErrorPolicy_Igno>(dest.lib, "*lib", db);
+    // Cycles / addon IDProperty bag (World.cycles.sampling_method, …).
+    if (Get("*properties") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.properties, "*properties", db);
+    }
 
     db.reader->IncPtr(size);
 }

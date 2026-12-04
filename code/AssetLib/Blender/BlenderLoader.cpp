@@ -3431,6 +3431,77 @@ BlendWorldEnvFlat BlendFlattenWorldNodes(const Assimp::Blender::World &world) {
     return out;
 }
 
+/** Walk IDProperty GROUP children (Presence — no invent). */
+static const Assimp::Blender::IDProperty *BlendIdPropChildByName(const Assimp::Blender::IDProperty *group,
+        const char *want) {
+    using namespace Assimp::Blender;
+    if (group == nullptr || want == nullptr || group->type != IDProperty::Type_Group) {
+        return nullptr;
+    }
+    for (std::shared_ptr<ElemBase> e = group->data.group.first; e;) {
+        if (!BlendElemConvertedHullIs(*e, "IDProperty") &&
+                (e->dna_type == nullptr || std::strcmp(e->dna_type, "IDProperty") != 0)) {
+            break;
+        }
+        const IDProperty *p = static_cast<const IDProperty *>(e.get());
+        if (std::strcmp(p->name, want) == 0) {
+            return p;
+        }
+        e = p->next;
+    }
+    return nullptr;
+}
+
+/** World Cycles sampling_method / sample_map_resolution from ID.properties (Presence). */
+static void BlendAppendWorldCyclesSampling(const Assimp::Blender::World &world, std::ostringstream &wj, bool &first) {
+    using namespace Assimp::Blender;
+    auto sep = [&]() {
+        if (!first) {
+            wj << ',';
+        }
+        first = false;
+    };
+    const IDProperty *root = world.id.properties.get();
+    if (root == nullptr) {
+        return;
+    }
+    const IDProperty *cycles = nullptr;
+    if (root->type == IDProperty::Type_Group) {
+        if (std::strcmp(root->name, "cycles") == 0) {
+            cycles = root;
+        } else {
+            cycles = BlendIdPropChildByName(root, "cycles");
+        }
+    }
+    if (cycles == nullptr) {
+        return;
+    }
+    const IDProperty *method = BlendIdPropChildByName(cycles, "sampling_method");
+    const IDProperty *mapRes = BlendIdPropChildByName(cycles, "sample_map_resolution");
+    if (method != nullptr) {
+        const char *label = nullptr;
+        if (method->type == IDProperty::Type_String && !method->str.empty()) {
+            label = method->str.c_str();
+        } else if (method->type == IDProperty::Type_Int) {
+            // Cycles enum: NONE=0 AUTOMATIC=1 MANUAL=2 (RNA cycles.sampling_method).
+            switch (method->data.val) {
+            case 0: label = "NONE"; break;
+            case 1: label = "AUTOMATIC"; break;
+            case 2: label = "MANUAL"; break;
+            default: break;
+            }
+        }
+        if (label != nullptr) {
+            sep();
+            wj << "\"samplingMethod\":\"" << label << '"';
+        }
+    }
+    if (mapRes != nullptr && mapRes->type == IDProperty::Type_Int) {
+        sep();
+        wj << "\"sampleMapResolution\":" << mapRes->data.val;
+    }
+}
+
 void BlendEmitWorldEnv(const Assimp::Blender::Scene &in, Assimp::Blender::ConversionData &conv) {
     using namespace Assimp::Blender;
     conv.worldEnvJson.clear();
@@ -3443,18 +3514,9 @@ void BlendEmitWorldEnv(const Assimp::Blender::Scene &in, Assimp::Blender::Conver
                 BlendBuildShaderNetworkJson(BlendBuildGraph(*in.world->nodetree), BlendShaderNetRoot::World);
     }
     const BlendWorldEnvFlat flat = BlendFlattenWorldNodes(*in.world);
-    if (flat.img == nullptr) {
-        return;
-    }
-    aiString embedName;
-    int embedIndex = -1;
-    if (!BlendEnsureEmbeddedImage(flat.img, conv, embedName, &embedIndex)) {
-        return;
-    }
-    // Presence: only emit worldEnv when an Environment/Image Texture Image was resolved.
+
     std::ostringstream wj;
     wj << '{';
-    const char *disp = BlendImageDisplayPath(flat.img);
     bool first = true;
     auto sep = [&]() {
         if (!first) {
@@ -3462,23 +3524,41 @@ void BlendEmitWorldEnv(const Assimp::Blender::Scene &in, Assimp::Blender::Conver
         }
         first = false;
     };
-    if (flat.img->name[0] != '\0') {
-        sep();
-        wj << "\"image\":\"" << BlendJsonEscape(flat.img->name + 2) << '"';
+
+    bool haveBody = false;
+    if (flat.img != nullptr) {
+        aiString embedName;
+        int embedIndex = -1;
+        if (BlendEnsureEmbeddedImage(flat.img, conv, embedName, &embedIndex)) {
+            haveBody = true;
+            const char *disp = BlendImageDisplayPath(flat.img);
+            if (flat.img->name[0] != '\0') {
+                sep();
+                wj << "\"image\":\"" << BlendJsonEscape(flat.img->name + 2) << '"';
+            }
+            if (disp != nullptr && disp[0] != '\0') {
+                sep();
+                wj << "\"path\":\"" << BlendJsonEscape(disp) << '"';
+            }
+            if (embedIndex >= 0) {
+                sep();
+                wj << "\"embed\":\"*" << embedIndex << '"';
+            }
+            sep();
+            wj << "\"projection\":\"equirectangular\"";
+            if (flat.hasStrength) {
+                sep();
+                wj << "\"strength\":" << flat.strength;
+            }
+        }
     }
-    if (disp != nullptr && disp[0] != '\0') {
-        sep();
-        wj << "\"path\":\"" << BlendJsonEscape(disp) << '"';
-    }
-    if (embedIndex >= 0) {
-        sep();
-        wj << "\"embed\":\"*" << embedIndex << '"';
-    }
-    sep();
-    wj << "\"projection\":\"equirectangular\"";
-    if (flat.hasStrength) {
-        sep();
-        wj << "\"strength\":" << flat.strength;
+
+    // Cycles World MIS sampling — append even when only sampling Presence (no invent of HDR).
+    const size_t beforeCycles = wj.tellp();
+    BlendAppendWorldCyclesSampling(*in.world, wj, first);
+    const bool haveCycles = static_cast<size_t>(wj.tellp()) > beforeCycles;
+    if (!haveBody && !haveCycles) {
+        return;
     }
     wj << '}';
     conv.worldEnvJson = wj.str();
@@ -7429,7 +7509,9 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                     pi.rotmode = p.rotmode;
                     pi.hasRotmode = true;
                 }
-                if (p.dup_group && p.dup_group->id.name[0] != '\0') {
+                if (p.instance_collection && p.instance_collection->id.name[0] != '\0') {
+                    pi.collectionName = p.instance_collection->id.name + 2;
+                } else if (p.dup_group && p.dup_group->id.name[0] != '\0') {
                     pi.collectionName = p.dup_group->id.name + 2;
                 }
                 if (p.dup_ob && p.dup_ob->id.name[0] != '\0') {
@@ -11072,6 +11154,16 @@ aiLight *BlenderImporter::ConvertLight(const Scene & /*in*/, const Object *obj, 
         // blender orients directional lights as facing toward -z
         out->mDirection = aiVector3D(0.f, 0.f, -1.f);
         out->mUp = aiVector3D(0.f, 1.f, 0.f);
+        // DNA sun_angle (radians) — Presence only; Host sets Cycles SunLight angle.
+        if (lamp->hasSunAngle) {
+            std::ostringstream sj;
+            sj << "\"sunAngle\":" << lamp->sun_angle;
+            std::string &extra = conv_data.lightSidecarExtras[out->mName.C_Str()];
+            if (!extra.empty()) {
+                extra += ',';
+            }
+            extra += sj.str();
+        }
         break;
 
     case Lamp::Type_Area:
@@ -11717,10 +11809,17 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
             if (!BlendElemConvertedHullIs(*lampData, "Lamp") && !BlendElemConvertedHullIs(*lampData, "Light")) {
                 CheckActualType(lampData, "Lamp");
             }
-            aiLight *mesh = ConvertLight(in, obj, static_cast<const Lamp *>(obj->data.get()), conv_data);
+            const Lamp *lamp = static_cast<const Lamp *>(obj->data.get());
+            aiLight *mesh = ConvertLight(in, obj, lamp, conv_data);
 
             if (mesh) {
                 conv_data.lights->push_back(mesh);
+            }
+            if (lamp != nullptr && lamp->hasSunAngle && lamp->type == Lamp::Type_Sun) {
+                if (node->mMetaData == nullptr) {
+                    node->mMetaData = new aiMetadata();
+                }
+                node->mMetaData->Add("$light.blend.sunAngle", lamp->sun_angle);
             }
         } break;
         case Object::Type_CAMERA: {

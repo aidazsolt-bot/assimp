@@ -110,6 +110,7 @@ struct MTex;
 struct Image;
 struct Collection;
 struct Library;
+struct IDProperty;
 
 #include <memory>
 
@@ -133,6 +134,8 @@ struct ID final : ElemBase {
     std::shared_ptr<AssetMetaData> asset_data WARN;
     /** Linked .blend (DNA ID.lib). Null when the ID is local. */
     std::shared_ptr<Library> lib WARN;
+    /** DNA ID.properties — Cycles/addon IDProperty groups (e.g. World.cycles). */
+    std::shared_ptr<IDProperty> properties WARN;
 };
 
 // -------------------------------------------------------------------------------
@@ -919,6 +922,9 @@ struct Lamp final : ElemBase {
     // float horizon_brightness;
     // float spread;
     float sun_brightness;
+    /** DNA Light/Lamp.sun_angle (radians); Presence only when SDNA has the field. */
+    float sun_angle = 0.f;
+    bool hasSunAngle = false;
     // float sun_size;
     // float backscattered_light;
     // float sun_intensity;
@@ -1930,8 +1936,10 @@ struct ParticleSettings final : ElemBase {
         Phys_Boids = 3,
         Phys_Fluid = 4
     };
-    /** Blender 2.8 DNA name; newer files may use instance_collection. */
-    std::shared_ptr<Collection> dup_group WARN;
+    /** Pre-2.8 DNA `Group *dup_group`. */
+    std::shared_ptr<Group> dup_group WARN;
+    /** Blender 2.8+ `Collection *instance_collection` or DNA-renamed `*dup_group` typed Collection. */
+    std::shared_ptr<Collection> instance_collection WARN;
     ListBase dupliweights WARN; // ParticleDupliWeight
     std::shared_ptr<Object> dup_ob WARN;
     /** Particle texture slots (Fur density maps, etc.) - same MAX_MTEX=18 as Material. */
