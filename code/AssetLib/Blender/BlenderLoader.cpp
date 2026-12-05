@@ -9537,33 +9537,35 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
     std::unordered_map<std::string, size_t> byName;
     std::unordered_map<const Object *, ConversionData::ObjectCollectionInfo> info;
 
-    auto ensureCol = [&](const std::string &name) -> ColRec & {
+    auto ensureCol = [&](const std::string &name) -> size_t {
         auto it = byName.find(name);
         if (it != byName.end()) {
-            return cols[it->second];
+            return it->second;
         }
-        byName[name] = cols.size();
+        const size_t idx = cols.size();
+        byName[name] = idx;
         cols.push_back(ColRec{});
         cols.back().name = name;
-        return cols.back();
+        return idx;
     };
-    auto addObjToCol = [&](ColRec &c, Object *ob, bool sceneLinked) {
+    auto addObjToCol = [&](size_t ci, Object *ob, bool sceneLinked) {
         if (ob == nullptr || ob->id.name[0] == '\0') {
             return;
         }
         const std::string oname = ob->id.name + 2;
-        if (std::find(c.objects.begin(), c.objects.end(), oname) == c.objects.end()) {
-            c.objects.push_back(oname);
+        const std::string &cname = cols[ci].name;
+        if (std::find(cols[ci].objects.begin(), cols[ci].objects.end(), oname) == cols[ci].objects.end()) {
+            cols[ci].objects.push_back(oname);
         }
         auto &oi = info[ob];
         oi.hasCollections = true;
-        if (std::find(oi.collections.begin(), oi.collections.end(), c.name) == oi.collections.end()) {
-            oi.collections.push_back(c.name);
+        if (std::find(oi.collections.begin(), oi.collections.end(), cname) == oi.collections.end()) {
+            oi.collections.push_back(cname);
         }
         if (sceneLinked) {
-            if (std::find(oi.sceneCollections.begin(), oi.sceneCollections.end(), c.name) ==
+            if (std::find(oi.sceneCollections.begin(), oi.sceneCollections.end(), cname) ==
                     oi.sceneCollections.end()) {
-                oi.sceneCollections.push_back(c.name);
+                oi.sceneCollections.push_back(cname);
             }
         }
     };
@@ -9573,19 +9575,19 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
         if (!collection || collection->id.name[0] == '\0') {
             return;
         }
-        ColRec &c = ensureCol(collection->id.name + 2);
-        c.sceneLinked = c.sceneLinked || sceneLinked;
+        const size_t ci = ensureCol(collection->id.name + 2);
+        cols[ci].sceneLinked = cols[ci].sceneLinked || sceneLinked;
         if (collection->hasFlag) {
-            c.hasHideRender = true;
-            c.hasHideViewport = true;
-            c.hideRender = (collection->flag & kHideRender) != 0;
-            c.hideViewport = (collection->flag & kHideViewport) != 0;
+            cols[ci].hasHideRender = true;
+            cols[ci].hasHideViewport = true;
+            cols[ci].hideRender = (collection->flag & kHideRender) != 0;
+            cols[ci].hideViewport = (collection->flag & kHideViewport) != 0;
         }
         for (std::shared_ptr<CollectionObject> cur =
                         std::static_pointer_cast<CollectionObject>(collection->gobject.first);
                 cur;
                 cur = cur->next) {
-            addObjToCol(c, cur->ob, sceneLinked);
+            addObjToCol(ci, cur->ob, sceneLinked);
         }
         for (std::shared_ptr<CollectionChild> cur =
                         std::static_pointer_cast<CollectionChild>(collection->children.first);
@@ -9595,8 +9597,9 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
                 continue;
             }
             const std::string childName = cur->collection->id.name + 2;
-            if (std::find(c.children.begin(), c.children.end(), childName) == c.children.end()) {
-                c.children.push_back(childName);
+            if (std::find(cols[ci].children.begin(), cols[ci].children.end(), childName) ==
+                    cols[ci].children.end()) {
+                cols[ci].children.push_back(childName);
             }
             walkCol(cur->collection, sceneLinked);
         }
@@ -9650,34 +9653,36 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
             }
             char nameBuf[32];
             std::snprintf(nameBuf, sizeof(nameBuf), "Collection %d", layer + 1);
-            ColRec &c = ensureCol(nameBuf);
-            c.fromLayer = true;
-            c.layerIndex = layer;
-            c.sceneLinked = true;
-            c.hasHideRender = true;
-            c.hasHideViewport = true;
-            // versioning_280: !(scene.lay & bit) → HIDE_VIEWPORT|HIDE_RENDER
+            const size_t ci = ensureCol(nameBuf);
+            cols[ci].fromLayer = true;
+            cols[ci].layerIndex = layer;
+            cols[ci].sceneLinked = true;
+            cols[ci].hasHideRender = true;
+            cols[ci].hasHideViewport = true;
+            // versioning_280: !(scene.lay & bit) -> HIDE_VIEWPORT|HIDE_RENDER
             const bool hidden = (in.lay & (1u << layer)) == 0;
-            c.hideRender = hidden;
-            c.hideViewport = hidden;
+            cols[ci].hideRender = hidden;
+            cols[ci].hideViewport = hidden;
             for (Object *ob : onLayer) {
-                addObjToCol(c, ob, true);
+                addObjToCol(ci, ob, true);
             }
         }
         // Master synthetic tree children = layer collections that have objects.
         if (!in.master_collection) {
-            ColRec &master = ensureCol("Scene Collection");
-            master.sceneLinked = true;
-            master.hasHideRender = true;
-            master.hasHideViewport = true;
-            master.hideRender = false;
-            master.hideViewport = false;
-            for (const ColRec &c : cols) {
-                if (c.fromLayer) {
-                    if (std::find(master.children.begin(), master.children.end(), c.name) ==
-                            master.children.end()) {
-                        master.children.push_back(c.name);
-                    }
+            const size_t mi = ensureCol("Scene Collection");
+            cols[mi].sceneLinked = true;
+            cols[mi].hasHideRender = true;
+            cols[mi].hasHideViewport = true;
+            cols[mi].hideRender = false;
+            cols[mi].hideViewport = false;
+            const size_t nCols = cols.size();
+            for (size_t i = 0; i < nCols; ++i) {
+                if (!cols[i].fromLayer) {
+                    continue;
+                }
+                if (std::find(cols[mi].children.begin(), cols[mi].children.end(), cols[i].name) ==
+                        cols[mi].children.end()) {
+                    cols[mi].children.push_back(cols[i].name);
                 }
             }
         }
@@ -9696,11 +9701,11 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
             if (byName.count(gname) && !cols[byName[gname]].fromLayer) {
                 continue;
             }
-            ColRec &c = ensureCol(gname);
-            c.sceneLinked = false;
+            const size_t ci = ensureCol(gname);
+            cols[ci].sceneLinked = false;
             for (std::shared_ptr<GroupObject> cur = g->gobject; cur; cur = cur->next) {
                 if (cur->ob) {
-                    addObjToCol(c, cur->ob.get(), false);
+                    addObjToCol(ci, cur->ob.get(), false);
                 }
             }
         }
