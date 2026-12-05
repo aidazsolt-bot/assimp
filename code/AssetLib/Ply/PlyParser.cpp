@@ -110,6 +110,7 @@ ESemantic Property::ParseSemantic(std::vector<char> &buffer) {
     ai_assert(!buffer.empty());
 
     ESemantic eOut = PLY::EST_INVALID;
+    int indexOut = 0;
     if (DOM::TokenMatch(buffer, "red", 3)) {
         eOut = EST_Red;
     } else if (DOM::TokenMatch(buffer, "green", 5)) {
@@ -402,6 +403,34 @@ bool PLY::DOM::TokenMatch(std::vector<char> &buffer, const char *token, unsigned
     }
 
     return ret;
+}
+
+// ------------------------------------------------------------------------------------------------
+bool PLY::DOM::GaussianTokenMatch(std::vector<char> &buffer, const char* token, unsigned int len, unsigned int real_len, int &indexOut){
+        const char* pCur = buffer.empty() ? nullptr : &buffer[0];
+        bool ret = false;
+
+        if (pCur)
+        {
+          const char* numStart = pCur + len;
+          const char* numEnd = nullptr;
+          int idx = strtol10(numStart, &numEnd);
+
+          if(numEnd != numStart 
+             && idx >= 0 && idx < 45){
+              const char* szCur = pCur;
+              ret = Assimp::TokenMatchP(pCur, token, len, real_len);
+
+              if(ret)
+                indexOut = idx;
+
+              uintptr_t iDiff = (uintptr_t)pCur - (uintptr_t)szCur;
+              buffer.erase(buffer.begin(), buffer.begin() + iDiff);
+            }
+          return ret;
+        }
+
+        return ret;
 }
 
 // ------------------------------------------------------------------------------------------------
