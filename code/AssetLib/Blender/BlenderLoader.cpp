@@ -4828,6 +4828,18 @@ static void BlendEmitTexMappingObj(rapidjson::Value &parent, rapidjson::Document
     BlendJsonAddInt(o, a, "type", tm.type);
     BlendJsonAddFloat3(o, a, "min", tm.min[0], tm.min[1], tm.min[2]);
     BlendJsonAddFloat3(o, a, "max", tm.max[0], tm.max[1], tm.max[2]);
+    {
+        rapidjson::Value m(rapidjson::kArrayType);
+        for (int r = 0; r < 4; ++r) {
+            for (int col = 0; col < 4; ++col) {
+                m.PushBack(static_cast<double>(tm.mat[r][col]), a);
+            }
+        }
+        o.AddMember(rapidjson::Value("mat", a), m, a);
+    }
+    if (!tm.ob.empty()) {
+        BlendJsonAddString(o, a, "ob", tm.ob);
+    }
     rapidjson::Value k(key, a);
     parent.AddMember(k, o, a);
 }
@@ -4886,6 +4898,9 @@ static void BlendEmitImageUser(rapidjson::Value &st, rapidjson::Document::Alloca
     BlendJsonAddInt(o, a, "view", iu.view);
     BlendJsonAddInt(o, a, "layer", iu.layer);
     BlendJsonAddInt(o, a, "flag", iu.flag);
+    if (!iu.scene.empty()) {
+        BlendJsonAddString(o, a, "scene", iu.scene);
+    }
     st.AddMember(rapidjson::Value("iuser", a), o, a);
 }
 
@@ -4939,7 +4954,56 @@ static std::string BlendBuildCurveJson(const Assimp::Blender::Curve &cu, const c
     if (cu.textoncurve) {
         BlendJsonAddString(doc, a, "textoncurve", cu.textoncurve->id.name + 2);
     }
-    if (cu.ob_type == Object::Type_FONT) {
+    BlendJsonAddInt(doc, a, "pos", cu.pos);
+    BlendJsonAddInt(doc, a, "selstart", cu.selstart);
+    BlendJsonAddInt(doc, a, "selend", cu.selend);
+    if (cu.key) {
+        BlendJsonAddString(doc, a, "key", cu.key->id.name + 2);
+    }
+    if (!cu.mat.empty()) {
+        rapidjson::Value mats(rapidjson::kArrayType);
+        for (const auto &m : cu.mat) {
+            rapidjson::Value mv(m ? m->id.name + 2 : "", a);
+            mats.PushBack(mv, a);
+        }
+        doc.AddMember(rapidjson::Value("materials", a), mats, a);
+    }
+    if (cu.bevel_profile) {
+        const CurveProfile &bp = *cu.bevel_profile;
+        rapidjson::Value prof(rapidjson::kObjectType);
+        BlendJsonAddInt(prof, a, "path_len", bp.path_len);
+        BlendJsonAddInt(prof, a, "segments_len", bp.segments_len);
+        BlendJsonAddInt(prof, a, "preset", bp.preset);
+        BlendJsonAddInt(prof, a, "flag", bp.flag);
+        BlendJsonAddInt(prof, a, "changed_timestamp", bp.changed_timestamp);
+        BlendJsonAddFloat4(prof, a, "view_rect", bp.view_rect[0], bp.view_rect[1], bp.view_rect[2], bp.view_rect[3]);
+        BlendJsonAddFloat4(prof, a, "clip_rect", bp.clip_rect[0], bp.clip_rect[1], bp.clip_rect[2], bp.clip_rect[3]);
+        auto addPts = [&](const char *name, const vector<CurveProfilePoint> &v) {
+            if (v.empty()) {
+                return;
+            }
+            rapidjson::Value arr(rapidjson::kArrayType);
+            for (const CurveProfilePoint &p : v) {
+                rapidjson::Value o(rapidjson::kObjectType);
+                BlendJsonAddDouble(o, a, "x", p.x);
+                BlendJsonAddDouble(o, a, "y", p.y);
+                BlendJsonAddInt(o, a, "flag", p.flag);
+                BlendJsonAddInt(o, a, "h1", static_cast<int>(p.h1));
+                BlendJsonAddInt(o, a, "h2", static_cast<int>(p.h2));
+                BlendJsonAddDouble(o, a, "h1_loc_x", p.h1_loc[0]);
+                BlendJsonAddDouble(o, a, "h1_loc_y", p.h1_loc[1]);
+                BlendJsonAddDouble(o, a, "h2_loc_x", p.h2_loc[0]);
+                BlendJsonAddDouble(o, a, "h2_loc_y", p.h2_loc[1]);
+                arr.PushBack(o, a);
+            }
+            prof.AddMember(rapidjson::Value(name, a), arr, a);
+        };
+        addPts("path", bp.path);
+        addPts("table", bp.table);
+        addPts("segments", bp.segments);
+        doc.AddMember(rapidjson::Value("bevel_profile", a), prof, a);
+    }
+    {
         rapidjson::Value font(rapidjson::kObjectType);
         BlendJsonAddDouble(font, a, "spacing", cu.spacing);
         BlendJsonAddDouble(font, a, "linedist", cu.linedist);
@@ -4956,6 +5020,47 @@ static std::string BlendBuildCurveJson(const Assimp::Blender::Curve &cu, const c
         BlendJsonAddString(font, a, "family", cu.family);
         BlendJsonAddInt(font, a, "totbox", cu.totbox);
         BlendJsonAddInt(font, a, "actbox", cu.actbox);
+        if (!cu.str.empty()) {
+            BlendJsonAddString(font, a, "str", cu.str);
+        }
+        const std::pair<const char *, const std::shared_ptr<VFont> *> vf[] = {
+            { "vfont", &cu.vfont }, { "vfontb", &cu.vfontb }, { "vfonti", &cu.vfonti }, { "vfontbi", &cu.vfontbi }
+        };
+        for (const auto &e : vf) {
+            if (*e.second) {
+                rapidjson::Value fo(rapidjson::kObjectType);
+                BlendJsonAddString(fo, a, "name", (*e.second)->id.name + 2);
+                BlendJsonAddString(fo, a, "filepath", (*e.second)->filepath);
+                font.AddMember(rapidjson::Value(e.first, a), fo, a);
+            }
+        }
+        auto charInfo = [&](const CharInfo &ci) {
+            rapidjson::Value o(rapidjson::kObjectType);
+            BlendJsonAddDouble(o, a, "kern", ci.kern);
+            BlendJsonAddInt(o, a, "mat_nr", ci.mat_nr);
+            BlendJsonAddInt(o, a, "flag", ci.flag);
+            return o;
+        };
+        font.AddMember(rapidjson::Value("curinfo", a), charInfo(cu.curinfo), a);
+        if (!cu.strinfo.empty()) {
+            rapidjson::Value arr(rapidjson::kArrayType);
+            for (const CharInfo &ci : cu.strinfo) {
+                arr.PushBack(charInfo(ci), a);
+            }
+            font.AddMember(rapidjson::Value("strinfo", a), arr, a);
+        }
+        if (!cu.tb.empty()) {
+            rapidjson::Value arr(rapidjson::kArrayType);
+            for (const TextBox &t : cu.tb) {
+                rapidjson::Value o(rapidjson::kObjectType);
+                BlendJsonAddDouble(o, a, "x", t.x);
+                BlendJsonAddDouble(o, a, "y", t.y);
+                BlendJsonAddDouble(o, a, "w", t.w);
+                BlendJsonAddDouble(o, a, "h", t.h);
+                arr.PushBack(o, a);
+            }
+            font.AddMember(rapidjson::Value("tb", a), arr, a);
+        }
         doc.AddMember(rapidjson::Value("font", a), font, a);
     }
 
@@ -5024,6 +5129,14 @@ static std::string BlendBuildCurveJson(const Assimp::Blender::Curve &cu, const c
                 BlendJsonAddInt(o, a, "h1", static_cast<int>(p.h1));
                 BlendJsonAddInt(o, a, "h2", static_cast<int>(p.h2));
                 BlendJsonAddInt(o, a, "hide", static_cast<int>(p.hide));
+                BlendJsonAddInt(o, a, "f1", static_cast<int>(p.f1));
+                BlendJsonAddInt(o, a, "f2", static_cast<int>(p.f2));
+                BlendJsonAddInt(o, a, "f3", static_cast<int>(p.f3));
+                BlendJsonAddInt(o, a, "easing", static_cast<int>(p.easing));
+                BlendJsonAddInt(o, a, "auto_handle_type", static_cast<int>(p.auto_handle_type));
+                BlendJsonAddDouble(o, a, "back", p.back);
+                BlendJsonAddDouble(o, a, "amplitude", p.amplitude);
+                BlendJsonAddDouble(o, a, "period", p.period);
                 pts.PushBack(o, a);
             }
             sp.AddMember(rapidjson::Value("bezt", a), pts, a);

@@ -235,6 +235,131 @@ void Structure::Convert<BezTriple>(
     ReadField<ErrorPolicy_Igno>(dest.back, "back", db);
     ReadField<ErrorPolicy_Igno>(dest.amplitude, "amplitude", db);
     ReadField<ErrorPolicy_Igno>(dest.period, "period", db);
+    ReadField<ErrorPolicy_Igno>(dest.auto_handle_type, "auto_handle_type", db);
+    db.reader->IncPtr(size);
+}
+
+namespace {
+
+// Name (incl. ID code stripped) of the ID that pointer member `field` of the struct at the
+// current stream position points to; empty when the pointer is null or unresolved.
+std::string ReadPointerIdName(const Structure &s, const char *field, const FileDatabase &db) {
+    const Field *f = s.Get(field);
+    if (f == nullptr || !(f->flags & FieldFlag_Pointer)) {
+        return std::string();
+    }
+    const StreamReaderAny::pos old = db.reader->GetCurrentPos();
+    db.reader->IncPtr(f->offset);
+    Pointer ptrval;
+    s.Convert(ptrval, db);
+    db.reader->SetCurrentPos(old);
+    if (!ptrval.val) {
+        return std::string();
+    }
+    const FileBlockHead *block = s.LocateFileBlockForAddress(ptrval, db);
+    const Structure *idStruc = db.dna.Get("ID");
+    if (block == nullptr || idStruc == nullptr) {
+        return std::string();
+    }
+    std::string out;
+    try {
+        db.reader->SetCurrentPos(block->start + static_cast<size_t>(ptrval.val - block->address.val));
+        ID tmp;
+        idStruc->Convert(tmp, db);
+        if (tmp.name[0] != '\0' && tmp.name[2] != '\0') {
+            out.assign(tmp.name + 2);
+        }
+    } catch (const Error &) {
+        out.clear();
+    }
+    db.reader->SetCurrentPos(old);
+    return out;
+}
+
+} // namespace
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<CharInfo>(
+        CharInfo &dest,
+        const FileDatabase &db) const {
+    ReadField<ErrorPolicy_Igno>(dest.kern, "kern", db);
+    ReadField<ErrorPolicy_Igno>(dest.mat_nr, "mat_nr", db);
+    ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<TextBox>(
+        TextBox &dest,
+        const FileDatabase &db) const {
+    ReadField<ErrorPolicy_Igno>(dest.x, "x", db);
+    ReadField<ErrorPolicy_Igno>(dest.y, "y", db);
+    ReadField<ErrorPolicy_Igno>(dest.w, "w", db);
+    ReadField<ErrorPolicy_Igno>(dest.h, "h", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<VFont>(
+        VFont &dest,
+        const FileDatabase &db) const {
+    ReadField<ErrorPolicy_Warn>(dest.id, "id", db);
+    ReadFieldArray<ErrorPolicy_Igno>(dest.filepath, "filepath", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<CurveProfilePoint>(
+        CurveProfilePoint &dest,
+        const FileDatabase &db) const {
+    ReadField<ErrorPolicy_Igno>(dest.x, "x", db);
+    ReadField<ErrorPolicy_Igno>(dest.y, "y", db);
+    ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    ReadField<ErrorPolicy_Igno>(dest.h1, "h1", db);
+    ReadField<ErrorPolicy_Igno>(dest.h2, "h2", db);
+    ReadFieldArray<ErrorPolicy_Igno>(dest.h1_loc, "h1_loc", db);
+    ReadFieldArray<ErrorPolicy_Igno>(dest.h2_loc, "h2_loc", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<CurveProfile>(
+        CurveProfile &dest,
+        const FileDatabase &db) const {
+    ReadField<ErrorPolicy_Igno>(dest.path_len, "path_len", db);
+    ReadField<ErrorPolicy_Igno>(dest.segments_len, "segments_len", db);
+    ReadField<ErrorPolicy_Igno>(dest.preset, "preset", db);
+    ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    ReadField<ErrorPolicy_Igno>(dest.changed_timestamp, "changed_timestamp", db);
+    if (Get("*path") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.path, "*path", db);
+    }
+    if (Get("*table") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.table, "*table", db);
+    }
+    if (Get("*segments") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.segments, "*segments", db);
+    }
+    // rctf (xmin, xmax, ymin, ymax) is a plain 4-float struct.
+    auto readRect = [&](float out[4], const char *name) {
+        const Field *f = Get(name);
+        if (f == nullptr) {
+            return;
+        }
+        const StreamReaderAny::pos old = db.reader->GetCurrentPos();
+        db.reader->IncPtr(f->offset);
+        for (int i = 0; i < 4; ++i) {
+            out[i] = db.reader->GetF4();
+        }
+        db.reader->SetCurrentPos(old);
+    };
+    readRect(dest.view_rect, "view_rect");
+    readRect(dest.clip_rect, "clip_rect");
     db.reader->IncPtr(size);
 }
 
@@ -366,6 +491,63 @@ void Structure::Convert<Curve>(
     ReadField<ErrorPolicy_Igno>(dest.bevfac2, "bevfac2", db);
     ReadField<ErrorPolicy_Igno>(dest.bevfac1_mapping, "bevfac1_mapping", db);
     ReadField<ErrorPolicy_Igno>(dest.bevfac2_mapping, "bevfac2_mapping", db);
+    ReadField<ErrorPolicy_Igno>(dest.pos, "pos", db);
+    ReadField<ErrorPolicy_Igno>(dest.selstart, "selstart", db);
+    ReadField<ErrorPolicy_Igno>(dest.selend, "selend", db);
+    if (Get("*adt") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.adt, "*adt", db);
+    }
+    if (Get("*key") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.key, "*key", db);
+    }
+    if (Get("**mat") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.mat, "**mat", db);
+    }
+    if (Get("*bevel_profile") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.bevel_profile, "*bevel_profile", db);
+    }
+    if (Get("*vfont") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.vfont, "*vfont", db);
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.vfontb, "*vfontb", db);
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.vfonti, "*vfonti", db);
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.vfontbi, "*vfontbi", db);
+    }
+    if (Get("*tb") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.tb, "*tb", db);
+    }
+    if (Get("*strinfo") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.strinfo, "*strinfo", db);
+    }
+    if (const Field *cf = Get("curinfo")) {
+        if (const Structure *cs = db.dna.Get("CharInfo")) {
+            const StreamReaderAny::pos old = db.reader->GetCurrentPos();
+            db.reader->IncPtr(cf->offset);
+            cs->Convert(dest.curinfo, db);
+            db.reader->SetCurrentPos(old);
+        }
+    }
+    // Font text body: raw UTF-8 bytes (len) behind Curve.str.
+    dest.str.clear();
+    if (const Field *sf = Get("*str")) {
+        const StreamReaderAny::pos old = db.reader->GetCurrentPos();
+        db.reader->IncPtr(sf->offset);
+        Pointer ptrval;
+        Convert(ptrval, db);
+        db.reader->SetCurrentPos(old);
+        if (ptrval.val && dest.len > 0) {
+            if (const FileBlockHead *block = LocateFileBlockForAddress(ptrval, db)) {
+                const size_t off = static_cast<size_t>(ptrval.val - block->address.val);
+                const size_t avail = block->size > off ? block->size - off : 0;
+                const size_t n = std::min(static_cast<size_t>(dest.len), avail);
+                db.reader->SetCurrentPos(block->start + off);
+                dest.str.resize(n);
+                for (size_t i = 0; i < n; ++i) {
+                    dest.str[i] = static_cast<char>(db.reader->GetI1());
+                }
+                db.reader->SetCurrentPos(old);
+            }
+        }
+    }
     db.reader->IncPtr(size);
 }
 
@@ -2375,6 +2557,10 @@ void Structure::Convert<TexMapping>(
     ReadField<ErrorPolicy_Igno>(dest.type, "type", db);
     ReadFieldArray<ErrorPolicy_Igno>(dest.min, "min", db);
     ReadFieldArray<ErrorPolicy_Igno>(dest.max, "max", db);
+    if (Get("mat") != nullptr) {
+        ReadFieldArray2<ErrorPolicy_Igno>(dest.mat, "mat", db);
+    }
+    dest.ob = ReadPointerIdName(*this, "*ob", db);
     db.reader->IncPtr(size);
 }
 
@@ -2481,6 +2667,7 @@ void Structure::Convert<ImageUser>(
     ReadField<ErrorPolicy_Igno>(dest.view, "view", db);
     ReadField<ErrorPolicy_Igno>(dest.layer, "layer", db);
     ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    dest.scene = ReadPointerIdName(*this, "*scene", db);
     db.reader->IncPtr(size);
 }
 
@@ -3726,6 +3913,11 @@ void DNA::RegisterConverters() {
     converters["BezTriple"] = DNA::FactoryPair(&Structure::Allocate<BezTriple>, &Structure::Convert<BezTriple>);
     converters["BPoint"] = DNA::FactoryPair(&Structure::Allocate<BPoint>, &Structure::Convert<BPoint>);
     converters["Nurb"] = DNA::FactoryPair(&Structure::Allocate<Nurb>, &Structure::Convert<Nurb>);
+    converters["CharInfo"] = DNA::FactoryPair(&Structure::Allocate<CharInfo>, &Structure::Convert<CharInfo>);
+    converters["TextBox"] = DNA::FactoryPair(&Structure::Allocate<TextBox>, &Structure::Convert<TextBox>);
+    converters["VFont"] = DNA::FactoryPair(&Structure::Allocate<VFont>, &Structure::Convert<VFont>);
+    converters["CurveProfilePoint"] = DNA::FactoryPair(&Structure::Allocate<CurveProfilePoint>, &Structure::Convert<CurveProfilePoint>);
+    converters["CurveProfile"] = DNA::FactoryPair(&Structure::Allocate<CurveProfile>, &Structure::Convert<CurveProfile>);
     converters["Curve"] = DNA::FactoryPair(&Structure::Allocate<Curve>, &Structure::Convert<Curve>);
     converters["DriverTarget"] = DNA::FactoryPair(&Structure::Allocate<DriverTarget>, &Structure::Convert<DriverTarget>);
     converters["DriverVar"] = DNA::FactoryPair(&Structure::Allocate<DriverVar>, &Structure::Convert<DriverVar>);

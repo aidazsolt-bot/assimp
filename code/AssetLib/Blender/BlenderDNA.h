@@ -360,7 +360,9 @@ private:
     bool ResolvePointer(std::shared_ptr<FileOffset> &out, const Pointer &ptrval,
             const FileDatabase &db, const Field &f, bool) const;
 
+public:
     // --------------------------------------------------------
+    // Public: also used by free converter helpers (BlenderScene.cpp).
     inline const FileBlockHead *LocateFileBlockForAddress(
             const Pointer &ptrval,
             const FileDatabase &db) const;

@@ -536,6 +536,10 @@ struct TexMapping final : ElemBase {
     int type;
     float min[3];
     float max[3];
+    /** Derived 4x4 matrix stored in DNA (TexMapping.mat). */
+    float mat[4][4];
+    /** DNA TexMapping.ob - ID name of the referenced object (empty when null). */
+    std::string ob;
 
     TexMapping() :
             flag(0), projx(0), projy(0), projz(0), mapping(0), type(0) {
@@ -544,6 +548,7 @@ struct TexMapping final : ElemBase {
         size[0] = size[1] = size[2] = 1.f;
         min[0] = min[1] = min[2] = 0.f;
         max[0] = max[1] = max[2] = 0.f;
+        memset(mat, 0, sizeof mat);
     }
 };
 
@@ -653,6 +658,8 @@ struct ImageUser final : ElemBase {
     int tile;
     short multi_index, view, layer;
     int flag;
+    /** DNA ImageUser.scene - ID name of the referenced scene (empty when null). */
+    std::string scene;
 
     ImageUser() :
             framenr(0), frames(0), offset(0), sfra(0), cycl(0), multiview_eye(0), pass(0), tile(0),
@@ -3117,12 +3124,12 @@ struct BezTriple final : ElemBase {
     char ipo;
     // Curve-object control point data (also present in FCurve keys; unused there).
     float tilt, weight, radius;
-    char h1, h2, f1, f2, f3, hide, easing;
+    char h1, h2, f1, f2, f3, hide, easing, auto_handle_type;
     float back, amplitude, period;
 
     BezTriple() :
             ipo(0), tilt(0.f), weight(0.f), radius(0.f), h1(0), h2(0), f1(0), f2(0), f3(0), hide(0),
-            easing(0), back(0.f), amplitude(0.f), period(0.f) {
+            easing(0), auto_handle_type(0), back(0.f), amplitude(0.f), period(0.f) {
         memset(vec, 0, sizeof vec);
     }
 };
@@ -3159,6 +3166,59 @@ struct Nurb final : ElemBase {
 };
 
 /** DNA Curve (legacy Curve / Surface / Font object data, ID code "CU"). */
+/** DNA CharInfo - per-character Font attributes. */
+struct CharInfo final : ElemBase {
+    float kern;
+    short mat_nr;
+    int flag;
+    CharInfo() :
+            kern(0.f), mat_nr(0), flag(0) {}
+};
+
+/** DNA TextBox - Font text frame. */
+struct TextBox final : ElemBase {
+    float x, y, w, h;
+    TextBox() :
+            x(0.f), y(0.f), w(0.f), h(0.f) {}
+};
+
+/** DNA VFont - vector font ID. */
+struct VFont final : ElemBase {
+    ID id;
+    char filepath[1024];
+    VFont() {
+        memset(filepath, 0, sizeof filepath);
+    }
+};
+
+/** DNA CurveProfilePoint (Curve.bevel_profile path/table/segments). */
+struct CurveProfilePoint final : ElemBase {
+    float x, y;
+    int flag;
+    char h1, h2;
+    float h1_loc[2], h2_loc[2];
+    CurveProfilePoint() :
+            x(0.f), y(0.f), flag(0), h1(0), h2(0) {
+        h1_loc[0] = h1_loc[1] = h2_loc[0] = h2_loc[1] = 0.f;
+    }
+};
+
+/** DNA CurveProfile - custom bevel profile of a Curve. */
+struct CurveProfile final : ElemBase {
+    short path_len, segments_len;
+    int preset;
+    vector<CurveProfilePoint> path, table, segments;
+    int flag, changed_timestamp;
+    /** rctf order: xmin, xmax, ymin, ymax. */
+    float view_rect[4], clip_rect[4];
+    CurveProfile() :
+            path_len(0), segments_len(0), preset(0), flag(0), changed_timestamp(0) {
+        for (int i = 0; i < 4; ++i) {
+            view_rect[i] = clip_rect[i] = 0.f;
+        }
+    }
+};
+
 struct Curve final : ElemBase {
     ID id;
     ListBase nurb;
@@ -3181,6 +3241,17 @@ struct Curve final : ElemBase {
     int totbox, actbox;
     float ctime, bevfac1, bevfac2;
     char bevfac1_mapping, bevfac2_mapping;
+    std::shared_ptr<AnimData> adt;
+    std::shared_ptr<struct Key> key;
+    vector<std::shared_ptr<Material>> mat;
+    std::shared_ptr<CurveProfile> bevel_profile;
+    int pos, selstart, selend;
+    /** DNA Curve.str - UTF-8 text body of a Font curve (len bytes). */
+    std::string str;
+    std::shared_ptr<VFont> vfont, vfontb, vfonti, vfontbi;
+    vector<TextBox> tb;
+    vector<CharInfo> strinfo;
+    CharInfo curinfo;
     bool hasCurve{ false };
 
     Curve() :
@@ -3190,7 +3261,7 @@ struct Curve final : ElemBase {
             spacemode(0), align_y(0), bevel_mode(0), taper_radius_mode(0), fill_solver(0), fill_rule(0),
             spacing(0.f), linedist(0.f), shear(0.f), fsize(0.f), wordspace(0.f), ulpos(0.f), ulheight(0.f),
             xof(0.f), yof(0.f), linewidth(0.f), len_char32(0), len(0), totbox(0), actbox(0), ctime(0.f),
-            bevfac1(0.f), bevfac2(0.f), bevfac1_mapping(0), bevfac2_mapping(0) {
+            bevfac1(0.f), bevfac2(0.f), bevfac1_mapping(0), bevfac2_mapping(0), pos(0), selstart(0), selend(0) {
         texspace_location[0] = texspace_location[1] = texspace_location[2] = 0.f;
         texspace_size[0] = texspace_size[1] = texspace_size[2] = 1.f;
         memset(family, 0, sizeof family);
