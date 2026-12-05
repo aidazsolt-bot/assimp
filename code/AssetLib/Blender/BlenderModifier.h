@@ -165,6 +165,27 @@ public:
     ) override;
 };
 
+// -------------------------------------------------------------------------------------------
+/**
+ *  ParticleSystem modifier. Status: sidecar-owned. It does not change the node's geometry;
+ *  particle settings/systems are emitted as `$node.blend.particle*` metadata and the Physics
+ *  bag (`particles`), so this handler only claims the modifier and leaves the node untouched.
+ */
+// -------------------------------------------------------------------------------------------
+class BlenderModifier_ParticleSystem final : public BlenderModifier {
+public:
+    // --------------------
+    bool IsActive( const ModifierData& modin) override;
+
+    // --------------------
+    void DoIt(aiNode& out,
+        ConversionData& conv_data,
+        const ElemBase& orig_modifier,
+        const Scene& in,
+        const Object& orig_object
+    ) override;
+};
+
 }
 }
 

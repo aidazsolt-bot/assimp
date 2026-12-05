@@ -66,6 +66,7 @@ typedef BlenderModifier *(*fpCreateModifier)();
 static const fpCreateModifier creators[] = {
     &god<BlenderModifier_Mirror>,
     &god<BlenderModifier_Subdivision>,
+    &god<BlenderModifier_ParticleSystem>,
 
     nullptr // sentinel
 };
@@ -308,3 +309,15 @@ void BlenderModifier_Subdivision::DoIt(aiNode &out, ConversionData &conv_data, c
 }
 
 #endif // ASSIMP_BUILD_NO_BLEND_IMPORTER
+
+// ------------------------------------------------------------------------------------------------
+bool BlenderModifier_ParticleSystem::IsActive(const ModifierData &modin) {
+    return modin.type == ModifierData::eModifierType_ParticleSystem;
+}
+
+// ------------------------------------------------------------------------------------------------
+void BlenderModifier_ParticleSystem::DoIt(aiNode & /*out*/, ConversionData & /*conv_data*/,
+        const ElemBase &orig_modifier, const Scene & /*in*/, const Object & /*orig_object*/) {
+    ASSIMP_LOG_DEBUG("BlendModifier: ParticleSystem `", static_cast<const SharedModifierData &>(orig_modifier).modifier.name,
+            "` is emitted via the particle sidecar, no node change");
+}

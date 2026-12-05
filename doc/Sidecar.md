@@ -357,7 +357,7 @@ Missing path → no `cachePath` + optional scene `skipped[]` `BLEND_mesh_cache_n
 |---|---|
 | `totpart` `seed` `size` `randsize` `jitfac` `from`/`from_kind` `distr`/`distr_kind` `flag` `flagTrand` `flagEdistr` | emit/distribute |
 | `part_type` `part_kind` `ren_as`/`ren_as_kind` `draw`/`drawRandGr` `rotmode` | type / pick / orient mode |
-| `normfac` `hair_length` (`normfac*4`) `hair_step` `randlength` | hair length Presence |
+| `normfac` `hair_length` (`normfac*4`) `hair_step` `ren_step` `randlength` | hair length Presence |
 | `emitterObjectScale[3]` `emitterMeshIndex` (+ `emitterMeshIndices` if multi) | FACE mesh + area-weight space |
 | `prototypes[]` (`name` `count` `nodeIndex` `meshIndex`) | collection/object instances |
 | `hostEval` (when arrays unresolved) | `arraysOwner=host`, `recipe=face_area_seed_v1`, scale/orient proxy vs Blender notes |

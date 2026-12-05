@@ -222,6 +222,150 @@ void Structure::Convert<BezTriple>(
         const FileDatabase &db) const {
     ReadFieldArray2<ErrorPolicy_Igno>(dest.vec, "vec", db);
     ReadField<ErrorPolicy_Igno>(dest.ipo, "ipo", db);
+    ReadField<ErrorPolicy_Igno>(dest.tilt, "tilt", db);
+    ReadField<ErrorPolicy_Igno>(dest.weight, "weight", db);
+    ReadField<ErrorPolicy_Igno>(dest.radius, "radius", db);
+    ReadField<ErrorPolicy_Igno>(dest.h1, "h1", db);
+    ReadField<ErrorPolicy_Igno>(dest.h2, "h2", db);
+    ReadField<ErrorPolicy_Igno>(dest.f1, "f1", db);
+    ReadField<ErrorPolicy_Igno>(dest.f2, "f2", db);
+    ReadField<ErrorPolicy_Igno>(dest.f3, "f3", db);
+    ReadField<ErrorPolicy_Igno>(dest.hide, "hide", db);
+    ReadField<ErrorPolicy_Igno>(dest.easing, "easing", db);
+    ReadField<ErrorPolicy_Igno>(dest.back, "back", db);
+    ReadField<ErrorPolicy_Igno>(dest.amplitude, "amplitude", db);
+    ReadField<ErrorPolicy_Igno>(dest.period, "period", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<BPoint>(
+        BPoint &dest,
+        const FileDatabase &db) const {
+    ReadFieldArray<ErrorPolicy_Igno>(dest.vec, "vec", db);
+    ReadField<ErrorPolicy_Igno>(dest.tilt, "tilt", db);
+    ReadField<ErrorPolicy_Igno>(dest.weight, "weight", db);
+    ReadField<ErrorPolicy_Igno>(dest.f1, "f1", db);
+    ReadField<ErrorPolicy_Igno>(dest.hide, "hide", db);
+    ReadField<ErrorPolicy_Igno>(dest.radius, "radius", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<Nurb>(
+        Nurb &dest,
+        const FileDatabase &db) const {
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    ReadField<ErrorPolicy_Igno>(dest.type, "type", db);
+    ReadField<ErrorPolicy_Igno>(dest.mat_nr, "mat_nr", db);
+    ReadField<ErrorPolicy_Igno>(dest.hide, "hide", db);
+    ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    ReadField<ErrorPolicy_Igno>(dest.pntsu, "pntsu", db);
+    ReadField<ErrorPolicy_Igno>(dest.pntsv, "pntsv", db);
+    ReadField<ErrorPolicy_Igno>(dest.resolu, "resolu", db);
+    ReadField<ErrorPolicy_Igno>(dest.resolv, "resolv", db);
+    ReadField<ErrorPolicy_Igno>(dest.orderu, "orderu", db);
+    ReadField<ErrorPolicy_Igno>(dest.orderv, "orderv", db);
+    ReadField<ErrorPolicy_Igno>(dest.flagu, "flagu", db);
+    ReadField<ErrorPolicy_Igno>(dest.flagv, "flagv", db);
+    // Knot vectors are raw float arrays (no DNA struct): read count = points + order (+ cyclic wrap).
+    auto readKnots = [&](vector<float> &out, const char *name, int pnts, int order, int knotFlag) {
+        out.clear();
+        const Field *f = Get(name);
+        if (f == nullptr || pnts <= 0 || order <= 0) {
+            return;
+        }
+        const StreamReaderAny::pos old = db.reader->GetCurrentPos();
+        db.reader->IncPtr(f->offset);
+        Pointer ptrval;
+        Convert(ptrval, db);
+        db.reader->SetCurrentPos(old);
+        if (!ptrval.val) {
+            return;
+        }
+        const FileBlockHead *block = LocateFileBlockForAddress(ptrval, db);
+        if (block == nullptr) {
+            return;
+        }
+        const size_t off = static_cast<size_t>(ptrval.val - block->address.val);
+        size_t n = static_cast<size_t>(pnts) + static_cast<size_t>(order) + ((knotFlag & 1) ? static_cast<size_t>(order - 1) : 0);
+        n = std::min(n, block->size > off ? (block->size - off) / sizeof(float) : 0);
+        db.reader->SetCurrentPos(block->start + off);
+        out.resize(n);
+        for (size_t i = 0; i < n; ++i) {
+            out[i] = db.reader->GetF4();
+        }
+        db.reader->SetCurrentPos(old);
+    };
+    readKnots(dest.knotsu, "*knotsu", dest.pntsu, dest.orderu, dest.flagu);
+    readKnots(dest.knotsv, "*knotsv", dest.pntsv, dest.orderv, dest.flagv);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.bp, "*bp", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.bezt, "*bezt", db);
+    ReadField<ErrorPolicy_Igno>(dest.tilt_interp, "tilt_interp", db);
+    ReadField<ErrorPolicy_Igno>(dest.radius_interp, "radius_interp", db);
+    ReadField<ErrorPolicy_Igno>(dest.charidx, "charidx", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<Curve>(
+        Curve &dest,
+        const FileDatabase &db) const {
+    ReadField<ErrorPolicy_Fail>(dest.id, "id", db);
+    ReadField<ErrorPolicy_Igno>(dest.nurb, "nurb", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.bevobj, "*bevobj", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.taperobj, "*taperobj", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.textoncurve, "*textoncurve", db);
+    ReadFieldArray<ErrorPolicy_Igno>(dest.texspace_location, "texspace_location", db);
+    ReadFieldArray<ErrorPolicy_Igno>(dest.texspace_size, "texspace_size", db);
+    ReadField<ErrorPolicy_Igno>(dest.ob_type, "ob_type", db);
+    ReadField<ErrorPolicy_Igno>(dest.texspace_flag, "texspace_flag", db);
+    ReadField<ErrorPolicy_Igno>(dest.twist_mode, "twist_mode", db);
+    ReadField<ErrorPolicy_Igno>(dest.twist_smooth, "twist_smooth", db);
+    ReadField<ErrorPolicy_Igno>(dest.smallcaps_scale, "smallcaps_scale", db);
+    ReadField<ErrorPolicy_Igno>(dest.pathlen, "pathlen", db);
+    ReadField<ErrorPolicy_Igno>(dest.bevresol, "bevresol", db);
+    ReadField<ErrorPolicy_Igno>(dest.totcol, "totcol", db);
+    ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    ReadField<ErrorPolicy_Igno>(dest.offset, "offset", db);
+    ReadField<ErrorPolicy_Igno>(dest.extrude, "extrude", db);
+    ReadField<ErrorPolicy_Igno>(dest.bevel_radius, "bevel_radius", db);
+    ReadField<ErrorPolicy_Igno>(dest.resolu, "resolu", db);
+    ReadField<ErrorPolicy_Igno>(dest.resolv, "resolv", db);
+    ReadField<ErrorPolicy_Igno>(dest.resolu_ren, "resolu_ren", db);
+    ReadField<ErrorPolicy_Igno>(dest.resolv_ren, "resolv_ren", db);
+    ReadField<ErrorPolicy_Igno>(dest.actnu, "actnu", db);
+    ReadField<ErrorPolicy_Igno>(dest.actvert, "actvert", db);
+    ReadField<ErrorPolicy_Igno>(dest.overflow, "overflow", db);
+    ReadField<ErrorPolicy_Igno>(dest.spacemode, "spacemode", db);
+    ReadField<ErrorPolicy_Igno>(dest.align_y, "align_y", db);
+    ReadField<ErrorPolicy_Igno>(dest.bevel_mode, "bevel_mode", db);
+    ReadField<ErrorPolicy_Igno>(dest.taper_radius_mode, "taper_radius_mode", db);
+    ReadField<ErrorPolicy_Igno>(dest.fill_solver, "fill_solver", db);
+    ReadField<ErrorPolicy_Igno>(dest.fill_rule, "fill_rule", db);
+    ReadField<ErrorPolicy_Igno>(dest.spacing, "spacing", db);
+    ReadField<ErrorPolicy_Igno>(dest.linedist, "linedist", db);
+    ReadField<ErrorPolicy_Igno>(dest.shear, "shear", db);
+    ReadField<ErrorPolicy_Igno>(dest.fsize, "fsize", db);
+    ReadField<ErrorPolicy_Igno>(dest.wordspace, "wordspace", db);
+    ReadField<ErrorPolicy_Igno>(dest.ulpos, "ulpos", db);
+    ReadField<ErrorPolicy_Igno>(dest.ulheight, "ulheight", db);
+    ReadField<ErrorPolicy_Igno>(dest.xof, "xof", db);
+    ReadField<ErrorPolicy_Igno>(dest.yof, "yof", db);
+    ReadField<ErrorPolicy_Igno>(dest.linewidth, "linewidth", db);
+    ReadField<ErrorPolicy_Igno>(dest.len_char32, "len_char32", db);
+    ReadField<ErrorPolicy_Igno>(dest.len, "len", db);
+    ReadFieldArray<ErrorPolicy_Igno>(dest.family, "family", db);
+    ReadField<ErrorPolicy_Igno>(dest.totbox, "totbox", db);
+    ReadField<ErrorPolicy_Igno>(dest.actbox, "actbox", db);
+    ReadField<ErrorPolicy_Igno>(dest.ctime, "ctime", db);
+    ReadField<ErrorPolicy_Igno>(dest.bevfac1, "bevfac1", db);
+    ReadField<ErrorPolicy_Igno>(dest.bevfac2, "bevfac2", db);
+    ReadField<ErrorPolicy_Igno>(dest.bevfac1_mapping, "bevfac1_mapping", db);
+    ReadField<ErrorPolicy_Igno>(dest.bevfac2_mapping, "bevfac2_mapping", db);
     db.reader->IncPtr(size);
 }
 
@@ -1471,6 +1615,10 @@ void Structure::Convert<ParticleSettings>(
     if (dest.hasHairStep) {
         ReadField<ErrorPolicy_Igno>(dest.hair_step, "hair_step", db);
     }
+    dest.hasRenStep = (Get("ren_step") != nullptr);
+    if (dest.hasRenStep) {
+        ReadField<ErrorPolicy_Igno>(dest.ren_step, "ren_step", db);
+    }
     // Presence: only mark hair_length emit when SDNA has normfac (RNA hair_length = *4).
     dest.hasNormfac = (Get("normfac") != nullptr);
     if (dest.hasNormfac) {
@@ -2219,6 +2367,14 @@ void Structure::Convert<TexMapping>(
     ReadFieldArray<ErrorPolicy_Igno>(dest.loc, "loc", db);
     ReadFieldArray<ErrorPolicy_Igno>(dest.rot, "rot", db);
     ReadFieldArray<ErrorPolicy_Igno>(dest.size, "size", db);
+    ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    ReadField<ErrorPolicy_Igno>(dest.projx, "projx", db);
+    ReadField<ErrorPolicy_Igno>(dest.projy, "projy", db);
+    ReadField<ErrorPolicy_Igno>(dest.projz, "projz", db);
+    ReadField<ErrorPolicy_Igno>(dest.mapping, "mapping", db);
+    ReadField<ErrorPolicy_Igno>(dest.type, "type", db);
+    ReadFieldArray<ErrorPolicy_Igno>(dest.min, "min", db);
+    ReadFieldArray<ErrorPolicy_Igno>(dest.max, "max", db);
     db.reader->IncPtr(size);
 }
 
@@ -2277,24 +2433,243 @@ void Structure::Convert<FreestyleLineStyle>(
 
 //--------------------------------------------------------------------------------
 template <>
-void Structure::Convert<NodeTexNoise>(
-        NodeTexNoise &dest,
-        const FileDatabase &db) const {
-    // DNA: NodeTexBase base; int dimensions; uint8_t type; uint8_t normalize; ...
-    // Read by field name (Presence) - subset struct, IncPtr uses DNA size.
-    ReadField<ErrorPolicy_Igno>(dest.dimensions, "dimensions", db);
-    ReadField<ErrorPolicy_Igno>(dest.type, "type", db);
-    ReadField<ErrorPolicy_Igno>(dest.normalize, "normalize", db);
-    db.reader->IncPtr(size);
-}
-
-//--------------------------------------------------------------------------------
-template <>
 void Structure::Convert<NodeTexMusgrave>(
         NodeTexMusgrave &dest,
         const FileDatabase &db) const {
     ReadField<ErrorPolicy_Igno>(dest.musgrave_type, "musgrave_type", db);
     ReadField<ErrorPolicy_Igno>(dest.dimensions, "dimensions", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<ColorMapping>(
+        ColorMapping &dest,
+        const FileDatabase &db) const {
+    const StreamReaderAny::pos start = db.reader->GetCurrentPos();
+    if (const Field *coba = Get("coba")) {
+        if (const Structure *cbs = db.dna.Get("ColorBand")) {
+            db.reader->SetCurrentPos(start + coba->offset);
+            cbs->Convert(dest.coba, db);
+        }
+        db.reader->SetCurrentPos(start);
+    }
+    ReadField<ErrorPolicy_Igno>(dest.bright, "bright", db);
+    ReadField<ErrorPolicy_Igno>(dest.contrast, "contrast", db);
+    ReadField<ErrorPolicy_Igno>(dest.saturation, "saturation", db);
+    ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    ReadFieldArray<ErrorPolicy_Igno>(dest.blend_color, "blend_color", db);
+    ReadField<ErrorPolicy_Igno>(dest.blend_factor, "blend_factor", db);
+    ReadField<ErrorPolicy_Igno>(dest.blend_type, "blend_type", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<ImageUser>(
+        ImageUser &dest,
+        const FileDatabase &db) const {
+    ReadField<ErrorPolicy_Igno>(dest.framenr, "framenr", db);
+    ReadField<ErrorPolicy_Igno>(dest.frames, "frames", db);
+    ReadField<ErrorPolicy_Igno>(dest.offset, "offset", db);
+    ReadField<ErrorPolicy_Igno>(dest.sfra, "sfra", db);
+    ReadField<ErrorPolicy_Igno>(dest.cycl, "cycl", db);
+    ReadField<ErrorPolicy_Igno>(dest.multiview_eye, "multiview_eye", db);
+    ReadField<ErrorPolicy_Igno>(dest.pass, "pass", db);
+    ReadField<ErrorPolicy_Igno>(dest.tile, "tile", db);
+    ReadField<ErrorPolicy_Igno>(dest.multi_index, "multi_index", db);
+    ReadField<ErrorPolicy_Igno>(dest.view, "view", db);
+    ReadField<ErrorPolicy_Igno>(dest.layer, "layer", db);
+    ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    db.reader->IncPtr(size);
+}
+
+namespace {
+
+// Reads nested struct member `member` (DNA type `typeName`) of the struct whose data starts
+// at the current stream position; the stream position is left unchanged.
+template <typename T>
+bool ReadNestedStruct(T &out, const Structure &parent, const char *member, const char *typeName,
+        const FileDatabase &db) {
+    const Field *f = parent.Get(member);
+    const Structure *s = db.dna.Get(typeName);
+    if (f == nullptr || s == nullptr) {
+        return false;
+    }
+    const StreamReaderAny::pos start = db.reader->GetCurrentPos();
+    db.reader->SetCurrentPos(start + f->offset);
+    s->Convert(out, db);
+    db.reader->SetCurrentPos(start);
+    return true;
+}
+
+void ReadNodeTexBase(NodeTexBaseData &out, const Structure &parent, const FileDatabase &db) {
+    const Field *f = parent.Get("base");
+    const Structure *baseStruct = db.dna.Get("NodeTexBase");
+    if (f == nullptr || baseStruct == nullptr) {
+        return;
+    }
+    const StreamReaderAny::pos start = db.reader->GetCurrentPos();
+    db.reader->SetCurrentPos(start + f->offset);
+    out.hasBase = true;
+    ReadNestedStruct(out.tex_mapping, *baseStruct, "tex_mapping", "TexMapping", db);
+    ReadNestedStruct(out.color_mapping, *baseStruct, "color_mapping", "ColorMapping", db);
+    db.reader->SetCurrentPos(start);
+}
+
+} // namespace
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<NodeTexImage>(
+        NodeTexImage &dest,
+        const FileDatabase &db) const {
+    ReadNodeTexBase(dest.base, *this, db);
+    ReadNestedStruct(dest.iuser, *this, "iuser", "ImageUser", db);
+    ReadField<ErrorPolicy_Igno>(dest.color_space, "color_space", db);
+    ReadField<ErrorPolicy_Igno>(dest.projection, "projection", db);
+    ReadField<ErrorPolicy_Igno>(dest.projection_blend, "projection_blend", db);
+    ReadField<ErrorPolicy_Igno>(dest.interpolation, "interpolation", db);
+    ReadField<ErrorPolicy_Igno>(dest.extension, "extension", db);
+    db.reader->IncPtr(size);
+}
+
+template <>
+void Structure::Convert<NodeTexEnvironment>(
+        NodeTexEnvironment &dest,
+        const FileDatabase &db) const {
+    ReadNodeTexBase(dest.base, *this, db);
+    ReadNestedStruct(dest.iuser, *this, "iuser", "ImageUser", db);
+    ReadField<ErrorPolicy_Igno>(dest.color_space, "color_space", db);
+    ReadField<ErrorPolicy_Igno>(dest.projection, "projection", db);
+    ReadField<ErrorPolicy_Igno>(dest.interpolation, "interpolation", db);
+    db.reader->IncPtr(size);
+}
+
+template <>
+void Structure::Convert<NodeTexGradient>(
+        NodeTexGradient &dest,
+        const FileDatabase &db) const {
+    ReadNodeTexBase(dest.base, *this, db);
+    ReadField<ErrorPolicy_Igno>(dest.gradient_type, "gradient_type", db);
+    db.reader->IncPtr(size);
+}
+
+template <>
+void Structure::Convert<NodeTexVoronoi>(
+        NodeTexVoronoi &dest,
+        const FileDatabase &db) const {
+    ReadNodeTexBase(dest.base, *this, db);
+    ReadField<ErrorPolicy_Igno>(dest.dimensions, "dimensions", db);
+    ReadField<ErrorPolicy_Igno>(dest.feature, "feature", db);
+    ReadField<ErrorPolicy_Igno>(dest.distance, "distance", db);
+    ReadField<ErrorPolicy_Igno>(dest.normalize, "normalize", db);
+    ReadField<ErrorPolicy_Igno>(dest.coloring, "coloring", db);
+    db.reader->IncPtr(size);
+}
+
+template <>
+void Structure::Convert<NodeTexWave>(
+        NodeTexWave &dest,
+        const FileDatabase &db) const {
+    ReadNodeTexBase(dest.base, *this, db);
+    ReadField<ErrorPolicy_Igno>(dest.wave_type, "wave_type", db);
+    ReadField<ErrorPolicy_Igno>(dest.bands_direction, "bands_direction", db);
+    ReadField<ErrorPolicy_Igno>(dest.rings_direction, "rings_direction", db);
+    ReadField<ErrorPolicy_Igno>(dest.wave_profile, "wave_profile", db);
+    db.reader->IncPtr(size);
+}
+
+template <>
+void Structure::Convert<NodeTexMagic>(
+        NodeTexMagic &dest,
+        const FileDatabase &db) const {
+    ReadNodeTexBase(dest.base, *this, db);
+    ReadField<ErrorPolicy_Igno>(dest.depth, "depth", db);
+    db.reader->IncPtr(size);
+}
+
+template <>
+void Structure::Convert<NodeTexChecker>(
+        NodeTexChecker &dest,
+        const FileDatabase &db) const {
+    ReadNodeTexBase(dest.base, *this, db);
+    db.reader->IncPtr(size);
+}
+
+template <>
+void Structure::Convert<NodeTexBrick>(
+        NodeTexBrick &dest,
+        const FileDatabase &db) const {
+    ReadNodeTexBase(dest.base, *this, db);
+    ReadField<ErrorPolicy_Igno>(dest.offset_freq, "offset_freq", db);
+    ReadField<ErrorPolicy_Igno>(dest.squash_freq, "squash_freq", db);
+    ReadField<ErrorPolicy_Igno>(dest.offset, "offset", db);
+    ReadField<ErrorPolicy_Igno>(dest.squash, "squash", db);
+    db.reader->IncPtr(size);
+}
+
+template <>
+void Structure::Convert<NodeTexSky>(
+        NodeTexSky &dest,
+        const FileDatabase &db) const {
+    ReadNodeTexBase(dest.base, *this, db);
+    ReadField<ErrorPolicy_Igno>(dest.sky_model, "sky_model", db);
+    ReadFieldArray<ErrorPolicy_Igno>(dest.sun_direction, "sun_direction", db);
+    ReadField<ErrorPolicy_Igno>(dest.turbidity, "turbidity", db);
+    ReadField<ErrorPolicy_Igno>(dest.ground_albedo, "ground_albedo", db);
+    ReadField<ErrorPolicy_Igno>(dest.sun_size, "sun_size", db);
+    ReadField<ErrorPolicy_Igno>(dest.sun_intensity, "sun_intensity", db);
+    ReadField<ErrorPolicy_Igno>(dest.sun_elevation, "sun_elevation", db);
+    ReadField<ErrorPolicy_Igno>(dest.sun_rotation, "sun_rotation", db);
+    ReadField<ErrorPolicy_Igno>(dest.altitude, "altitude", db);
+    ReadField<ErrorPolicy_Igno>(dest.air_density, "air_density", db);
+    ReadField<ErrorPolicy_Igno>(dest.aerosol_density, "aerosol_density", db);
+    ReadField<ErrorPolicy_Igno>(dest.ozone_density, "ozone_density", db);
+    ReadField<ErrorPolicy_Igno>(dest.sun_disc, "sun_disc", db);
+    db.reader->IncPtr(size);
+}
+
+template <>
+void Structure::Convert<NodeTexGabor>(
+        NodeTexGabor &dest,
+        const FileDatabase &db) const {
+    ReadNodeTexBase(dest.base, *this, db);
+    ReadField<ErrorPolicy_Igno>(dest.type, "type", db);
+    db.reader->IncPtr(size);
+}
+
+template <>
+void Structure::Convert<NodeShaderNormalMap>(
+        NodeShaderNormalMap &dest,
+        const FileDatabase &db) const {
+    ReadField<ErrorPolicy_Igno>(dest.space, "space", db);
+    ReadFieldArray<ErrorPolicy_Igno>(dest.uv_map, "uv_map", db);
+    ReadField<ErrorPolicy_Igno>(dest.convention, "convention", db);
+    ReadField<ErrorPolicy_Igno>(dest.base, "base", db);
+    db.reader->IncPtr(size);
+}
+
+template <>
+void Structure::Convert<NodeFrame>(
+        NodeFrame &dest,
+        const FileDatabase &db) const {
+    ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    ReadField<ErrorPolicy_Igno>(dest.label_size, "label_size", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<NodeTexNoise>(
+        NodeTexNoise &dest,
+        const FileDatabase &db) const {
+    // DNA: NodeTexBase base; int dimensions; uint8_t type; uint8_t normalize; ...
+    // Read by field name (Presence) - subset struct, IncPtr uses DNA size.
+    ReadNodeTexBase(dest.base, *this, db);
+    ReadField<ErrorPolicy_Igno>(dest.dimensions, "dimensions", db);
+    ReadField<ErrorPolicy_Igno>(dest.type, "type", db);
+    ReadField<ErrorPolicy_Igno>(dest.normalize, "normalize", db);
     db.reader->IncPtr(size);
 }
 
@@ -2439,7 +2814,32 @@ void Structure::Convert<bNode>(
         const bool isAttributeNode =
                 (dest.idname[0] != '\0' && std::strcmp(dest.idname, "ShaderNodeAttribute") == 0);
         const char *forceStorageType = nullptr;
-        if (isUvMapNode) {
+        static const struct {
+            const char *idname;
+            const char *dna;
+        } kStorageByIdname[] = {
+            { "ShaderNodeTexImage", "NodeTexImage" },
+            { "ShaderNodeTexEnvironment", "NodeTexEnvironment" },
+            { "ShaderNodeTexGradient", "NodeTexGradient" },
+            { "ShaderNodeTexVoronoi", "NodeTexVoronoi" },
+            { "ShaderNodeTexWave", "NodeTexWave" },
+            { "ShaderNodeTexMagic", "NodeTexMagic" },
+            { "ShaderNodeTexChecker", "NodeTexChecker" },
+            { "ShaderNodeTexBrick", "NodeTexBrick" },
+            { "ShaderNodeTexSky", "NodeTexSky" },
+            { "ShaderNodeTexGabor", "NodeTexGabor" },
+            { "ShaderNodeNormalMap", "NodeShaderNormalMap" },
+            { "NodeFrame", "NodeFrame" },
+        };
+        for (const auto &e : kStorageByIdname) {
+            if (dest.idname[0] != '\0' && std::strcmp(dest.idname, e.idname) == 0) {
+                forceStorageType = e.dna;
+                break;
+            }
+        }
+        if (forceStorageType != nullptr) {
+            // table hit
+        } else if (isUvMapNode) {
             forceStorageType = "NodeShaderUVMap";
         } else if (isMappingNode) {
             forceStorageType = "TexMapping";
@@ -3324,6 +3724,9 @@ void DNA::RegisterConverters() {
 
     converters["Object"] = DNA::FactoryPair(&Structure::Allocate<Object>, &Structure::Convert<Object>);
     converters["BezTriple"] = DNA::FactoryPair(&Structure::Allocate<BezTriple>, &Structure::Convert<BezTriple>);
+    converters["BPoint"] = DNA::FactoryPair(&Structure::Allocate<BPoint>, &Structure::Convert<BPoint>);
+    converters["Nurb"] = DNA::FactoryPair(&Structure::Allocate<Nurb>, &Structure::Convert<Nurb>);
+    converters["Curve"] = DNA::FactoryPair(&Structure::Allocate<Curve>, &Structure::Convert<Curve>);
     converters["DriverTarget"] = DNA::FactoryPair(&Structure::Allocate<DriverTarget>, &Structure::Convert<DriverTarget>);
     converters["DriverVar"] = DNA::FactoryPair(&Structure::Allocate<DriverVar>, &Structure::Convert<DriverVar>);
     converters["ChannelDriver"] = DNA::FactoryPair(&Structure::Allocate<ChannelDriver>, &Structure::Convert<ChannelDriver>);
@@ -3421,6 +3824,20 @@ void DNA::RegisterConverters() {
     converters["TexMapping"] = DNA::FactoryPair(&Structure::Allocate<TexMapping>, &Structure::Convert<TexMapping>);
     converters["NodeTexNoise"] = DNA::FactoryPair(&Structure::Allocate<NodeTexNoise>, &Structure::Convert<NodeTexNoise>);
     converters["NodeTexMusgrave"] = DNA::FactoryPair(&Structure::Allocate<NodeTexMusgrave>, &Structure::Convert<NodeTexMusgrave>);
+    converters["ColorMapping"] = DNA::FactoryPair(&Structure::Allocate<ColorMapping>, &Structure::Convert<ColorMapping>);
+    converters["ImageUser"] = DNA::FactoryPair(&Structure::Allocate<ImageUser>, &Structure::Convert<ImageUser>);
+    converters["NodeTexImage"] = DNA::FactoryPair(&Structure::Allocate<NodeTexImage>, &Structure::Convert<NodeTexImage>);
+    converters["NodeTexEnvironment"] = DNA::FactoryPair(&Structure::Allocate<NodeTexEnvironment>, &Structure::Convert<NodeTexEnvironment>);
+    converters["NodeTexGradient"] = DNA::FactoryPair(&Structure::Allocate<NodeTexGradient>, &Structure::Convert<NodeTexGradient>);
+    converters["NodeTexVoronoi"] = DNA::FactoryPair(&Structure::Allocate<NodeTexVoronoi>, &Structure::Convert<NodeTexVoronoi>);
+    converters["NodeTexWave"] = DNA::FactoryPair(&Structure::Allocate<NodeTexWave>, &Structure::Convert<NodeTexWave>);
+    converters["NodeTexMagic"] = DNA::FactoryPair(&Structure::Allocate<NodeTexMagic>, &Structure::Convert<NodeTexMagic>);
+    converters["NodeTexChecker"] = DNA::FactoryPair(&Structure::Allocate<NodeTexChecker>, &Structure::Convert<NodeTexChecker>);
+    converters["NodeTexBrick"] = DNA::FactoryPair(&Structure::Allocate<NodeTexBrick>, &Structure::Convert<NodeTexBrick>);
+    converters["NodeTexSky"] = DNA::FactoryPair(&Structure::Allocate<NodeTexSky>, &Structure::Convert<NodeTexSky>);
+    converters["NodeTexGabor"] = DNA::FactoryPair(&Structure::Allocate<NodeTexGabor>, &Structure::Convert<NodeTexGabor>);
+    converters["NodeShaderNormalMap"] = DNA::FactoryPair(&Structure::Allocate<NodeShaderNormalMap>, &Structure::Convert<NodeShaderNormalMap>);
+    converters["NodeFrame"] = DNA::FactoryPair(&Structure::Allocate<NodeFrame>, &Structure::Convert<NodeFrame>);
     converters["NodeShaderMix"] = DNA::FactoryPair(&Structure::Allocate<NodeShaderMix>, &Structure::Convert<NodeShaderMix>);
     converters["NodeMapRange"] = DNA::FactoryPair(&Structure::Allocate<NodeMapRange>, &Structure::Convert<NodeMapRange>);
     converters["CBData"] = DNA::FactoryPair(&Structure::Allocate<CBData>, &Structure::Convert<CBData>);

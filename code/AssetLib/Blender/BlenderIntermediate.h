@@ -383,6 +383,7 @@ struct ConversionData {
         float randlife{ 0.f };
         float randlength{ 0.f };
         short hair_step{ 5 };
+        short ren_step{ 3 };
         /** DNA normfac; emit hair_length = normfac*4 when hasHairLength. */
         float normfac{ 1.f };
         short rotmode{ 0 };
@@ -405,6 +406,7 @@ struct ConversionData {
         bool hasRandlife{ false };
         bool hasRandlength{ false };
         bool hasHairStep{ false };
+        bool hasRenStep{ false };
         std::vector<std::string> prototypeNames;
         std::vector<int> prototypeCounts;
         std::vector<int> prototypeIndices;

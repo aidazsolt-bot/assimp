@@ -5,6 +5,17 @@ This document provides guidelines for AI agents working on the Assimp codebase.
 ## Methodology
 Never answer from memory. First try it and then show the results.
 
+## Workspace Cursor Rules and Skills (MUST read before acting)
+
+Read the matching file in full before starting related work:
+
+- `.cursor/rules/assimp-aar-mingw-host-rebuild.mdc` (alwaysApply): "apk"/"aar" = Assimp Android AAR (`./gradlew assembleRelease`), "mingw" = `build-mingw/`, "build-host" = `build-host/`. Never treat "apk" as the RenderAssimp Host APK.
+- `.cursor/skills/assimp-aar-mingw-host-rebuild/SKILL.md`: exact rebuild steps for AAR, MinGW and build-host.
+- `.cursor/skills/assimp-ai-tool-policy/SKILL.md`: required for drafting issues, PRs, comments or commits (see `AIToolPolicy.md`; human review, `Assisted-by:` trailer, no AI for `good first issue`).
+- `.cursor/skills/assimp-c13-host-array-eval/SKILL.md`: BLEND C13 PointInstancer work (Assimp emits DNA presence and hostEval recipe, Host builds the arrays).
+
+Host requests ("request doc") live in `RenderAssimp2026/docs/ASSIMP_REQUEST_*.md`. Scratch/logs go in `./tmp/`.
+
 ## Project Overview
 
 Assimp (Open Asset Import Library) is a C++ library that loads various 3D file formats into a shared, in-memory format. It supports 40+ import formats and several export formats.

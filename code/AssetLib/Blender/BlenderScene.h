@@ -530,27 +530,21 @@ struct TexMapping final : ElemBase {
     float loc[3];
     float rot[3];
     float size[3];
+    int flag;
+    int projx, projy, projz;
+    char mapping;
+    int type;
+    float min[3];
+    float max[3];
 
-    TexMapping() {
+    TexMapping() :
+            flag(0), projx(0), projy(0), projz(0), mapping(0), type(0) {
         loc[0] = loc[1] = loc[2] = 0.f;
         rot[0] = rot[1] = rot[2] = 0.f;
         size[0] = size[1] = size[2] = 1.f;
+        min[0] = min[1] = min[2] = 0.f;
+        max[0] = max[1] = max[2] = 0.f;
     }
-};
-
-/**
- * DNA NodeTexNoise (bNode.storage for ShaderNodeTexNoise).
- * `type` is SHD_NOISE_MULTIFRACTAL..HETERO_TERRAIN (same ints as SHD_MUSGRAVE_*).
- */
-struct NodeTexNoise final : ElemBase {
-    int dimensions;
-    char type; // DNA uint8 SHD_NOISE_* / SHD_MUSGRAVE_*
-    char normalize;
-
-    NodeTexNoise() :
-            dimensions(0),
-            type(0),
-            normalize(0) {}
 };
 
 /** DNA NodeTexMusgrave (legacy ShaderNodeTexMusgrave storage). */
@@ -634,6 +628,180 @@ struct ColorBand final : ElemBase {
 
     ColorBand() :
             tot(0), cur(0), ipotype(0), ipotype_hue(0), color_mode(0) {}
+};
+
+/** DNA ColorMapping (NodeTexBase.color_mapping). */
+struct ColorMapping final : ElemBase {
+    ColorBand coba;
+    float bright, contrast, saturation;
+    int flag;
+    float blend_color[3];
+    float blend_factor;
+    int blend_type;
+
+    ColorMapping() :
+            bright(0.f), contrast(0.f), saturation(0.f), flag(0), blend_factor(0.f), blend_type(0) {
+        blend_color[0] = blend_color[1] = blend_color[2] = 0.f;
+    }
+};
+
+/** DNA ImageUser (NodeTexImage / NodeTexEnvironment .iuser). */
+struct ImageUser final : ElemBase {
+    int framenr, frames, offset, sfra;
+    char cycl, multiview_eye;
+    short pass;
+    int tile;
+    short multi_index, view, layer;
+    int flag;
+
+    ImageUser() :
+            framenr(0), frames(0), offset(0), sfra(0), cycl(0), multiview_eye(0), pass(0), tile(0),
+            multi_index(0), view(0), layer(0), flag(0) {}
+};
+
+/**
+ * DNA NodeTexBase (tex_mapping + color_mapping) shared by every Shader texture node
+ * storage. Flattened: `hasBase` is false when the SDNA has no `base` member.
+ */
+struct NodeTexBaseData {
+    bool hasBase{ false };
+    TexMapping tex_mapping;
+    ColorMapping color_mapping;
+};
+
+/**
+ * DNA NodeTexNoise (bNode.storage for ShaderNodeTexNoise).
+ * `type` is SHD_NOISE_MULTIFRACTAL..HETERO_TERRAIN (same ints as SHD_MUSGRAVE_*).
+ */
+struct NodeTexNoise final : ElemBase {
+    NodeTexBaseData base;
+    int dimensions;
+    char type; // DNA uint8 SHD_NOISE_* / SHD_MUSGRAVE_*
+    char normalize;
+
+    NodeTexNoise() :
+            dimensions(0),
+            type(0),
+            normalize(0) {}
+};
+
+/** DNA NodeTexImage (ShaderNodeTexImage storage). */
+struct NodeTexImage final : ElemBase {
+    NodeTexBaseData base;
+    ImageUser iuser;
+    int color_space, projection, interpolation, extension;
+    float projection_blend;
+
+    NodeTexImage() :
+            color_space(0), projection(0), interpolation(0), extension(0), projection_blend(0.f) {}
+};
+
+/** DNA NodeTexEnvironment (ShaderNodeTexEnvironment storage). */
+struct NodeTexEnvironment final : ElemBase {
+    NodeTexBaseData base;
+    ImageUser iuser;
+    int color_space, projection, interpolation;
+
+    NodeTexEnvironment() :
+            color_space(0), projection(0), interpolation(0) {}
+};
+
+/** DNA NodeTexGradient. */
+struct NodeTexGradient final : ElemBase {
+    NodeTexBaseData base;
+    int gradient_type;
+
+    NodeTexGradient() :
+            gradient_type(0) {}
+};
+
+/** DNA NodeTexVoronoi. */
+struct NodeTexVoronoi final : ElemBase {
+    NodeTexBaseData base;
+    int dimensions, feature, distance, normalize, coloring;
+
+    NodeTexVoronoi() :
+            dimensions(0), feature(0), distance(0), normalize(0), coloring(0) {}
+};
+
+/** DNA NodeTexWave. */
+struct NodeTexWave final : ElemBase {
+    NodeTexBaseData base;
+    int wave_type, bands_direction, rings_direction, wave_profile;
+
+    NodeTexWave() :
+            wave_type(0), bands_direction(0), rings_direction(0), wave_profile(0) {}
+};
+
+/** DNA NodeTexMagic. */
+struct NodeTexMagic final : ElemBase {
+    NodeTexBaseData base;
+    int depth;
+
+    NodeTexMagic() :
+            depth(0) {}
+};
+
+/** DNA NodeTexChecker (base only). */
+struct NodeTexChecker final : ElemBase {
+    NodeTexBaseData base;
+};
+
+/** DNA NodeTexBrick. */
+struct NodeTexBrick final : ElemBase {
+    NodeTexBaseData base;
+    int offset_freq, squash_freq;
+    float offset, squash;
+
+    NodeTexBrick() :
+            offset_freq(0), squash_freq(0), offset(0.f), squash(0.f) {}
+};
+
+/** DNA NodeTexSky. */
+struct NodeTexSky final : ElemBase {
+    NodeTexBaseData base;
+    int sky_model;
+    float sun_direction[3];
+    float turbidity, ground_albedo, sun_size, sun_intensity, sun_elevation, sun_rotation, altitude,
+            air_density, aerosol_density, ozone_density;
+    char sun_disc;
+
+    NodeTexSky() :
+            sky_model(0), turbidity(0.f), ground_albedo(0.f), sun_size(0.f), sun_intensity(0.f),
+            sun_elevation(0.f), sun_rotation(0.f), altitude(0.f), air_density(0.f),
+            aerosol_density(0.f), ozone_density(0.f), sun_disc(0) {
+        sun_direction[0] = sun_direction[1] = 0.f;
+        sun_direction[2] = 1.f;
+    }
+};
+
+/** DNA NodeTexGabor. */
+struct NodeTexGabor final : ElemBase {
+    NodeTexBaseData base;
+    int type;
+
+    NodeTexGabor() :
+            type(0) {}
+};
+
+/** DNA NodeShaderNormalMap. */
+struct NodeShaderNormalMap final : ElemBase {
+    int space;
+    char uv_map[64];
+    char convention, base;
+
+    NodeShaderNormalMap() :
+            space(0), convention(0), base(0) {
+        memset(uv_map, 0, sizeof uv_map);
+    }
+};
+
+/** DNA NodeFrame (NodeFrame bNode.storage). */
+struct NodeFrame final : ElemBase {
+    short flag, label_size;
+
+    NodeFrame() :
+            flag(0), label_size(0) {}
 };
 
 /** Subset of DNA bNodeSocket. */
@@ -1801,6 +1969,8 @@ struct ParticleSettings final : ElemBase {
     float randlife WARN;
     float randlength WARN;
     short hair_step WARN;
+    /** DNA ParticleSettings.ren_step (default 3); Cycles background renders read this, not hair_step. */
+    short ren_step WARN;
     /**
      * DNA ParticleSettings.normfac. Blender RNA `hair_length` = normfac * 4
      * (rna_PartSetting_hairlength_get). Hair-grow velocity uses normfac;
@@ -1870,6 +2040,7 @@ struct ParticleSettings final : ElemBase {
     bool hasRandlife WARN;
     bool hasRandlength WARN;
     bool hasHairStep WARN;
+    bool hasRenStep WARN;
     bool hasPhystype WARN;
     bool hasDrawAs WARN;
     bool hasDraw WARN;
@@ -2007,6 +2178,7 @@ struct ParticleSettings final : ElemBase {
             randlife(0.f),
             randlength(0.f),
             hair_step(5),
+            ren_step(3),
             normfac(1.f),
             rotmode(0),
             path_start(0.f),
@@ -2055,6 +2227,7 @@ struct ParticleSettings final : ElemBase {
             hasRandlife(false),
             hasRandlength(false),
             hasHairStep(false),
+            hasRenStep(false),
             hasPhystype(false),
             hasDrawAs(false),
             hasDraw(false),
@@ -2942,10 +3115,85 @@ struct MTex final : ElemBase {
 struct BezTriple final : ElemBase {
     float vec[3][3];
     char ipo;
+    // Curve-object control point data (also present in FCurve keys; unused there).
+    float tilt, weight, radius;
+    char h1, h2, f1, f2, f3, hide, easing;
+    float back, amplitude, period;
 
     BezTriple() :
-            ipo(0) {
+            ipo(0), tilt(0.f), weight(0.f), radius(0.f), h1(0), h2(0), f1(0), f2(0), f3(0), hide(0),
+            easing(0), back(0.f), amplitude(0.f), period(0.f) {
         memset(vec, 0, sizeof vec);
+    }
+};
+
+/** DNA BPoint - NURBS / poly control point of a Curve Nurb. */
+struct BPoint final : ElemBase {
+    float vec[4];
+    float tilt, weight;
+    unsigned char f1;
+    short hide;
+    float radius;
+
+    BPoint() :
+            tilt(0.f), weight(0.f), f1(0), hide(0), radius(0.f) {
+        memset(vec, 0, sizeof vec);
+    }
+};
+
+/** DNA Nurb - one spline of a legacy Curve (also Surface / Font splines). */
+struct Nurb final : ElemBase {
+    std::shared_ptr<Nurb> next;
+    short type, mat_nr, hide, flag;
+    int pntsu, pntsv;
+    short resolu, resolv, orderu, orderv, flagu, flagv;
+    vector<float> knotsu, knotsv;
+    vector<BPoint> bp;
+    vector<BezTriple> bezt;
+    short tilt_interp, radius_interp;
+    int charidx;
+
+    Nurb() :
+            type(0), mat_nr(0), hide(0), flag(0), pntsu(0), pntsv(0), resolu(0), resolv(0), orderu(0),
+            orderv(0), flagu(0), flagv(0), tilt_interp(0), radius_interp(0), charidx(0) {}
+};
+
+/** DNA Curve (legacy Curve / Surface / Font object data, ID code "CU"). */
+struct Curve final : ElemBase {
+    ID id;
+    ListBase nurb;
+    std::shared_ptr<Object> bevobj, taperobj, textoncurve;
+    float texspace_location[3], texspace_size[3];
+    short ob_type;
+    char texspace_flag;
+    short twist_mode;
+    float twist_smooth, smallcaps_scale;
+    int pathlen;
+    short bevresol, totcol;
+    int flag;
+    float offset, extrude, bevel_radius;
+    short resolu, resolv, resolu_ren, resolv_ren;
+    int actnu, actvert;
+    char overflow, spacemode, align_y, bevel_mode, taper_radius_mode, fill_solver, fill_rule;
+    float spacing, linedist, shear, fsize, wordspace, ulpos, ulheight, xof, yof, linewidth;
+    int len_char32, len;
+    char family[64];
+    int totbox, actbox;
+    float ctime, bevfac1, bevfac2;
+    char bevfac1_mapping, bevfac2_mapping;
+    bool hasCurve{ false };
+
+    Curve() :
+            ob_type(0), texspace_flag(0), twist_mode(0), twist_smooth(0.f), smallcaps_scale(0.f),
+            pathlen(0), bevresol(0), totcol(0), flag(0), offset(0.f), extrude(0.f), bevel_radius(0.f),
+            resolu(0), resolv(0), resolu_ren(0), resolv_ren(0), actnu(0), actvert(0), overflow(0),
+            spacemode(0), align_y(0), bevel_mode(0), taper_radius_mode(0), fill_solver(0), fill_rule(0),
+            spacing(0.f), linedist(0.f), shear(0.f), fsize(0.f), wordspace(0.f), ulpos(0.f), ulheight(0.f),
+            xof(0.f), yof(0.f), linewidth(0.f), len_char32(0), len(0), totbox(0), actbox(0), ctime(0.f),
+            bevfac1(0.f), bevfac2(0.f), bevfac1_mapping(0), bevfac2_mapping(0) {
+        texspace_location[0] = texspace_location[1] = texspace_location[2] = 0.f;
+        texspace_size[0] = texspace_size[1] = texspace_size[2] = 1.f;
+        memset(family, 0, sizeof family);
     }
 };
 

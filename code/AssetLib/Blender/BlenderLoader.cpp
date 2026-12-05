@@ -4814,6 +4814,226 @@ void BlendEmitShaderNetworkHostEvalMatKeys(aiMaterial *mout, const BlendNodeGrap
     mout->AddProperty(&hostProc, "$mat.blend.hostProcedural", 0, 0);
 }
 
+static void BlendEmitTexMappingObj(rapidjson::Value &parent, rapidjson::Document::AllocatorType &a,
+        const char *key, const Assimp::Blender::TexMapping &tm) {
+    rapidjson::Value o(rapidjson::kObjectType);
+    BlendJsonAddFloat3(o, a, "loc", tm.loc[0], tm.loc[1], tm.loc[2]);
+    BlendJsonAddFloat3(o, a, "rot", tm.rot[0], tm.rot[1], tm.rot[2]);
+    BlendJsonAddFloat3(o, a, "size", tm.size[0], tm.size[1], tm.size[2]);
+    BlendJsonAddInt(o, a, "flag", tm.flag);
+    BlendJsonAddInt(o, a, "projx", tm.projx);
+    BlendJsonAddInt(o, a, "projy", tm.projy);
+    BlendJsonAddInt(o, a, "projz", tm.projz);
+    BlendJsonAddInt(o, a, "mapping", static_cast<int>(tm.mapping));
+    BlendJsonAddInt(o, a, "type", tm.type);
+    BlendJsonAddFloat3(o, a, "min", tm.min[0], tm.min[1], tm.min[2]);
+    BlendJsonAddFloat3(o, a, "max", tm.max[0], tm.max[1], tm.max[2]);
+    rapidjson::Value k(key, a);
+    parent.AddMember(k, o, a);
+}
+
+static void BlendEmitNodeTexBase(rapidjson::Value &st, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::NodeTexBaseData &base) {
+    if (!base.hasBase) {
+        return;
+    }
+    BlendEmitTexMappingObj(st, a, "tex_mapping", base.tex_mapping);
+    const auto &cm = base.color_mapping;
+    rapidjson::Value o(rapidjson::kObjectType);
+    BlendJsonAddDouble(o, a, "bright", cm.bright);
+    BlendJsonAddDouble(o, a, "contrast", cm.contrast);
+    BlendJsonAddDouble(o, a, "saturation", cm.saturation);
+    BlendJsonAddInt(o, a, "flag", cm.flag);
+    BlendJsonAddFloat3(o, a, "blend_color", cm.blend_color[0], cm.blend_color[1], cm.blend_color[2]);
+    BlendJsonAddDouble(o, a, "blend_factor", cm.blend_factor);
+    BlendJsonAddInt(o, a, "blend_type", cm.blend_type);
+    const int tot = std::max(0, std::min(static_cast<int>(cm.coba.tot), 32));
+    rapidjson::Value coba(rapidjson::kObjectType);
+    BlendJsonAddInt(coba, a, "tot", tot);
+    BlendJsonAddInt(coba, a, "cur", static_cast<int>(cm.coba.cur));
+    BlendJsonAddInt(coba, a, "ipotype", static_cast<int>(cm.coba.ipotype));
+    BlendJsonAddInt(coba, a, "ipotype_hue", static_cast<int>(cm.coba.ipotype_hue));
+    BlendJsonAddInt(coba, a, "color_mode", static_cast<int>(cm.coba.color_mode));
+    rapidjson::Value data(rapidjson::kArrayType);
+    for (int i = 0; i < tot; ++i) {
+        const auto &e = cm.coba.data[i];
+        rapidjson::Value ent(rapidjson::kObjectType);
+        BlendJsonAddDouble(ent, a, "r", e.r);
+        BlendJsonAddDouble(ent, a, "g", e.g);
+        BlendJsonAddDouble(ent, a, "b", e.b);
+        BlendJsonAddDouble(ent, a, "a", e.a);
+        BlendJsonAddDouble(ent, a, "pos", e.pos);
+        BlendJsonAddInt(ent, a, "cur", e.cur);
+        data.PushBack(ent, a);
+    }
+    coba.AddMember(rapidjson::Value("data", a), data, a);
+    o.AddMember(rapidjson::Value("coba", a), coba, a);
+    st.AddMember(rapidjson::Value("color_mapping", a), o, a);
+}
+
+static void BlendEmitImageUser(rapidjson::Value &st, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::ImageUser &iu) {
+    rapidjson::Value o(rapidjson::kObjectType);
+    BlendJsonAddInt(o, a, "framenr", iu.framenr);
+    BlendJsonAddInt(o, a, "frames", iu.frames);
+    BlendJsonAddInt(o, a, "offset", iu.offset);
+    BlendJsonAddInt(o, a, "sfra", iu.sfra);
+    BlendJsonAddInt(o, a, "cycl", static_cast<int>(iu.cycl));
+    BlendJsonAddInt(o, a, "multiview_eye", static_cast<int>(iu.multiview_eye));
+    BlendJsonAddInt(o, a, "pass", iu.pass);
+    BlendJsonAddInt(o, a, "tile", iu.tile);
+    BlendJsonAddInt(o, a, "multi_index", iu.multi_index);
+    BlendJsonAddInt(o, a, "view", iu.view);
+    BlendJsonAddInt(o, a, "layer", iu.layer);
+    BlendJsonAddInt(o, a, "flag", iu.flag);
+    st.AddMember(rapidjson::Value("iuser", a), o, a);
+}
+
+/** Emits the full DNA Curve (also Surface / Font data): scalars, object refs and every Nurb spline. */
+static std::string BlendBuildCurveJson(const Assimp::Blender::Curve &cu, const char *objType) {
+    using namespace Assimp::Blender;
+    rapidjson::Document doc;
+    doc.SetObject();
+    auto &a = doc.GetAllocator();
+    BlendJsonAddString(doc, a, "dna", "Curve");
+    BlendJsonAddString(doc, a, "name", cu.id.name + 2);
+    BlendJsonAddString(doc, a, "objectType", objType);
+    BlendJsonAddInt(doc, a, "ob_type", cu.ob_type);
+    BlendJsonAddFloat3(doc, a, "texspace_location", cu.texspace_location[0], cu.texspace_location[1], cu.texspace_location[2]);
+    BlendJsonAddFloat3(doc, a, "texspace_size", cu.texspace_size[0], cu.texspace_size[1], cu.texspace_size[2]);
+    BlendJsonAddInt(doc, a, "texspace_flag", static_cast<int>(cu.texspace_flag));
+    BlendJsonAddInt(doc, a, "twist_mode", cu.twist_mode);
+    BlendJsonAddDouble(doc, a, "twist_smooth", cu.twist_smooth);
+    BlendJsonAddDouble(doc, a, "smallcaps_scale", cu.smallcaps_scale);
+    BlendJsonAddInt(doc, a, "pathlen", cu.pathlen);
+    BlendJsonAddInt(doc, a, "bevresol", cu.bevresol);
+    BlendJsonAddInt(doc, a, "totcol", cu.totcol);
+    BlendJsonAddInt(doc, a, "flag", cu.flag);
+    BlendJsonAddDouble(doc, a, "offset", cu.offset);
+    BlendJsonAddDouble(doc, a, "extrude", cu.extrude);
+    BlendJsonAddDouble(doc, a, "bevel_radius", cu.bevel_radius);
+    BlendJsonAddInt(doc, a, "resolu", cu.resolu);
+    BlendJsonAddInt(doc, a, "resolv", cu.resolv);
+    BlendJsonAddInt(doc, a, "resolu_ren", cu.resolu_ren);
+    BlendJsonAddInt(doc, a, "resolv_ren", cu.resolv_ren);
+    BlendJsonAddInt(doc, a, "actnu", cu.actnu);
+    BlendJsonAddInt(doc, a, "actvert", cu.actvert);
+    BlendJsonAddInt(doc, a, "overflow", static_cast<int>(cu.overflow));
+    BlendJsonAddInt(doc, a, "spacemode", static_cast<int>(cu.spacemode));
+    BlendJsonAddInt(doc, a, "align_y", static_cast<int>(cu.align_y));
+    BlendJsonAddInt(doc, a, "bevel_mode", static_cast<int>(cu.bevel_mode));
+    BlendJsonAddInt(doc, a, "taper_radius_mode", static_cast<int>(cu.taper_radius_mode));
+    BlendJsonAddInt(doc, a, "fill_solver", static_cast<int>(cu.fill_solver));
+    BlendJsonAddInt(doc, a, "fill_rule", static_cast<int>(cu.fill_rule));
+    BlendJsonAddDouble(doc, a, "bevfac1", cu.bevfac1);
+    BlendJsonAddDouble(doc, a, "bevfac2", cu.bevfac2);
+    BlendJsonAddInt(doc, a, "bevfac1_mapping", static_cast<int>(cu.bevfac1_mapping));
+    BlendJsonAddInt(doc, a, "bevfac2_mapping", static_cast<int>(cu.bevfac2_mapping));
+    BlendJsonAddDouble(doc, a, "ctime", cu.ctime);
+    if (cu.bevobj) {
+        BlendJsonAddString(doc, a, "bevobj", cu.bevobj->id.name + 2);
+    }
+    if (cu.taperobj) {
+        BlendJsonAddString(doc, a, "taperobj", cu.taperobj->id.name + 2);
+    }
+    if (cu.textoncurve) {
+        BlendJsonAddString(doc, a, "textoncurve", cu.textoncurve->id.name + 2);
+    }
+    if (cu.ob_type == Object::Type_FONT) {
+        rapidjson::Value font(rapidjson::kObjectType);
+        BlendJsonAddDouble(font, a, "spacing", cu.spacing);
+        BlendJsonAddDouble(font, a, "linedist", cu.linedist);
+        BlendJsonAddDouble(font, a, "shear", cu.shear);
+        BlendJsonAddDouble(font, a, "fsize", cu.fsize);
+        BlendJsonAddDouble(font, a, "wordspace", cu.wordspace);
+        BlendJsonAddDouble(font, a, "ulpos", cu.ulpos);
+        BlendJsonAddDouble(font, a, "ulheight", cu.ulheight);
+        BlendJsonAddDouble(font, a, "xof", cu.xof);
+        BlendJsonAddDouble(font, a, "yof", cu.yof);
+        BlendJsonAddDouble(font, a, "linewidth", cu.linewidth);
+        BlendJsonAddInt(font, a, "len_char32", cu.len_char32);
+        BlendJsonAddInt(font, a, "len", cu.len);
+        BlendJsonAddString(font, a, "family", cu.family);
+        BlendJsonAddInt(font, a, "totbox", cu.totbox);
+        BlendJsonAddInt(font, a, "actbox", cu.actbox);
+        doc.AddMember(rapidjson::Value("font", a), font, a);
+    }
+
+    auto addFloats = [&](rapidjson::Value &o, const char *key, const vector<float> &v) {
+        if (v.empty()) {
+            return;
+        }
+        rapidjson::Value arr(rapidjson::kArrayType);
+        for (float f : v) {
+            arr.PushBack(static_cast<double>(f), a);
+        }
+        o.AddMember(rapidjson::Value(key, a), arr, a);
+    };
+
+    rapidjson::Value splines(rapidjson::kArrayType);
+    std::set<const Nurb *> seen;
+    for (const Nurb *n = static_cast<const Nurb *>(cu.nurb.first.get()); n != nullptr && seen.insert(n).second;
+            n = n->next.get()) {
+        rapidjson::Value sp(rapidjson::kObjectType);
+        BlendJsonAddInt(sp, a, "type", n->type);
+        BlendJsonAddInt(sp, a, "mat_nr", n->mat_nr);
+        BlendJsonAddInt(sp, a, "hide", n->hide);
+        BlendJsonAddInt(sp, a, "flag", n->flag);
+        BlendJsonAddInt(sp, a, "pntsu", n->pntsu);
+        BlendJsonAddInt(sp, a, "pntsv", n->pntsv);
+        BlendJsonAddInt(sp, a, "resolu", n->resolu);
+        BlendJsonAddInt(sp, a, "resolv", n->resolv);
+        BlendJsonAddInt(sp, a, "orderu", n->orderu);
+        BlendJsonAddInt(sp, a, "orderv", n->orderv);
+        BlendJsonAddInt(sp, a, "flagu", n->flagu);
+        BlendJsonAddInt(sp, a, "flagv", n->flagv);
+        BlendJsonAddInt(sp, a, "tilt_interp", n->tilt_interp);
+        BlendJsonAddInt(sp, a, "radius_interp", n->radius_interp);
+        BlendJsonAddInt(sp, a, "charidx", n->charidx);
+        addFloats(sp, "knotsu", n->knotsu);
+        addFloats(sp, "knotsv", n->knotsv);
+        if (!n->bp.empty()) {
+            rapidjson::Value pts(rapidjson::kArrayType);
+            for (const BPoint &p : n->bp) {
+                rapidjson::Value o(rapidjson::kObjectType);
+                rapidjson::Value v(rapidjson::kArrayType);
+                for (float f : p.vec) {
+                    v.PushBack(static_cast<double>(f), a);
+                }
+                o.AddMember(rapidjson::Value("vec", a), v, a);
+                BlendJsonAddDouble(o, a, "tilt", p.tilt);
+                BlendJsonAddDouble(o, a, "weight", p.weight);
+                BlendJsonAddDouble(o, a, "radius", p.radius);
+                BlendJsonAddInt(o, a, "f1", p.f1);
+                BlendJsonAddInt(o, a, "hide", p.hide);
+                pts.PushBack(o, a);
+            }
+            sp.AddMember(rapidjson::Value("bp", a), pts, a);
+        }
+        if (!n->bezt.empty()) {
+            rapidjson::Value pts(rapidjson::kArrayType);
+            for (const BezTriple &p : n->bezt) {
+                rapidjson::Value o(rapidjson::kObjectType);
+                BlendJsonAddFloat3(o, a, "handle_left", p.vec[0][0], p.vec[0][1], p.vec[0][2]);
+                BlendJsonAddFloat3(o, a, "co", p.vec[1][0], p.vec[1][1], p.vec[1][2]);
+                BlendJsonAddFloat3(o, a, "handle_right", p.vec[2][0], p.vec[2][1], p.vec[2][2]);
+                BlendJsonAddDouble(o, a, "tilt", p.tilt);
+                BlendJsonAddDouble(o, a, "weight", p.weight);
+                BlendJsonAddDouble(o, a, "radius", p.radius);
+                BlendJsonAddInt(o, a, "ipo", static_cast<int>(p.ipo));
+                BlendJsonAddInt(o, a, "h1", static_cast<int>(p.h1));
+                BlendJsonAddInt(o, a, "h2", static_cast<int>(p.h2));
+                BlendJsonAddInt(o, a, "hide", static_cast<int>(p.hide));
+                pts.PushBack(o, a);
+            }
+            sp.AddMember(rapidjson::Value("bezt", a), pts, a);
+        }
+        splines.PushBack(sp, a);
+    }
+    doc.AddMember(rapidjson::Value("splines", a), splines, a);
+    return BlendJsonSerialize(doc);
+}
+
 /**
  * Emit every DNA-converted bNode.storage as one Presence object:
  *   ,"storage":{"dna":"<Hull>", ...all converted fields...}
@@ -4848,6 +5068,14 @@ bool BlendEmitNodeStorageJson(rapidjson::Value &nj, rapidjson::Document::Allocat
         BlendJsonAddFloat3(st, a, "loc", tm->loc[0], tm->loc[1], tm->loc[2]);
         BlendJsonAddFloat3(st, a, "rot", tm->rot[0], tm->rot[1], tm->rot[2]);
         BlendJsonAddFloat3(st, a, "size", tm->size[0], tm->size[1], tm->size[2]);
+        BlendJsonAddInt(st, a, "flag", tm->flag);
+        BlendJsonAddInt(st, a, "projx", tm->projx);
+        BlendJsonAddInt(st, a, "projy", tm->projy);
+        BlendJsonAddInt(st, a, "projz", tm->projz);
+        BlendJsonAddInt(st, a, "mapping", static_cast<int>(tm->mapping));
+        BlendJsonAddInt(st, a, "type", tm->type);
+        BlendJsonAddFloat3(st, a, "min", tm->min[0], tm->min[1], tm->min[2]);
+        BlendJsonAddFloat3(st, a, "max", tm->max[0], tm->max[1], tm->max[2]);
         return finish();
     }
     if (BlendElemConvertedHullIs(*storage, "NodeTexNoise")) {
@@ -4859,6 +5087,7 @@ bool BlendEmitNodeStorageJson(rapidjson::Value &nj, rapidjson::Document::Allocat
             BlendJsonAddString(st, a, "typeName", alias);
         }
         BlendJsonAddInt(st, a, "normalize", static_cast<int>(noise->normalize));
+        BlendEmitNodeTexBase(st, a, noise->base);
         return finish();
     }
     if (BlendElemConvertedHullIs(*storage, "NodeTexMusgrave")) {
@@ -4869,6 +5098,123 @@ bool BlendEmitNodeStorageJson(rapidjson::Value &nj, rapidjson::Document::Allocat
             BlendJsonAddString(st, a, "musgrave_typeName", alias);
         }
         BlendJsonAddInt(st, a, "dimensions", mus->dimensions);
+        return finish();
+    }
+    if (BlendElemConvertedHullIs(*storage, "NodeTexImage")) {
+        const auto *t = static_cast<const NodeTexImage *>(storage);
+        BlendJsonAddString(st, a, "dna", "NodeTexImage");
+        BlendEmitNodeTexBase(st, a, t->base);
+        BlendEmitImageUser(st, a, t->iuser);
+        BlendJsonAddInt(st, a, "color_space", t->color_space);
+        BlendJsonAddInt(st, a, "projection", t->projection);
+        BlendJsonAddDouble(st, a, "projection_blend", t->projection_blend);
+        BlendJsonAddInt(st, a, "interpolation", t->interpolation);
+        BlendJsonAddInt(st, a, "extension", t->extension);
+        return finish();
+    }
+    if (BlendElemConvertedHullIs(*storage, "NodeTexEnvironment")) {
+        const auto *t = static_cast<const NodeTexEnvironment *>(storage);
+        BlendJsonAddString(st, a, "dna", "NodeTexEnvironment");
+        BlendEmitNodeTexBase(st, a, t->base);
+        BlendEmitImageUser(st, a, t->iuser);
+        BlendJsonAddInt(st, a, "color_space", t->color_space);
+        BlendJsonAddInt(st, a, "projection", t->projection);
+        BlendJsonAddInt(st, a, "interpolation", t->interpolation);
+        return finish();
+    }
+    if (BlendElemConvertedHullIs(*storage, "NodeTexGradient")) {
+        const auto *t = static_cast<const NodeTexGradient *>(storage);
+        BlendJsonAddString(st, a, "dna", "NodeTexGradient");
+        BlendEmitNodeTexBase(st, a, t->base);
+        BlendJsonAddInt(st, a, "gradient_type", t->gradient_type);
+        return finish();
+    }
+    if (BlendElemConvertedHullIs(*storage, "NodeTexVoronoi")) {
+        const auto *t = static_cast<const NodeTexVoronoi *>(storage);
+        BlendJsonAddString(st, a, "dna", "NodeTexVoronoi");
+        BlendEmitNodeTexBase(st, a, t->base);
+        BlendJsonAddInt(st, a, "dimensions", t->dimensions);
+        BlendJsonAddInt(st, a, "feature", t->feature);
+        BlendJsonAddInt(st, a, "distance", t->distance);
+        BlendJsonAddInt(st, a, "normalize", t->normalize);
+        BlendJsonAddInt(st, a, "coloring", t->coloring);
+        return finish();
+    }
+    if (BlendElemConvertedHullIs(*storage, "NodeTexWave")) {
+        const auto *t = static_cast<const NodeTexWave *>(storage);
+        BlendJsonAddString(st, a, "dna", "NodeTexWave");
+        BlendEmitNodeTexBase(st, a, t->base);
+        BlendJsonAddInt(st, a, "wave_type", t->wave_type);
+        BlendJsonAddInt(st, a, "bands_direction", t->bands_direction);
+        BlendJsonAddInt(st, a, "rings_direction", t->rings_direction);
+        BlendJsonAddInt(st, a, "wave_profile", t->wave_profile);
+        return finish();
+    }
+    if (BlendElemConvertedHullIs(*storage, "NodeTexMagic")) {
+        const auto *t = static_cast<const NodeTexMagic *>(storage);
+        BlendJsonAddString(st, a, "dna", "NodeTexMagic");
+        BlendEmitNodeTexBase(st, a, t->base);
+        BlendJsonAddInt(st, a, "depth", t->depth);
+        return finish();
+    }
+    if (BlendElemConvertedHullIs(*storage, "NodeTexChecker")) {
+        const auto *t = static_cast<const NodeTexChecker *>(storage);
+        BlendJsonAddString(st, a, "dna", "NodeTexChecker");
+        BlendEmitNodeTexBase(st, a, t->base);
+        return finish();
+    }
+    if (BlendElemConvertedHullIs(*storage, "NodeTexBrick")) {
+        const auto *t = static_cast<const NodeTexBrick *>(storage);
+        BlendJsonAddString(st, a, "dna", "NodeTexBrick");
+        BlendEmitNodeTexBase(st, a, t->base);
+        BlendJsonAddInt(st, a, "offset_freq", t->offset_freq);
+        BlendJsonAddInt(st, a, "squash_freq", t->squash_freq);
+        BlendJsonAddDouble(st, a, "offset", t->offset);
+        BlendJsonAddDouble(st, a, "squash", t->squash);
+        return finish();
+    }
+    if (BlendElemConvertedHullIs(*storage, "NodeTexSky")) {
+        const auto *t = static_cast<const NodeTexSky *>(storage);
+        BlendJsonAddString(st, a, "dna", "NodeTexSky");
+        BlendEmitNodeTexBase(st, a, t->base);
+        BlendJsonAddInt(st, a, "sky_model", t->sky_model);
+        BlendJsonAddFloat3(st, a, "sun_direction", t->sun_direction[0], t->sun_direction[1], t->sun_direction[2]);
+        BlendJsonAddDouble(st, a, "turbidity", t->turbidity);
+        BlendJsonAddDouble(st, a, "ground_albedo", t->ground_albedo);
+        BlendJsonAddDouble(st, a, "sun_size", t->sun_size);
+        BlendJsonAddDouble(st, a, "sun_intensity", t->sun_intensity);
+        BlendJsonAddDouble(st, a, "sun_elevation", t->sun_elevation);
+        BlendJsonAddDouble(st, a, "sun_rotation", t->sun_rotation);
+        BlendJsonAddDouble(st, a, "altitude", t->altitude);
+        BlendJsonAddDouble(st, a, "air_density", t->air_density);
+        BlendJsonAddDouble(st, a, "aerosol_density", t->aerosol_density);
+        BlendJsonAddDouble(st, a, "ozone_density", t->ozone_density);
+        BlendJsonAddInt(st, a, "sun_disc", static_cast<int>(t->sun_disc));
+        return finish();
+    }
+    if (BlendElemConvertedHullIs(*storage, "NodeTexGabor")) {
+        const auto *t = static_cast<const NodeTexGabor *>(storage);
+        BlendJsonAddString(st, a, "dna", "NodeTexGabor");
+        BlendEmitNodeTexBase(st, a, t->base);
+        BlendJsonAddInt(st, a, "type", t->type);
+        return finish();
+    }
+    if (BlendElemConvertedHullIs(*storage, "NodeShaderNormalMap")) {
+        const auto *t = static_cast<const NodeShaderNormalMap *>(storage);
+        BlendJsonAddString(st, a, "dna", "NodeShaderNormalMap");
+        BlendJsonAddInt(st, a, "space", t->space);
+        if (t->uv_map[0] != '\0') {
+            BlendJsonAddString(st, a, "uv_map", t->uv_map);
+        }
+        BlendJsonAddInt(st, a, "convention", static_cast<int>(t->convention));
+        BlendJsonAddInt(st, a, "base", static_cast<int>(t->base));
+        return finish();
+    }
+    if (BlendElemConvertedHullIs(*storage, "NodeFrame")) {
+        const auto *t = static_cast<const NodeFrame *>(storage);
+        BlendJsonAddString(st, a, "dna", "NodeFrame");
+        BlendJsonAddInt(st, a, "flag", t->flag);
+        BlendJsonAddInt(st, a, "label_size", t->label_size);
         return finish();
     }
     if (BlendElemConvertedHullIs(*storage, "NodeShaderMix")) {
@@ -5335,6 +5681,40 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
         {
             rapidjson::Value k("inputs", a);
             node.AddMember(k, inputs, a);
+        }
+
+        // RGB / Value nodes carry their constant in the output socket default_value.
+        const bool constNode = (n->idname[0] != '\0' && (std::strcmp(n->idname, "ShaderNodeRGB") == 0 ||
+                                                         std::strcmp(n->idname, "ShaderNodeValue") == 0)) ||
+                               n->type == kSH_NODE_RGB || n->type == kSH_NODE_VALUE;
+        if (constNode) {
+            rapidjson::Value outputs(rapidjson::kArrayType);
+            for (std::shared_ptr<ElemBase> cur = n->outputs.first; cur;) {
+                const bNodeSocket *sock = BlendCastSocket(cur.get());
+                if (sock == nullptr) {
+                    break;
+                }
+                float f = 0.f;
+                float rgba[4] = { 0, 0, 0, 0 };
+                const bool gotC = BlendReadSocketColor(*sock, rgba);
+                const bool gotF = !gotC && BlendReadSocketFloat(*sock, f);
+                if (gotC || gotF) {
+                    const char *sname = sock->identifier[0] != '\0' ? sock->identifier : sock->name;
+                    rapidjson::Value out(rapidjson::kObjectType);
+                    BlendJsonAddString(out, a, "name", sname);
+                    if (gotC) {
+                        BlendJsonAddFloat4(out, a, "rgba", rgba[0], rgba[1], rgba[2], rgba[3]);
+                    } else {
+                        BlendJsonAddDouble(out, a, "value", f);
+                    }
+                    outputs.PushBack(out, a);
+                }
+                cur = sock->next;
+            }
+            if (!outputs.Empty()) {
+                rapidjson::Value k("outputs", a);
+                node.AddMember(k, outputs, a);
+            }
         }
 
         if (BlendNodeIsTexImage(*n)) {
@@ -7506,6 +7886,9 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
             if (p.hasHairStep) {
                 BlendJsonAddInt(settings, pa, "hair_step", p.hair_step);
             }
+            if (p.hasRenStep) {
+                BlendJsonAddInt(settings, pa, "ren_step", p.ren_step);
+            }
             // Presence: RNA hair_length = DNA normfac * 4 (rna_PartSetting_hairlength_get).
             if (p.hasNormfac) {
                 BlendJsonAddDouble(settings, pa, "normfac", p.normfac);
@@ -8234,6 +8617,10 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                 if (p.hasHairStep) {
                     pi.hair_step = p.hair_step;
                     pi.hasHairStep = true;
+                }
+                if (p.hasRenStep) {
+                    pi.ren_step = p.ren_step;
+                    pi.hasRenStep = true;
                 }
                 if (p.hasNormfac) {
                     pi.normfac = p.normfac;
@@ -10225,6 +10612,9 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
                 if (inst.hasHairStep) {
                     BlendJsonAddInt(node, pha, "hair_step", inst.hair_step);
                 }
+                if (inst.hasRenStep) {
+                    BlendJsonAddInt(node, pha, "ren_step", inst.ren_step);
+                }
                 if (inst.hasHairLength) {
                     BlendJsonAddDouble(node, pha, "normfac", inst.normfac);
                     BlendJsonAddDouble(node, pha, "hair_length", inst.normfac * 4.f);
@@ -11584,8 +11974,18 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
             const char *linkLabel = nullptr;
             std::shared_ptr<Material> mat = BlendEffectiveSlotMaterial(obj, mesh, it.first, &linkLabel);
             if (!mat && it.first >= 0) {
-                LogWarn("mesh '", mesh->id.name + 2, "' material slot ", it.first,
-                        " unresolved; using default");
+                // A slot inside the DNA material array whose pointer is null is an authored
+                // empty slot; only an index beyond the array is an unresolved reference.
+                const size_t slotIdx = static_cast<size_t>(it.first);
+                const bool authoredEmpty = slotIdx < mesh->mat.size() ||
+                                           (obj != nullptr && slotIdx < obj->mat.size());
+                if (authoredEmpty) {
+                    LogInfo("mesh '", mesh->id.name + 2, "' material slot ", it.first,
+                            " is empty (no material assigned); using default");
+                } else {
+                    LogWarn("mesh '", mesh->id.name + 2, "' material slot ", it.first,
+                            " unresolved; using default");
+                }
             }
             if (!mat) {
                 out->mMaterialIndex = static_cast<unsigned int>(-1);
@@ -12862,14 +13262,19 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
 
             // unsupported object types / log, but do not break
         case Object::Type_CURVE:
-            NotSupportedObjectType(obj, "Curve");
-            break;
         case Object::Type_SURF:
-            NotSupportedObjectType(obj, "Surface");
-            break;
-        case Object::Type_FONT:
-            NotSupportedObjectType(obj, "Font");
-            break;
+        case Object::Type_FONT: {
+            const char *label = obj->type == Object::Type_CURVE ? "Curve" : (obj->type == Object::Type_SURF ? "Surface" : "Font");
+            if (BlendElemConvertedHullIs(*obj->data, "Curve")) {
+                // DNA Curve data is emitted as sidecar metadata; no aiMesh is created from it.
+                const auto *cu = static_cast<const Curve *>(obj->data.get());
+                if (node->mMetaData == nullptr) {
+                    node->mMetaData = new aiMetadata();
+                }
+                node->mMetaData->Add("$node.blend.curve", aiString(BlendBuildCurveJson(*cu, label)));
+            }
+            NotSupportedObjectType(obj, label);
+        } break;
         case Object::Type_MBALL:
             NotSupportedObjectType(obj, "MetaBall");
             break;
