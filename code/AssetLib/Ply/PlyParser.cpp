@@ -110,7 +110,6 @@ ESemantic Property::ParseSemantic(std::vector<char> &buffer) {
     ai_assert(!buffer.empty());
 
     ESemantic eOut = PLY::EST_INVALID;
-    int indexOut = 0;
     if (DOM::TokenMatch(buffer, "red", 3)) {
         eOut = EST_Red;
     } else if (DOM::TokenMatch(buffer, "green", 5)) {
@@ -179,17 +178,9 @@ ESemantic Property::ParseSemantic(std::vector<char> &buffer) {
         eOut = EST_YNormal;
     } else if (DOM::TokenMatch(buffer, "nz", 2)) {
         eOut = EST_ZNormal;
-    } else if (PLY::DOM::GaussianTokenMatch(buffer, "f_dc_", 5, 6, indexOut)) {
-        eOut = (PLY::ESemantic)(PLY::EST_GaussianDC0 + indexOut);
-    } else if (PLY::DOM::GaussianTokenMatch(buffer, "f_rest_", 7, 8, indexOut) ||
-               PLY::DOM::GaussianTokenMatch(buffer, "f_rest_", 7, 9, indexOut)) {
-        eOut = (PLY::ESemantic)(PLY::EST_GaussianRest + indexOut);
-    } else if (PLY::DOM::GaussianTokenMatch(buffer, "scale_", 6, 7, indexOut)) {
-        eOut = (PLY::ESemantic)(PLY::EST_GaussianScale0 + indexOut);
-    } else if (PLY::DOM::GaussianTokenMatch(buffer, "rot_", 4, 5, indexOut)) {
-        eOut = (PLY::ESemantic)(PLY::EST_GaussianRot0 + indexOut);
     } else {
         // Leave the identifier in the buffer so ParseProperty can store szName.
+        // Arris Gaussian/2DGS bind uses szName (f_dc_*, scale_*, ...), not EST_Gaussian*.
         ASSIMP_LOG_INFO("Found unknown property semantic in file. This is ok");
     }
     return eOut;
