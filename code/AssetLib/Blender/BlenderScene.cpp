@@ -2958,6 +2958,15 @@ void Structure::Convert<bNode>(
         ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
     }
     ReadFieldPtr<ErrorPolicy_Igno>(dest.id, "*id", db);
+    dest.idPtrSet = false;
+    if (const Field *idf = Get("*id")) {
+        const StreamReaderAny::pos oldPos = db.reader->GetCurrentPos();
+        db.reader->IncPtr(idf->offset);
+        Pointer rawId;
+        Convert(rawId, db);
+        db.reader->SetCurrentPos(oldPos);
+        dest.idPtrSet = rawId.val != 0;
+    }
     // DNA *storage is void*. DATA blocks often have SDNAnr 0 ("Link"), so typed
     // ResolvePointer fails - same as bNodeSocket.default_value. For UV Map nodes,
     // force-decode as NodeShaderUVMap so uv_map names reach AI_MATKEY_UVWSRC.

@@ -443,7 +443,8 @@ World Output with a resolved Image, Assimp embeds it as `aiTexture` and emits
 
 | Key | Meaning |
 |-----|---------|
-| `image` / `path` | Image datablock name / filepath when present |
+| `image` / `path` | Image datablock name / filepath when present (Image Texture and Environment Texture nodes) |
+| `imageAssigned` | Image/Environment Texture nodes: `false` = DNA `bNode.id` is null (truly unassigned); `true` without `image` = referenced but not resolved (extraction gap) |
 | `embed` | `*N` scene texture index when packed |
 | `projection` | `equirectangular` (authored Env Texture) |
 | `strength` | Background Strength only when socket resolved |

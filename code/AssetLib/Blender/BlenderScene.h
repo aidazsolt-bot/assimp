@@ -847,6 +847,8 @@ struct bNode final : ElemBase {
     bool hasCustom1;
     bool hasFlag;
     std::shared_ptr<ElemBase> id; // e.g. Image* for ShaderNodeTexImage
+    /** DNA bNode.id raw pointer was non-zero (ID referenced even if it did not resolve to a hull). */
+    bool idPtrSet = false;
     std::shared_ptr<ElemBase> storage; // e.g. NodeShaderUVMap for ShaderNodeUVMap
 
     bNode() {

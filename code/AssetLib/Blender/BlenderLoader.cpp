@@ -5830,8 +5830,11 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
             }
         }
 
-        if (BlendNodeIsTexImage(*n)) {
+        if (BlendNodeIsTexImage(*n) || BlendNodeIsTexEnvironment(*n)) {
             const Image *img = BlendNodeImage(*n);
+            // imageAssigned=false: DNA bNode.id is null (authored without image);
+            // true without "image": ID referenced but not resolvable (extraction gap).
+            BlendJsonAddBool(node, a, "imageAssigned", n->idPtrSet);
             if (img != nullptr) {
                 const char *disp = BlendImageDisplayPath(img);
                 if (disp != nullptr && disp[0] != '\0') {
