@@ -53,6 +53,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <cstring>
 #include <map>
 #include <memory>
+#include <typeinfo>
 
 // enable verbose log output. really verbose, so be careful.
 #ifdef ASSIMP_BUILD_DEBUG
@@ -230,6 +231,7 @@ enum ErrorPolicy {
 class Structure {
     template <template <typename> class>
     friend class ObjectCache;
+    friend class ObjectCache<vector>;
 
 public:
     Structure() :
@@ -690,7 +692,7 @@ public:
      *  @param ptr Item address to look for.
      *  @param owner_id Per-ID datamap key for DATA (0 for ID blocks). */
     template <typename T>
-    void get(const Structure &s, TOUT<T> &out, const Pointer &ptr, uint64_t owner_id = 0) const;
+    bool get(const Structure &s, TOUT<T> &out, const Pointer &ptr, uint64_t owner_id = 0) const;
 
     // --------------------------------------------------------
     /** Add an item to the cache after the item has
@@ -722,12 +724,28 @@ private:
 template <>
 class ObjectCache<Blender::vector> {
 public:
-    explicit ObjectCache(const FileDatabase &) {}
+    explicit ObjectCache(const FileDatabase &db) : db(db) {
+        caches.reserve(64);
+    }
 
     template <typename T>
-    void get(const Structure &, vector<T> &, const Pointer &, uint64_t = 0) {}
+    bool get(const Structure &s, vector<T> &out, const Pointer &ptr, uint64_t owner_id = 0) const;
+
     template <typename T>
-    void set(const Structure &, const vector<T> &, const Pointer &, uint64_t = 0) {}
+    void set(const Structure &s, const vector<T> &out, const Pointer &ptr, uint64_t owner_id = 0);
+
+private:
+    typedef std::pair<uint64_t, uint64_t> CacheKey;
+    struct Entry {
+        std::shared_ptr<void> data;
+        const std::type_info *type = nullptr;
+    };
+    typedef std::map<CacheKey, Entry> StructureCache;
+
+    void ensureSlot(const Structure &s) const;
+
+    mutable vector<StructureCache> caches;
+    const FileDatabase &db;
 };
 
 #ifdef _MSC_VER
@@ -741,6 +759,7 @@ public:
 class FileDatabase {
     template <template <typename> class TOUT>
     friend class ObjectCache;
+    friend class ObjectCache<vector>;
 
 public:
     FileDatabase() :
@@ -750,10 +769,8 @@ public:
         return _stats;
     }
 
-    // For all our templates to work on both shared_ptr's and vector's
-    // using the same code, a dummy cache for arrays is provided. Actually,
-    // arrays of objects are never cached because we can't easily
-    // ensure their proper destruction.
+    // shared_ptr cache owns converted objects. vector cache aliases the
+    // converted array (no-op deleter) so FileDatabase / Mesh keep ownership.
     template <typename T>
     ObjectCache<std::shared_ptr> &cache(std::shared_ptr<T> & /*in*/) const {
         return _cache;

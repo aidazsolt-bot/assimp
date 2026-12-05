@@ -439,20 +439,29 @@ bool Structure::ReadFieldPtrVector(vector<TOUT<T>> &out, const char *name, const
         // find the file block the pointer is pointing to
         const FileBlockHead *block = LocateFileBlockForAddress(ptrval, db);
         if (block) {
-            db.reader->SetCurrentPos(block->start + static_cast<size_t>((ptrval.val - block->address.val)));
-            // FIXME: basically, this could cause problems with 64 bit pointers on 32 bit systems.
-            // I really ought to improve StreamReader to work with 64 bit indices exclusively.
-
             const Structure *sPtr = db.dna.Get(f->type);
             if (sPtr == nullptr || f->type == "void") {
                 sPtr = &db.dna[block->dna_index];
             }
             const Structure &s = *sPtr;
+            const uint64_t cache_owner = (block->id == "DATA") ? block->owner_id.val : 0;
+            if (db.cache(out).get(s, out, ptrval, cache_owner)) {
+                db.reader->SetCurrentPos(old);
+#ifndef ASSIMP_BUILD_BLENDER_NO_STATS
+                ++db.stats().fields_read;
+#endif
+                return true;
+            }
+            db.reader->SetCurrentPos(block->start + static_cast<size_t>((ptrval.val - block->address.val)));
+            // FIXME: basically, this could cause problems with 64 bit pointers on 32 bit systems.
+            // I really ought to improve StreamReader to work with 64 bit indices exclusively.
+
             for (size_t i = 0; i < block->num; ++i) {
                 TOUT<T> p(new T);
                 s.Convert(*p, db);
                 out.push_back(p);
             }
+            db.cache(out).set(s, out, ptrval, cache_owner);
         }
     }
 
@@ -504,9 +513,7 @@ bool Structure::ResolvePointer(TOUT<T> &out, const Pointer &ptrval, const FileDa
 
     const uint64_t cache_owner = (block->id == "DATA") ? block->owner_id.val : 0;
 
-    // try to retrieve the object from the cache
-    db.cache(out).get(s, out, ptrval, cache_owner);
-    if (out) {
+    if (db.cache(out).get(s, out, ptrval, cache_owner)) {
         return true;
     }
 
@@ -615,6 +622,11 @@ bool Structure::ResolvePointer(vector<TOUT<T>> &out, const Pointer &ptrval,
         return false;
     }
     const size_t num = block->size / (db.i64bit ? 8 : 4);
+    const uint64_t cache_owner = (block->id == "DATA") ? block->owner_id.val : 0;
+    const Structure *sPtr = db.dna.Get(f.type);
+    if (sPtr != nullptr && db.cache(out).get(*sPtr, out, ptrval, cache_owner)) {
+        return true;
+    }
 
     // keep the old stream position
     const StreamReaderAny::pos pold = db.reader->GetCurrentPos();
@@ -629,6 +641,10 @@ bool Structure::ResolvePointer(vector<TOUT<T>> &out, const Pointer &ptrval,
 
         // and resolve the pointees
         res = ResolvePointer(out[i], val, db, f) && res;
+    }
+
+    if (sPtr != nullptr) {
+        db.cache(out).set(*sPtr, out, ptrval, cache_owner);
     }
 
     db.reader->SetCurrentPos(pold);
@@ -661,9 +677,7 @@ bool Structure::ResolvePointer<std::shared_ptr, ElemBase>(std::shared_ptr<ElemBa
 
     const uint64_t cache_owner = (block->id == "DATA") ? block->owner_id.val : 0;
 
-    // try to retrieve the object from the cache
-    db.cache(out).get(s, out, ptrval, cache_owner);
-    if (out) {
+    if (db.cache(out).get(s, out, ptrval, cache_owner)) {
         return true;
     }
 
@@ -985,7 +999,7 @@ const Structure &DNA::operator[](const size_t i) const {
 //--------------------------------------------------------------------------------
 template <template <typename> class TOUT>
 template <typename T>
-void ObjectCache<TOUT>::get(
+bool ObjectCache<TOUT>::get(
         const Structure &s,
         TOUT<T> &out,
         const Pointer &ptr,
@@ -994,7 +1008,7 @@ void ObjectCache<TOUT>::get(
     if (s.cache_idx == static_cast<size_t>(-1)) {
         s.cache_idx = db.next_cache_idx++;
         caches.resize(db.next_cache_idx);
-        return;
+        return false;
     }
 
     const CacheKey key(owner_id, ptr.val);
@@ -1005,8 +1019,9 @@ void ObjectCache<TOUT>::get(
 #ifndef ASSIMP_BUILD_BLENDER_NO_STATS
         ++db.stats().cache_hits;
 #endif
+        return true;
     }
-    // otherwise, out remains untouched
+    return false;
 }
 
 //--------------------------------------------------------------------------------
@@ -1023,6 +1038,57 @@ void ObjectCache<TOUT>::set(
     }
     caches[s.cache_idx][CacheKey(owner_id, ptr.val)] = std::static_pointer_cast<ElemBase>(out);
 
+#ifndef ASSIMP_BUILD_BLENDER_NO_STATS
+    ++db.stats().cached_objects;
+#endif
+}
+
+//--------------------------------------------------------------------------------
+inline void ObjectCache<Blender::vector>::ensureSlot(const Structure &s) const {
+    if (s.cache_idx == static_cast<size_t>(-1)) {
+        s.cache_idx = db.next_cache_idx++;
+    }
+    if (s.cache_idx >= caches.size()) {
+        caches.resize(s.cache_idx + 1);
+    }
+}
+
+template <typename T>
+bool ObjectCache<Blender::vector>::get(
+        const Structure &s,
+        vector<T> &out,
+        const Pointer &ptr,
+        uint64_t owner_id) const {
+    if (s.cache_idx == static_cast<size_t>(-1) || s.cache_idx >= caches.size()) {
+        return false;
+    }
+    const CacheKey key(owner_id, ptr.val);
+    const auto it = caches[s.cache_idx].find(key);
+    if (it == caches[s.cache_idx].end()) {
+        return false;
+    }
+    if (it->second.type != &typeid(T) || !it->second.data) {
+        return false;
+    }
+    const vector<T> *cached = static_cast<const vector<T> *>(it->second.data.get());
+    out = *cached;
+#ifndef ASSIMP_BUILD_BLENDER_NO_STATS
+    ++db.stats().cache_hits;
+#endif
+    return true;
+}
+
+template <typename T>
+void ObjectCache<Blender::vector>::set(
+        const Structure &s,
+        const vector<T> &out,
+        const Pointer &ptr,
+        uint64_t owner_id) {
+    ensureSlot(s);
+    Entry e;
+    e.type = &typeid(T);
+    e.data = std::shared_ptr<void>(const_cast<vector<T> *>(&out), [](void *) {});
+    caches[s.cache_idx][CacheKey(owner_id, ptr.val)] = std::move(e);
 #ifndef ASSIMP_BUILD_BLENDER_NO_STATS
     ++db.stats().cached_objects;
 #endif
