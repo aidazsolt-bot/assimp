@@ -51,6 +51,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <cstring>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace Assimp {
 namespace Blender {
@@ -121,98 +122,171 @@ inline void BlendJsonAddFloat3(rapidjson::Value &obj, rapidjson::Document::Alloc
     obj.AddMember(k, arr, a);
 }
 
-/** Parse a JSON value string into @p dest (copy into allocator). Returns false on error. */
-inline bool BlendJsonParseInto(rapidjson::Value &dest, rapidjson::Document::AllocatorType &a,
-        const std::string &json) {
-    if (json.empty()) {
+inline void BlendJsonAddFloat4(rapidjson::Value &obj, rapidjson::Document::AllocatorType &a,
+        const char *key, float x, float y, float z, float w) {
+    rapidjson::Value arr(rapidjson::kArrayType);
+    arr.PushBack(x, a);
+    arr.PushBack(y, a);
+    arr.PushBack(z, a);
+    arr.PushBack(w, a);
+    rapidjson::Value k(key, a);
+    obj.AddMember(k, arr, a);
+}
+
+inline bool BlendJsonHasContent(const rapidjson::Value &v) {
+    if (v.IsNull()) {
         return false;
     }
-    rapidjson::Document sub;
-    sub.Parse(json.c_str());
-    if (sub.HasParseError()) {
-        return false;
+    if (v.IsObject()) {
+        return v.MemberCount() > 0;
     }
-    dest.CopyFrom(sub, a);
+    if (v.IsArray()) {
+        return !v.Empty();
+    }
+    if (v.IsString()) {
+        return v.GetStringLength() > 0;
+    }
     return true;
 }
 
-/** Add @p key : <parsed json> when parse succeeds. */
-inline bool BlendJsonAddParsed(rapidjson::Value &obj, rapidjson::Document::AllocatorType &a,
-        const char *key, const std::string &json) {
-    rapidjson::Value parsed;
-    if (!BlendJsonParseInto(parsed, a, json)) {
-        return false;
+inline rapidjson::Value BlendJsonMakeStringArray(rapidjson::Document::AllocatorType &a,
+        const std::vector<std::string> &v) {
+    rapidjson::Value arr(rapidjson::kArrayType);
+    for (const std::string &s : v) {
+        rapidjson::Value sv;
+        sv.SetString(s.c_str(), static_cast<rapidjson::SizeType>(s.size()), a);
+        arr.PushBack(sv, a);
+    }
+    return arr;
+}
+
+inline rapidjson::Value BlendJsonMakeFloatArray(rapidjson::Document::AllocatorType &a,
+        const std::vector<float> &v) {
+    rapidjson::Value arr(rapidjson::kArrayType);
+    for (float x : v) {
+        arr.PushBack(x, a);
+    }
+    return arr;
+}
+
+inline rapidjson::Value BlendJsonMakeIntArray(rapidjson::Document::AllocatorType &a,
+        const std::vector<int> &v) {
+    rapidjson::Value arr(rapidjson::kArrayType);
+    for (int x : v) {
+        arr.PushBack(x, a);
+    }
+    return arr;
+}
+
+inline void BlendJsonAddStringArray(rapidjson::Value &obj, rapidjson::Document::AllocatorType &a,
+        const char *key, const std::vector<std::string> &v) {
+    if (key == nullptr || v.empty()) {
+        return;
     }
     rapidjson::Value k(key, a);
-    obj.AddMember(k, parsed, a);
-    return true;
+    obj.AddMember(k, BlendJsonMakeStringArray(a, v), a);
 }
 
-/**
- * Merge object members from @p extras into @p dest.
- * Accepts a full object `{...}` or a property fragment `"a":1,"b":2`.
- */
-inline bool BlendJsonMergeExtras(rapidjson::Value &dest, rapidjson::Document::AllocatorType &a,
-        const std::string &extras) {
-    if (extras.empty() || !dest.IsObject()) {
-        return false;
+inline void BlendJsonAddFloatArray(rapidjson::Value &obj, rapidjson::Document::AllocatorType &a,
+        const char *key, const std::vector<float> &v) {
+    if (key == nullptr || v.empty()) {
+        return;
     }
-    std::string wrapped = extras;
-    if (extras.front() != '{') {
-        wrapped.insert(wrapped.begin(), '{');
-        wrapped.push_back('}');
+    rapidjson::Value k(key, a);
+    obj.AddMember(k, BlendJsonMakeFloatArray(a, v), a);
+}
+
+inline void BlendJsonAddIntArray(rapidjson::Value &obj, rapidjson::Document::AllocatorType &a,
+        const char *key, const std::vector<int> &v) {
+    if (key == nullptr || v.empty()) {
+        return;
     }
-    rapidjson::Document sub;
-    sub.Parse(wrapped.c_str());
-    if (sub.HasParseError() || !sub.IsObject()) {
-        return false;
+    rapidjson::Value k(key, a);
+    obj.AddMember(k, BlendJsonMakeIntArray(a, v), a);
+}
+
+inline void BlendJsonPushString(rapidjson::Value &arr, rapidjson::Document::AllocatorType &a,
+        const char *s) {
+    if (!arr.IsArray() || s == nullptr) {
+        return;
     }
-    for (auto it = sub.MemberBegin(); it != sub.MemberEnd(); ++it) {
+    rapidjson::Value sv;
+    sv.SetString(s, static_cast<rapidjson::SizeType>(std::strlen(s)), a);
+    arr.PushBack(sv, a);
+}
+
+inline void BlendJsonPushString(rapidjson::Value &arr, rapidjson::Document::AllocatorType &a,
+        const std::string &s) {
+    BlendJsonPushString(arr, a, s.c_str());
+}
+
+/** Copy @p src under @p key when it has content. Values stay RapidJSON (no string roundtrip). */
+inline void BlendJsonAddCopied(rapidjson::Value &obj, rapidjson::Document::AllocatorType &a,
+        const char *key, const rapidjson::Value &src) {
+    if (key == nullptr || !BlendJsonHasContent(src)) {
+        return;
+    }
+    rapidjson::Value k(key, a);
+    obj.AddMember(k, rapidjson::Value(src, a), a);
+}
+
+inline void BlendJsonMergeObject(rapidjson::Value &dest, rapidjson::Document::AllocatorType &a,
+        const rapidjson::Value &src) {
+    if (!dest.IsObject() || !src.IsObject()) {
+        return;
+    }
+    for (auto it = src.MemberBegin(); it != src.MemberEnd(); ++it) {
         rapidjson::Value name(it->name, a);
         auto found = dest.FindMember(name);
         if (found != dest.MemberEnd()) {
             dest.RemoveMember(found);
         }
-        rapidjson::Value val(it->value, a);
-        dest.AddMember(name, val, a);
+        dest.AddMember(name, rapidjson::Value(it->value, a), a);
     }
+}
+
+inline bool BlendJsonMergeExtras(rapidjson::Value &dest, rapidjson::Document::AllocatorType &a,
+        const rapidjson::Value &extras) {
+    if (!dest.IsObject() || !extras.IsObject()) {
+        return false;
+    }
+    BlendJsonMergeObject(dest, a, extras);
     return true;
 }
 
-/**
- * Merge @p patch object members into the stored extras string for @p key
- * (light/camera sidecar extras). Result is always a full JSON object string.
- * Fixes fragment overwrite when multiple emitters write the same name.
- */
-inline void BlendJsonMergeExtraMap(std::unordered_map<std::string, std::string> &map,
-        const std::string &key, const rapidjson::Value &patch) {
+using BlendJsonExtraMap = std::unordered_map<std::string, rapidjson::Document>;
+
+inline void BlendJsonMergeExtraMap(BlendJsonExtraMap &map, const std::string &key,
+        const rapidjson::Value &patch) {
     if (!patch.IsObject() || patch.ObjectEmpty()) {
         return;
     }
-    rapidjson::Document cur;
-    const auto it = map.find(key);
-    if (it != map.end() && !it->second.empty()) {
-        std::string wrapped = it->second;
-        if (wrapped.front() != '{') {
-            wrapped.insert(wrapped.begin(), '{');
-            wrapped.push_back('}');
-        }
-        cur.Parse(wrapped.c_str());
-    }
+    rapidjson::Document &cur = map[key];
     if (!cur.IsObject()) {
         cur.SetObject();
     }
-    auto &a = cur.GetAllocator();
-    for (auto mit = patch.MemberBegin(); mit != patch.MemberEnd(); ++mit) {
-        rapidjson::Value name(mit->name, a);
-        auto found = cur.FindMember(name);
-        if (found != cur.MemberEnd()) {
-            cur.RemoveMember(found);
-        }
-        rapidjson::Value val(mit->value, a);
-        cur.AddMember(name, val, a);
+    BlendJsonMergeObject(cur, cur.GetAllocator(), patch);
+}
+
+inline rapidjson::Document BlendJsonNewObject() {
+    rapidjson::Document d;
+    d.SetObject();
+    return d;
+}
+
+inline rapidjson::Document BlendJsonNewArray() {
+    rapidjson::Document d;
+    d.SetArray();
+    return d;
+}
+
+inline void BlendJsonAddMember(rapidjson::Value &obj, rapidjson::Document::AllocatorType &a,
+        const char *key, rapidjson::Value &&val) {
+    if (key == nullptr) {
+        return;
     }
-    map[key] = BlendJsonSerialize(cur);
+    rapidjson::Value k(key, a);
+    obj.AddMember(k, val, a);
 }
 
 } // namespace Blender

@@ -49,6 +49,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BlenderDNA.h"
 #include "BlenderLoader.h"
 #include "BlenderScene.h"
+#include "BlenderJsonEmit.h"
 #include <assimp/anim.h>
 #include <assimp/camera.h>
 #include <assimp/light.h>
@@ -58,7 +59,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <deque>
 #include <memory>
 #include <set>
-#include <sstream>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -153,7 +153,10 @@ struct BlendNodeGraphCache;
  *  the various ConvertXXX routines in BlenderImporter.*/
 // --------------------------------------------------------------------
 struct ConversionData {
-    ConversionData(const FileDatabase &db) : sentinel_cnt(), next_texture(), db(db) {}
+    ConversionData(const FileDatabase &db) : sentinel_cnt(), next_texture(), db(db) {
+        khrShapes.SetArray();
+        khrMaterials.SetArray();
+    }
 
     // As counter-intuitive as it may seem, a comparator must return false for equal values.
     // The C++ standard defines and expects this behavior: true if lhs < rhs, false otherwise.
@@ -209,8 +212,8 @@ struct ConversionData {
     std::vector<ShapeKeyMeshRef> shapeKeyMeshes;
     /** MeshCache MDD -> aiMeshAnim produced during ConvertMesh. */
     std::vector<aiAnimation *> pendingMeshAnims;
-    /** Per aiCamera name: JSON object string for SceneSidecarJson.cameras[] merge (DOF bind). */
-    std::unordered_map<std::string, std::string> cameraSidecarExtras;
+    /** Per aiCamera name: RapidJSON object for SceneSidecarJson.cameras[] merge (DOF bind). */
+    BlendJsonExtraMap cameraSidecarExtras;
     /** Armature objects (bone hierarchy + pose Action -> aiNodeAnim). */
     std::vector<const Object *> armature_objects;
     /**
@@ -241,7 +244,7 @@ struct ConversionData {
     /** aiMaterial already built from a linked FileDatabase (append after host BuildMaterials). */
     std::vector<aiMaterial *> linkedBuiltMaterials;
     /** Parallel to linkedBuiltMaterials: S3 JSON bodies produced in the lib ConversionData. */
-    std::vector<std::string> linkedMaterialSidecarJson;
+    std::vector<rapidjson::Document> linkedMaterialSidecarJson;
     /**
      * Linked DNA Material* (stable within a LinkedBlendFile FileDatabase) -> index in
      * linkedBuiltMaterials. Reuse slots across ExpandDupliInstance expands so HostEval
@@ -267,24 +270,24 @@ struct ConversionData {
         bool hasCollections = false;
     };
     std::unordered_map<const Object *, ObjectCollectionInfo> objectCollectionInfo;
-    /** JSON fragments built once for BLEND_scene.collections / collectionTree. */
-    std::string blendSceneCollectionsJson;
-    std::string blendSceneCollectionTreeJson;
+    /** RapidJSON bags for BLEND_scene.collections / collectionTree (owned Documents). */
+    rapidjson::Document blendSceneCollections;
+    rapidjson::Document blendSceneCollectionTree;
 
     // Parallel to meshes[]: CustomData/primvar JSON for aiMeshSidecar (S1).
-    std::vector<std::string> meshSidecarJson;
+    std::vector<rapidjson::Document> meshSidecarJson;
     /** Parallel to meshes[]: Assimp-vert -> DNA totvert index (C14/MDD bind). Empty if unresolved. */
     std::vector<std::vector<int32_t>> meshSrcVertDna;
 
     // Parallel to materials[]: S3 BLEND_shader (+ optional principled) JSON bodies.
-    std::vector<std::string> materialSidecarJson;
+    std::vector<rapidjson::Document> materialSidecarJson;
 
     // Physics modifier inventory (S5/S6) - filled while walking objects.
     // Each entry is a complete JSON object without `index`; ConvertBlendFile
     // injects hierarchy DFS index (same order as Host skinNodes flatten).
     struct PhysicsInvNode {
         std::string name;
-        std::string json;
+        rapidjson::Document json;
     };
     std::vector<PhysicsInvNode> physicsSoftNodes;
     std::vector<PhysicsInvNode> physicsClothNodes;
@@ -353,7 +356,7 @@ struct ConversionData {
     };
     std::vector<DriverChannelEmit> driverChannels;
     /** Scene volumes[] entries (Principled Volume bind). */
-    std::vector<std::string> volumeJsonEntries;
+    std::vector<rapidjson::Document> volumeJsonEntries;
     /** C13 PointInstancer pending (particle collection/object instances). */
     struct PointInstancerPending {
         std::string emitterName;
@@ -450,10 +453,8 @@ struct ConversionData {
     std::vector<PointInstancerPending> pointInstancers;
     /** Material indices with resolved Principled Volume (parallel to materials_raw). */
     std::vector<char> materialHasPrincipledVolume;
-    std::ostringstream khrShapes;
-    std::ostringstream khrMaterials;
-    bool khrShapeFirst{ true };
-    bool khrMatFirst{ true };
+    rapidjson::Document khrShapes;
+    rapidjson::Document khrMaterials;
     int khrShapeCount{ 0 };
     int khrMatCount{ 0 };
 
@@ -501,13 +502,13 @@ struct ConversionData {
     std::vector<std::string> skippedCategories;
 
     /** Compact BLEND_scene.worldEnv JSON object (Presence - omit when empty). */
-    std::string worldEnvJson;
+    rapidjson::Document worldEnv;
     /** Full HostEval bag for World.nodetree (ShaderNodeOutputWorld). */
-    std::string worldShaderNetworkJson;
-    /** Per aiLight name: JSON object string for lights[] merge (sunAngle / shader network). */
-    std::unordered_map<std::string, std::string> lightSidecarExtras;
+    rapidjson::Document worldShaderNetwork;
+    /** Per aiLight name: RapidJSON object for lights[] merge (sunAngle / shader network). */
+    BlendJsonExtraMap lightSidecarExtras;
     /** FreestyleLineStyle shader bags (ShaderNodeOutputLineStyle). */
-    std::vector<std::string> lineStyleJsonEntries;
+    std::vector<rapidjson::Document> lineStyleJsonEntries;
 
     /**
      * 0al4: ParticleSettings with resolved MTex Images - typed materials emitted
