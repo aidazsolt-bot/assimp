@@ -65,6 +65,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <assimp/sidecar.h>
 
 #include <assimp/DefaultIOSystem.h>
+#include <assimp/Exceptional.h>
 #include <assimp/MemoryIOWrapper.h>
 #include <assimp/StreamReader.h>
 #include <assimp/StringComparison.h>
@@ -88,6 +89,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -1335,16 +1337,35 @@ std::string BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendShaderNetR
 struct BlendNodeGraph {
     std::vector<const Assimp::Blender::bNode *> nodes;
     std::vector<const Assimp::Blender::bNodeLink *> links;
+    std::unordered_map<const void *, const Assimp::Blender::bNodeLink *> linksByTo;
+    Assimp::Blender::BlendNodeGraphCache *cache = nullptr;
+
+    void BuildLinkIndex() {
+        linksByTo.clear();
+        linksByTo.reserve(links.size() * 2);
+        for (const Assimp::Blender::bNodeLink *l : links) {
+            if (l == nullptr) {
+                continue;
+            }
+            auto remember = [&](const void *key) {
+                if (key == nullptr) {
+                    return;
+                }
+                if (linksByTo.find(key) == linksByTo.end()) {
+                    linksByTo[key] = l;
+                }
+            };
+            remember(static_cast<const void *>(l->tosock.get()));
+            remember(static_cast<const void *>(BlendCastSocket(l->tosock.get())));
+        }
+    }
+
+    const BlendNodeGraph &Nested(const Assimp::Blender::bNodeTree &gt) const;
 
     const Assimp::Blender::bNodeLink *FindLinkToSocket(const Assimp::Blender::bNodeSocket &sock) const {
-        for (const Assimp::Blender::bNodeLink *l : links) {
-            if (l->tosock.get() == static_cast<const Assimp::Blender::ElemBase *>(&sock)) {
-                return l;
-            }
-            const Assimp::Blender::bNodeSocket *ts = BlendCastSocket(l->tosock.get());
-            if (ts == &sock) {
-                return l;
-            }
+        const auto it = linksByTo.find(static_cast<const void *>(&sock));
+        if (it != linksByTo.end()) {
+            return it->second;
         }
         return nullptr;
     }
@@ -1442,7 +1463,7 @@ struct BlendNodeGraph {
             if (gt == nullptr || fromOutputSock == nullptr) {
                 return nullptr;
             }
-            const BlendNodeGraph gg = BlendBuildGraph(*gt);
+            const BlendNodeGraph &gg = Nested(*gt);
             std::vector<GroupWalkFrame> localStack;
             std::vector<GroupWalkFrame> *st = groupStack ? groupStack : &localStack;
             st->push_back({ this, n });
@@ -1873,7 +1894,50 @@ BlendNodeGraph BlendBuildGraph(const Assimp::Blender::bNodeTree &tree) {
         g.links.push_back(l);
         cur = l->next;
     }
+    g.BuildLinkIndex();
     return g;
+}
+
+} // namespace
+
+namespace Assimp {
+namespace Blender {
+struct BlendNodeGraphCache {
+    std::vector<std::unique_ptr<BlendNodeGraph>> graphs;
+    std::unordered_map<const bNodeTree *, size_t> byTree;
+};
+} // namespace Blender
+} // namespace Assimp
+
+namespace {
+
+const BlendNodeGraph &BlendGraphCacheGet(Assimp::Blender::BlendNodeGraphCache &cache,
+        const Assimp::Blender::bNodeTree &tree) {
+    auto it = cache.byTree.find(&tree);
+    if (it != cache.byTree.end()) {
+        return *cache.graphs[it->second];
+    }
+    auto g = std::make_unique<BlendNodeGraph>(BlendBuildGraph(tree));
+    g->cache = &cache;
+    const size_t idx = cache.graphs.size();
+    cache.byTree[&tree] = idx;
+    cache.graphs.push_back(std::move(g));
+    return *cache.graphs[idx];
+}
+
+const BlendNodeGraph &BlendGraphCacheGet(Assimp::Blender::ConversionData &conv,
+        const Assimp::Blender::bNodeTree &tree) {
+    if (!conv.nodeGraphs) {
+        conv.nodeGraphs = std::make_shared<Assimp::Blender::BlendNodeGraphCache>();
+    }
+    return BlendGraphCacheGet(*conv.nodeGraphs, tree);
+}
+
+const BlendNodeGraph &BlendNodeGraph::Nested(const Assimp::Blender::bNodeTree &gt) const {
+    if (cache == nullptr) {
+        throw DeadlyImportError("BLEND node graph cache unbound");
+    }
+    return BlendGraphCacheGet(*cache, gt);
 }
 
 /** Follow Image Texture Vector input to ShaderNodeUVMap.uv_map (empty = active/TexCoord).
@@ -1982,7 +2046,7 @@ void BlendResolveTexImageUvName(const BlendNodeGraph &g, const Assimp::Blender::
             if (gt == nullptr) {
                 continue;
             }
-            const BlendNodeGraph sub = BlendBuildGraph(*gt);
+            const BlendNodeGraph &sub = gg.Nested(*gt);
             if (resolveInGraph(sub)) {
                 return true;
             }
@@ -2145,7 +2209,7 @@ void BlendResolveTexImageUvTrafo(const BlendNodeGraph &g, const Assimp::Blender:
             if (gt == nullptr) {
                 continue;
             }
-            const BlendNodeGraph sub = BlendBuildGraph(*gt);
+            const BlendNodeGraph &sub = gg.Nested(*gt);
             if (resolveInGraph(sub)) {
                 return true;
             }
@@ -2669,7 +2733,7 @@ BlendShaderFlat BlendFlattenMaterialNodes(const Assimp::Blender::Material &mat, 
             if (gt == nullptr) {
                 continue;
             }
-            const BlendNodeGraph gg = BlendBuildGraph(*gt);
+            const BlendNodeGraph &gg = g.Nested(*gt);
             const bNode *inner = nullptr;
             for (const bNode *gn : gg.nodes) {
                 inner = gg.PickBest(inner, BlendNodeIsFlattenable(*gn) ? gn : nullptr);
@@ -2694,11 +2758,8 @@ BlendShaderFlat BlendFlattenMaterialNodes(const Assimp::Blender::Material &mat, 
 }
 
 BlendShaderFlat BlendFlattenMaterialNodes(const Assimp::Blender::Material &mat) {
-    using namespace Assimp::Blender;
-    if (!mat.nodetree) {
-        return BlendShaderFlat();
-    }
-    return BlendFlattenMaterialNodes(mat, BlendBuildGraph(*mat.nodetree));
+    (void)mat;
+    return BlendShaderFlat();
 }
 
 /** Embed packed Image into conv.textures (dedupe by Image*). Returns true when *N or filepath usable. */
@@ -3012,7 +3073,7 @@ void BlendCollectTexImageInventory(const BlendNodeGraph &g, const BlendNodeGraph
         if (BlendNodeIsGroup(*n)) {
             const bNodeTree *gt = BlendNodeGroupTree(*n);
             if (gt != nullptr) {
-                const BlendNodeGraph sub = BlendBuildGraph(*gt);
+                const BlendNodeGraph &sub = g.Nested(*gt);
                 BlendCollectTexImageInventory(sub, rootLinks, out, depth + 1);
             }
         }
@@ -3146,7 +3207,7 @@ void BlendCollectTexImageUsages(const BlendNodeGraph &g, const Assimp::Blender::
             if (gt == nullptr || ts == nullptr) {
                 continue;
             }
-            const BlendNodeGraph sub = BlendBuildGraph(*gt);
+            const BlendNodeGraph &sub = g.Nested(*gt);
             // Enter only via Group Input outputs that match the fed group input socket.
             for (const bNode *gin : sub.nodes) {
                 if (gin == nullptr || !BlendNodeIsGroupInput(*gin)) {
@@ -3279,7 +3340,7 @@ void BlendEmitInventoryTypedMaps(aiMaterial *mout, const BlendShaderFlat &flat,
                 if (gt == nullptr) {
                     continue;
                 }
-                const BlendNodeGraph sub = BlendBuildGraph(*gt);
+                const BlendNodeGraph &sub = rootG.Nested(*gt);
                 bool inSub = false;
                 for (const bNode *sn : sub.nodes) {
                     if (sn == e.node) {
@@ -3297,7 +3358,7 @@ void BlendEmitInventoryTypedMaps(aiMaterial *mout, const BlendShaderFlat &flat,
                         if (gt2 == nullptr) {
                             continue;
                         }
-                        const BlendNodeGraph sub2 = BlendBuildGraph(*gt2);
+                        const BlendNodeGraph &sub2 = sub.Nested(*gt2);
                         for (const bNode *sn2 : sub2.nodes) {
                             if (sn2 == e.node) {
                                 BlendCollectTexImageUsages(sub2, e.node, hits, 0, &sub, sn);
@@ -3421,13 +3482,14 @@ struct BlendWorldEnvFlat {
     float color[4]{ 0.f, 0.f, 0.f, 1.f };
 };
 
-BlendWorldEnvFlat BlendFlattenWorldNodes(const Assimp::Blender::World &world) {
+BlendWorldEnvFlat BlendFlattenWorldNodes(const Assimp::Blender::World &world,
+        Assimp::Blender::ConversionData &conv) {
     using namespace Assimp::Blender;
     BlendWorldEnvFlat out;
     if (!world.nodetree) {
         return out;
     }
-    const BlendNodeGraph g = BlendBuildGraph(*world.nodetree);
+    const BlendNodeGraph &g = BlendGraphCacheGet(conv, *world.nodetree);
     const bNode *outputNode = nullptr;
     for (const bNode *n : g.nodes) {
         if (n != nullptr && BlendNodeIsOutputWorld(*n)) {
@@ -4266,9 +4328,9 @@ void BlendEmitWorldEnv(const Assimp::Blender::Scene &in, Assimp::Blender::Conver
     }
     if (in.world->nodetree) {
         conv.worldShaderNetworkJson =
-                BlendBuildShaderNetworkJson(BlendBuildGraph(*in.world->nodetree), BlendShaderNetRoot::World);
+                BlendBuildShaderNetworkJson(BlendGraphCacheGet(conv, *in.world->nodetree), BlendShaderNetRoot::World);
     }
-    const BlendWorldEnvFlat flat = BlendFlattenWorldNodes(*in.world);
+    const BlendWorldEnvFlat flat = BlendFlattenWorldNodes(*in.world, conv);
     // Equirect / solid body, and/or Cycles sampling Presence (no invent) — RapidJSON emit.
     rapidjson::Document doc;
     doc.SetObject();
@@ -4352,7 +4414,7 @@ void BlendEmitLineStyleNetworks(Assimp::Blender::ConversionData &conv) {
             continue;
         }
         const std::string net =
-                BlendBuildShaderNetworkJson(BlendBuildGraph(*ls->nodetree), BlendShaderNetRoot::LineStyle);
+                BlendBuildShaderNetworkJson(BlendGraphCacheGet(conv, *ls->nodetree), BlendShaderNetRoot::LineStyle);
         if (net.empty()) {
             continue;
         }
@@ -4684,7 +4746,7 @@ struct BlendHostProceduralKinds {
             } else if (BlendNodeIsGroup(*n) && depth < kMaxGroupDepth) {
                 const bNodeTree *gt = BlendNodeGroupTree(*n);
                 if (gt != nullptr) {
-                    Collect(BlendBuildGraph(*gt), depth + 1);
+                    Collect(g.Nested(*gt), depth + 1);
                 }
             }
         }
@@ -4922,8 +4984,7 @@ std::string BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendShaderNetR
     };
 
     constexpr int kMaxGroupDepth = 16;
-    // deque: push_back must not invalidate FlatNode.graph pointers into owned graphs.
-    std::deque<BlendNodeGraph> ownedGraphs;
+    // Nested group graphs live in ConversionData.nodeGraphs (unique_ptr, pointer-stable).
     std::vector<FlatNode> flatNodes;
     std::vector<FlatLink> flatLinks;
     flatNodes.reserve(g.nodes.size() * 2);
@@ -4994,8 +5055,7 @@ std::string BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendShaderNetR
             if (gt == nullptr) {
                 continue;
             }
-            ownedGraphs.push_back(BlendBuildGraph(*gt));
-            const BlendNodeGraph &sub = ownedGraphs.back();
+            const BlendNodeGraph &sub = gg.Nested(*gt);
             const std::string subPrefix = qname(gn->name) + "/";
 
             // Bridge host -> group inputs into GroupInput destinations.
@@ -5389,7 +5449,7 @@ std::string BlendBuildShaderNetworkJson(const Assimp::Blender::Material &mat,
     if (!mat.nodetree) {
         return {};
     }
-    return BlendBuildShaderNetworkJson(mat, conv, BlendBuildGraph(*mat.nodetree));
+    return BlendBuildShaderNetworkJson(mat, conv, BlendGraphCacheGet(conv, *mat.nodetree));
 }
 
 void BlendApplyFlatToMaterial(aiMaterial *mout, const BlendShaderFlat &flat,
@@ -9532,6 +9592,8 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
         int layerIndex = -1;
         std::vector<std::string> objects;
         std::vector<std::string> children;
+        std::unordered_set<std::string> objectSet;
+        std::unordered_set<std::string> childSet;
     };
     std::vector<ColRec> cols;
     std::unordered_map<std::string, size_t> byName;
@@ -9554,17 +9616,16 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
         }
         const std::string oname = ob->id.name + 2;
         const std::string &cname = cols[ci].name;
-        if (std::find(cols[ci].objects.begin(), cols[ci].objects.end(), oname) == cols[ci].objects.end()) {
+        if (cols[ci].objectSet.insert(oname).second) {
             cols[ci].objects.push_back(oname);
         }
         auto &oi = info[ob];
         oi.hasCollections = true;
-        if (std::find(oi.collections.begin(), oi.collections.end(), cname) == oi.collections.end()) {
+        if (oi.collectionSet.insert(cname).second) {
             oi.collections.push_back(cname);
         }
         if (sceneLinked) {
-            if (std::find(oi.sceneCollections.begin(), oi.sceneCollections.end(), cname) ==
-                    oi.sceneCollections.end()) {
+            if (oi.sceneCollectionSet.insert(cname).second) {
                 oi.sceneCollections.push_back(cname);
             }
         }
@@ -9597,8 +9658,7 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
                 continue;
             }
             const std::string childName = cur->collection->id.name + 2;
-            if (std::find(cols[ci].children.begin(), cols[ci].children.end(), childName) ==
-                    cols[ci].children.end()) {
+            if (cols[ci].childSet.insert(childName).second) {
                 cols[ci].children.push_back(childName);
             }
             walkCol(cur->collection, sceneLinked);
@@ -9680,8 +9740,7 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
                 if (!cols[i].fromLayer) {
                     continue;
                 }
-                if (std::find(cols[mi].children.begin(), cols[mi].children.end(), cols[i].name) ==
-                        cols[mi].children.end()) {
+                if (cols[mi].childSet.insert(cols[i].name).second) {
                     cols[mi].children.push_back(cols[i].name);
                 }
             }
@@ -9816,8 +9875,9 @@ static std::string BlendResolveCollectionForPrototypes(
     size_t bestExtra = static_cast<size_t>(-1);
     for (const auto &col : cols) {
         size_t hits = 0;
+        const std::unordered_set<std::string> members(col.second.begin(), col.second.end());
         for (const std::string &pn : protoNames) {
-            if (std::find(col.second.begin(), col.second.end(), pn) != col.second.end()) {
+            if (members.count(pn) != 0) {
                 ++hits;
             }
         }
@@ -11314,12 +11374,10 @@ void BlenderImporter::BuildMaterials(ConversionData &conv_data) {
             continue;
         }
 
-        // C6: flatten + inventory + shader network share one BlendNodeGraph (identical emit).
-        BlendNodeGraph materialGraph;
+        // C6: flatten + inventory + shader network share one cached BlendNodeGraph.
         const BlendNodeGraph *materialGraphPtr = nullptr;
         if (mat->nodetree) {
-            materialGraph = BlendBuildGraph(*mat->nodetree);
-            materialGraphPtr = &materialGraph;
+            materialGraphPtr = &BlendGraphCacheGet(conv_data, *mat->nodetree);
         }
         const BlendShaderFlat flat = materialGraphPtr != nullptr ?
                                              BlendFlattenMaterialNodes(*mat, *materialGraphPtr, &conv_data.db) :
@@ -12321,7 +12379,7 @@ aiLight *BlenderImporter::ConvertLight(const Scene & /*in*/, const Object *obj, 
 
     if (lamp->nodetree) {
         const std::string net = BlendBuildShaderNetworkJson(
-                BlendBuildGraph(*lamp->nodetree), BlendShaderNetRoot::Light);
+                BlendGraphCacheGet(conv_data, *lamp->nodetree), BlendShaderNetRoot::Light);
         if (!net.empty()) {
             rapidjson::Document patch;
             patch.SetObject();

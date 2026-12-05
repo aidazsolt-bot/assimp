@@ -56,6 +56,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <assimp/texture.h>
 #include <cstdint>
 #include <deque>
+#include <memory>
+#include <set>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -142,6 +144,9 @@ struct ObjectCompare {
 
 // When keeping objects in sets, sort them by their name.
 typedef std::set<const Object *, ObjectCompare> ObjectSet;
+
+/** Per-file BlendNodeGraph cache (bNodeTree* -> graph + link index). Defined in BlenderLoader.cpp. */
+struct BlendNodeGraphCache;
 
 // --------------------------------------------------------------------
 /** ConversionData acts as intermediate storage location for
@@ -248,10 +253,15 @@ struct ConversionData {
     // original file data
     const FileDatabase &db;
 
+    /** Shader nodetree walk cache for this ConversionData (DNA trees, no invent). */
+    std::shared_ptr<BlendNodeGraphCache> nodeGraphs;
+
     /** 0al16: Object → collection membership + scene-draw renderable (DNA-derived). */
     struct ObjectCollectionInfo {
         std::vector<std::string> collections; ///< all DNA collections/groups containing object
         std::vector<std::string> sceneCollections; ///< subset under Scene Collection tree / layers
+        std::unordered_set<std::string> collectionSet;
+        std::unordered_set<std::string> sceneCollectionSet;
         bool renderable = true; ///< standalone scene draw (collection/layer algebra)
         bool hasRenderable = false;
         bool hasCollections = false;
