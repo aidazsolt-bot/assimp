@@ -1,5 +1,8 @@
 # Generic mesh / material / animation sidecar API
 
+BLEND DNA/SDNA/RNA inventory (Arris status + empty Host Look columns):
+`doc/BLEND_DNA_RNA_CHECKLIST.md` (Host copy: `RenderAssimp2026/docs/BLEND_DNA_RNA_CHECKLIST.md`).
+
 ABI-safe side channels for importer data that do **not** fit the public
 `aiMesh` / `aiMaterial` / `aiAnimation` / `aiScene` layout (avoids the ABI break class of
 [PR #6593](https://github.com/assimp/assimp/pull/6593)).
