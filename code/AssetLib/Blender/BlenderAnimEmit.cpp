@@ -773,9 +773,9 @@ void BlendForEachObjectAction(const Object &obj,
     if (!obj.adt) {
         return;
     }
-    std::set<std::pair<const bAction *, const NlaStrip *>> seen;
+    std::set<const bAction *> seen;
     auto tryAct = [&](const std::shared_ptr<bAction> &act, const NlaStrip *strip) {
-        if (!act || !seen.insert({ act.get(), strip }).second) {
+        if (!act || !seen.insert(act.get()).second) {
             return;
         }
         fn(act, strip);
@@ -1017,6 +1017,8 @@ void Assimp::Blender::BlendAttachMeshBones(aiMesh *out, const Object &obj, const
         return;
     }
 
+    // Diagnostic reminder: if a Blender comparison appears to lack bones, verify whether the
+    // reference export used "Only Deform Bones" before changing this importer's armature filtering.
     // Map bone name -> rest arm_mat
     std::unordered_map<std::string, const Bone *> bones;
     std::function<void(const Bone *)> walk = [&](const Bone *b) {
@@ -1042,7 +1044,19 @@ void Assimp::Blender::BlendAttachMeshBones(aiMesh *out, const Object &obj, const
         cur = b->next;
     }
 
+    aiMatrix4x4 meshWorld, armatureWorld;
+    if (!BlendGetObjectWorldMatrix(obj, meshWorld) ||
+            !BlendGetObjectWorldMatrix(*armObj, armatureWorld)) {
+        ASSIMP_LOG_WARN("BLEND: cannot resolve mesh/armature world transforms for skin binding on '",
+                obj.id.name + 2, "'; omitting bones rather than guessing inverse-bind matrices");
+        conv_data.skippedCategories.push_back(
+                std::string("BLEND_skinning_bind_matrix_unresolved:") + (obj.id.name + 2));
+        return;
+    }
+
     std::vector<std::vector<aiVertexWeight>> weights(vgroups.size());
+    bool invalidGroupIndex = false;
+    bool invalidWeight = false;
     for (unsigned outVi = 0; outVi < outToSrcVert.size() && outVi < out->mNumVertices; ++outVi) {
         const int src = outToSrcVert[outVi];
         if (src < 0 || static_cast<size_t>(src) >= mesh.dvert.size()) {
@@ -1051,13 +1065,23 @@ void Assimp::Blender::BlendAttachMeshBones(aiMesh *out, const Object &obj, const
         const MDeformVert &dv = mesh.dvert[static_cast<size_t>(src)];
         for (const MDeformWeight &w : dv.dw) {
             if (w.def_nr < 0 || static_cast<size_t>(w.def_nr) >= vgroups.size()) {
+                invalidGroupIndex = true;
                 continue;
             }
-            if (w.weight <= 0.f) {
+            if (!std::isfinite(w.weight) || w.weight <= 0.f) {
+                invalidWeight = invalidWeight || !std::isfinite(w.weight) || w.weight < 0.f;
                 continue;
             }
             weights[static_cast<size_t>(w.def_nr)].push_back(aiVertexWeight(outVi, w.weight));
         }
+    }
+    if (invalidGroupIndex) {
+        conv_data.skippedCategories.push_back(
+                std::string("BLEND_skinning_vertex_group_index_unresolved:") + (obj.id.name + 2));
+    }
+    if (invalidWeight) {
+        conv_data.skippedCategories.push_back(
+                std::string("BLEND_skinning_invalid_weight:") + (obj.id.name + 2));
     }
 
     std::vector<aiBone *> boneList;
@@ -1067,7 +1091,9 @@ void Assimp::Blender::BlendAttachMeshBones(aiMesh *out, const Object &obj, const
         }
         const auto bit = bones.find(vgroups[gi]);
         if (bit == bones.end()) {
-            continue; // VGroup without matching bone - skip (no invent)
+            conv_data.skippedCategories.push_back(
+                    std::string("BLEND_skinning_vgroup_without_bone:") + (obj.id.name + 2) + ":" + vgroups[gi]);
+            continue;
         }
         aiBone *bone = new aiBone();
         // Prefer armature-qualified node name when present.
@@ -1086,15 +1112,16 @@ void Assimp::Blender::BlendAttachMeshBones(aiMesh *out, const Object &obj, const
         bone->mNumWeights = static_cast<unsigned int>(weights[gi].size());
         bone->mWeights = new aiVertexWeight[bone->mNumWeights];
         std::copy(weights[gi].begin(), weights[gi].end(), bone->mWeights);
-        // Inverse bind: inverse(bone.arm_mat) from DNA rest (armature space).
+        // aiBone maps mesh-local vertices into the bone's rest-local space.
         aiMatrix4x4 armMat;
         BlendCopyMat4ToAi(armMat, bit->second->arm_mat);
-        bone->mOffsetMatrix = armMat.Inverse();
+        bone->mOffsetMatrix = (armatureWorld * armMat).Inverse() * meshWorld;
         boneList.push_back(bone);
     }
     if (boneList.empty()) {
         return;
     }
+
     out->mNumBones = static_cast<unsigned int>(boneList.size());
     out->mBones = new aiBone *[out->mNumBones];
     std::copy(boneList.begin(), boneList.end(), out->mBones);

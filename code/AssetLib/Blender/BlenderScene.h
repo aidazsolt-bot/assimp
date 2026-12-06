@@ -2552,7 +2552,7 @@ struct Object final : ElemBase {
     /** True if `obmat` or `object_to_world` existed in the file SDNA. */
     bool has_world_matrix;
 
-    char parsubstr[32] WARN;
+    char parsubstr[32] WARN{};
 
     Object *parent WARN;
     std::shared_ptr<Object> track WARN;

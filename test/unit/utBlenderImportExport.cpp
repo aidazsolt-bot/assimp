@@ -405,6 +405,10 @@ TEST(utBlenderImporter, sceneTimingSidecarS0Test) {
     EXPECT_NE(nullptr, std::strstr(j, "\"startTimeCode\":"));
     EXPECT_NE(nullptr, std::strstr(j, "\"endTimeCode\":"));
     EXPECT_NE(nullptr, std::strstr(j, "\"framesPerSecond\":"));
+    EXPECT_NE(nullptr, std::strstr(j, "\"poseSemantics\""));
+    EXPECT_NE(nullptr, std::strstr(j, "\"evaluatedPoseEmitted\":false"));
+    EXPECT_NE(nullptr, std::strstr(j, "\"storedPoseFrame\":\"not guaranteed to match the current scene frame\""));
+    EXPECT_NE(nullptr, std::strstr(j, "\"defbase\""));
 }
 
 TEST(utBlenderImporter, categorySidecarsS1toS8Test) {

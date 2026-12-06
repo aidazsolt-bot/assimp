@@ -51,9 +51,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BlenderAnimEmit.h"
 #include "BlenderBMesh.h"
 #include "BlenderCustomData.h"
+#include "BlenderDnaDump.h"
 #include "BlenderIntermediate.h"
 #include "BlenderJsonEmit.h"
-#include "BlenderDnaDump.h"
 #include "BlenderMeshAttributes.h"
 #include "BlenderModifier.h"
 #include "BlenderPath.h"
@@ -77,6 +77,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -86,7 +87,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <initializer_list>
 #include <map>
 #include <memory>
-#include <chrono>
 #include <set>
 #include <sstream>
 #include <string>
@@ -5819,7 +5819,7 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
 
         // RGB / Value nodes carry their constant in the output socket default_value.
         const bool constNode = (n->idname[0] != '\0' && (std::strcmp(n->idname, "ShaderNodeRGB") == 0 ||
-                                                         std::strcmp(n->idname, "ShaderNodeValue") == 0)) ||
+                                                                std::strcmp(n->idname, "ShaderNodeValue") == 0)) ||
                                n->type == kSH_NODE_RGB || n->type == kSH_NODE_VALUE;
         if (constNode) {
             rapidjson::Value outputs(rapidjson::kArrayType);
@@ -9969,7 +9969,6 @@ static void BlendIndexCollections(
     }
 }
 
-
 // ------------------------------------------------------------------------------------------------
 // Collection / ViewLayer DNA emit (every DNA field present in the file's SDNA; runtime pointers
 // and _pad members are not emitted).
@@ -10213,7 +10212,6 @@ static void BlendLayBitsToIndices(rapidjson::Value &o, rapidjson::Document::Allo
     }
     BlendJsonAddIntArray(o, a, key, idx);
 }
-
 
 /**
  * 0al16: Build object↔collection membership, scene collectionTree, and DNA-derived
@@ -10734,18 +10732,18 @@ static void BlendBuildViewLayers(const Scene &in, ConversionData &conv) {
     conv.blendSceneRenderLayersLegacy = std::move(rlDoc);
 }
 
-
 /**
  * BLEND_scene.dna.ids.<CODE>.<ID name>: every DNA field (file SDNA) of the animation / physics /
  * rest-pose data that defines mesh stand position and first-frame state: Object.adt/pose/
- * rigidbody_object/rigidbody_constraint/soft/pd/particlesystem and armature/hook/physics
+ * defbase/parent/transforms/rigidbody_object/rigidbody_constraint/soft/pd/particlesystem and
+ * Armature/Hook/geometry/physics
  * modifiers, Scene.r/physics_settings/rigidbody_world/adt, complete Action (AC), Armature (AR),
  * Key (KE) datablocks and AnimData of any other ID. Object.type and Object.data (ID name; ID code in
  * the added `dataType`) identify the object's data block. See BlenderDnaDump.h for the value mapping.
  */
 static void BlendBuildReferencedMaterials(ConversionData &conv);
 
-static void BlendBuildDnaDump(ConversionData &conv) {
+static void BlendBuildDnaDump(ConversionData &conv, const Scene &scene) {
     using namespace Assimp::Blender;
     rapidjson::Document doc;
     doc.SetObject();
@@ -10753,11 +10751,13 @@ static void BlendBuildDnaDump(ConversionData &conv) {
     rapidjson::Value ids(rapidjson::kObjectType);
 
     static const std::set<std::string> kObjFields = { "adt", "pose", "rigidbody_object",
-        "rigidbody_constraint", "soft", "pd", "particlesystem", "modifiers", "type", "data" };
+        "rigidbody_constraint", "soft", "pd", "particlesystem", "modifiers", "type", "data",
+        "defbase", "parent", "parentinv", "parsubstr", "partype", "obmat", "loc", "dloc", "scale", "dscale",
+        "rot", "drot", "quat", "dquat", "rotAxis", "drotAxis", "rotAngle", "drotAngle", "rotmode" };
     static const std::set<std::string> kObjMods = { "ArmatureModifierData", "HookModifierData",
         "ClothModifierData", "SoftbodyModifierData", "FluidModifierData", "CollisionModifierData",
         "ParticleSystemModifierData", "DynamicPaintModifierData", "SmokeModifierData",
-        "FluidsimModifierData" };
+        "FluidsimModifierData", "SubsurfModifierData", "MirrorModifierData" };
     static const std::set<std::string> kSceneFields = { "adt", "r", "physics_settings", "rigidbody_world" };
     static const std::set<std::string> kAdtOnly = { "adt" };
 
@@ -10802,6 +10802,21 @@ static void BlendBuildDnaDump(ConversionData &conv) {
         ids[code.c_str()].AddMember(rapidjson::Value(name.c_str(), a), v, a);
     }
     doc.AddMember("ids", ids, a);
+    rapidjson::Value poseSemantics(rapidjson::kObjectType);
+    poseSemantics.AddMember("restPoseMatrices",
+            rapidjson::Value("AR.bonebase[].arm_mat", a), a);
+    poseSemantics.AddMember("storedPoseMatrices",
+            rapidjson::Value("OB.pose.chanbase[].chan_mat/pose_mat", a), a);
+    poseSemantics.AddMember("evaluatedPoseEmitted", false, a);
+    poseSemantics.AddMember("storedPoseFrame",
+            rapidjson::Value("not guaranteed to match the current scene frame", a), a);
+    if (scene.r.present.count("cfra") != 0) {
+        poseSemantics.AddMember("sceneFrameCurrent", scene.r.cfra, a);
+    }
+    if (scene.r.present.count("subframe") != 0) {
+        poseSemantics.AddMember("sceneSubframe", scene.r.subframe, a);
+    }
+    doc.AddMember("poseSemantics", poseSemantics, a);
     conv.blendSceneDna = std::move(doc);
     ASSIMP_LOG_INFO("BLEND: DNA dump took ",
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count(), " ms");
@@ -10957,7 +10972,7 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
     // 0al16: collection membership / renderable / view_settings Presence (before ConvertNode).
     BlendBuildCollectionPresence(in, conv);
     BlendBuildViewLayers(in, conv);
-    BlendBuildDnaDump(conv);
+    BlendBuildDnaDump(conv, in);
 
     aiNode *root = out->mRootNode = new aiNode("<BlenderRoot>");
     // Blender 2.8+: objects live in master_collection. Hierarchy must follow Object.parent
@@ -11442,7 +11457,6 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         psc->mExtensionsJson = BlendDupJson(pjson, psc->mExtensionsJsonLength);
         AttachPhysicsSidecar(out, psc);
     }
-
 
     // C5 Animation sidecar: modifier/pointer FCurves + DNA Drivers (ChannelDriver).
     auto fillFloatBuf = [](aiSidecarBuffer &buf, const std::string &name, const std::vector<float> &data) {
@@ -13587,6 +13601,54 @@ void BlendCopyMat4ToAi(aiMatrix4x4 &out, const float m[4][4]) {
 }
 
 } // namespace
+
+namespace Assimp {
+namespace Blender {
+namespace {
+
+bool BlendGetObjectWorldMatrix(const Object &obj, aiMatrix4x4 &world,
+        std::set<const Object *> &visiting) {
+    if (!visiting.insert(&obj).second) {
+        return false;
+    }
+    if (!obj.has_world_matrix && obj.parsubstr[0] != '\0') {
+        visiting.erase(&obj);
+        return false;
+    }
+
+    if (obj.has_world_matrix) {
+        BlendCopyMat4ToAi(world, obj.obmat);
+    } else {
+        float localRaw[4][4], adjustedRaw[4][4];
+        BlendObjectToMat4(obj, localRaw);
+        BlendMulM4(adjustedRaw, obj.parentinv, localRaw);
+        aiMatrix4x4 local;
+        BlendCopyMat4ToAi(local, adjustedRaw);
+        if (obj.parent != nullptr) {
+            aiMatrix4x4 parentWorld;
+            if (!BlendGetObjectWorldMatrix(*obj.parent, parentWorld, visiting)) {
+                visiting.erase(&obj);
+                return false;
+            }
+            world = parentWorld * local;
+        } else {
+            world = local;
+        }
+    }
+
+    visiting.erase(&obj);
+    return true;
+}
+
+} // namespace
+
+bool BlendGetObjectWorldMatrix(const Object &obj, aiMatrix4x4 &world) {
+    std::set<const Object *> visiting;
+    return BlendGetObjectWorldMatrix(obj, world, visiting);
+}
+
+} // namespace Blender
+} // namespace Assimp
 
 // ------------------------------------------------------------------------------------------------
 namespace {

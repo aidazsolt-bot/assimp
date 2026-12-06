@@ -501,9 +501,9 @@ SDNA-reflective dump (`BlenderDnaDump.h`): every field present in the file's SDN
 (version differences are automatic; absent fields are simply missing). Selection per ID code:
 `OB` → `type` (`OB_*` enum, e.g. 1 mesh, 5 metaball, 10 lamp, 11 camera, 25 armature), `data` (name of
 the ID it points to) + `dataType` (that ID's code: `ME`/`MB`/`CU`/`LA`/`CA`/`AR`/…; both absent for
-empties), `adt`, `pose` (`chanbase` with full `bPoseChannel`: loc/quat/eul/size/chan_mat/pose_mat/
+empties), `defbase` (vertex-group names/flags), `adt`, `pose` (`chanbase` with full `bPoseChannel`: loc/quat/eul/size/chan_mat/pose_mat/
 pose_head/tail…), `rigidbody_object`, `rigidbody_constraint`, `soft`, `pd`, `particlesystem`,
-`modifiers` (Armature/Hook/Cloth/Softbody/Fluid/Collision/ParticleSystem/DynamicPaint only);
+`modifiers` (Armature/Hook/Cloth/Softbody/Fluid/Collision/ParticleSystem/DynamicPaint/Subsurf/Mirror);
 `SC` → `adt`, `r` (RenderData incl. `sfra/efra/cfra`), `physics_settings`, `rigidbody_world`;
 `AC`, `AR` (`bonebase`: head/tail/roll/bone_mat/arm_*), `KE` → complete; `PA` (`ParticleSettings`
 complete: schedule, lifetime, `effector_weights`, `fluid` = `SPHFluidSettings`, boids, `mtex[]`),
@@ -517,13 +517,23 @@ Node trees (`nodetree`), caches and GPU data are skipped. `source.framesPerSecon
 `timeCodesPerSecond` and `aiAnimation::mTicksPerSecond` come from `Scene.r.frs_sec`
 (DNA `short`) / `frs_sec_base`.
 Structs are objects, `ListBase` an array of objects (each with `_dna`), ID pointers the ID name,
-bone/group references the name. Skipped: runtime pointers, `_pad`, `bezt`/`fpt` (already in the
-animation sidecar), particle/path-cache data. Non-finite floats are the strings `"nan"`, `"inf"`,
-`"-inf"` (e.g. layered-Action strip `frame_end`). Rest/first-frame: Object transform and `pose`
-channels are the state at `r.cfra`; to get the first animation frame evaluate the FCurves at
-`r.sfra` (or Action `frame_start/end` when the manual-range flag is set); rest geometry comes
-from `Bone.head/tail/roll/arm_mat`. 4.4+ layered Actions: `layer_array`, `slot_array`,
-`strip_keyframe_data_array`, `channelbag_array`.
+bone/group references the name. Runtime pointers, `_pad`, and particle/path-cache data are skipped.
+Action FCurve `bezt`/`fpt` arrays are emitted, including authored handles and interpolation fields.
+NLA strips retain raw timing/influence/flag values and expose derived mute, time-control, reverse,
+and sync-length flags; tracks expose mute/disabled/solo/protected state and identify muted,
+protected `[Action Stash]` tracks. NLA timing and influence curves are source data, not an evaluated
+stack. Skinning `aiBone::mOffsetMatrix` is `inverse(armatureWorld * bone.arm_mat) * meshWorld`,
+using saved object world matrices when present and parent/local transforms otherwise; unresolved
+parent cycles or bone-parent transforms without saved world matrices are reported and not guessed.
+Non-finite floats are the strings `"nan"`, `"inf"`, `"-inf"` (e.g. layered-Action strip
+`frame_end`). Rest geometry comes from `Bone.head/tail/roll/arm_mat`. `OB.pose.chanbase[]` is the
+stored pose state and `Scene.r.cfra`/`subframe` records the current timeline position when present;
+stored pose matrices are not guaranteed to have been evaluated for that frame. The DNA sidecar
+explicitly marks that no evaluated pose is emitted. Direct Action transforms that fit `aiAnimation`
+are emitted as typed animations, but constraint/IK evaluation, drivers, and NLA stack blending are
+not evaluated. To construct an animation frame, evaluate the source FCurves and NLA/driver/
+constraint dependencies in Blender; rest geometry comes from `Bone.head/tail/roll/arm_mat`.
+4.4+ layered Actions: `layer_array`, `slot_array`, `strip_keyframe_data_array`, `channelbag_array`.
 
 **0al18 Light RNA `use_shadow`:** when `Lamp`/`Light.mode` SDNA Present, emit
 `$light.blend.castShadow` / `$light.blend.useShadow` and `lights[].cast_shadow` /

@@ -4,8 +4,8 @@
  *  Walks the *file's* SDNA field list, so every field the .blend actually carries is emitted
  *  (policy: every implemented DNA type parses and emits all its fields). Fields missing from
  *  the file's SDNA are simply absent. Skipped on purpose: `next`/`prev`/`last` links (lists are
- *  emitted as arrays), `_pad*` members, runtime/cache pointers, function pointers, untyped
- *  `void *` data and the keyframe arrays `bezt`/`fpt` (already emitted by the animation sidecar).
+ *  emitted as arrays), `_pad*` members, runtime/cache pointers, function pointers, and truly
+ *  untyped `void *` data. Constraint `void *data` is resolved from its DNA type code.
  *
  *  Value mapping: scalars -> numbers, char arrays >= 16 -> strings, other arrays -> (nested)
  *  arrays, embedded structs -> objects, ListBase -> array of objects (each with `_dna`), ID
@@ -203,7 +203,7 @@ private:
         static const std::set<std::string> kSkip = {
             "next", "prev", "last", "newid", "orig_id", "py_instance", "runtime", "draw_data",
             "properties", "system_properties", "override_library", "library_weak_reference",
-            "asset_data", "bezt", "fpt", "pad", "deg_copy_on_write", "session_uid", "tag",
+            "asset_data", "pad", "deg_copy_on_write", "session_uid", "tag",
             "id_session_uid", "lib_weak_ref", "preview", "cache", "child", "pathcache", "childcache", "nodetree", "gpumaterial"
         };
         const bool isPad = n.rfind("_pad", 0) == 0 || (n.rfind("pad", 0) == 0 && n.size() <= 5);
@@ -219,6 +219,41 @@ private:
     static bool IsForceArray(const std::string &structName, const std::string &n) {
         return (structName == "CurveMap" && n == "curve") || (structName == "CurveMap" && n == "table") ||
                n == "strip_keyframe_data_array" || n == "channelbag_array" || n == "fcurve_array";
+    }
+
+    static const char *ConstraintDataType(int type) {
+        switch (type) {
+        case 1: return "bChildOfConstraint";
+        case 2: return "bTrackToConstraint";
+        case 3: return "bKinematicConstraint";
+        case 4: return "bFollowPathConstraint";
+        case 5: return "bRotLimitConstraint";
+        case 6: return "bLocLimitConstraint";
+        case 7: return "bSizeLimitConstraint";
+        case 8: return "bRotateLikeConstraint";
+        case 9: return "bLocateLikeConstraint";
+        case 10: return "bSizeLikeConstraint";
+        case 12: return "bActionConstraint";
+        case 13: return "bLockTrackConstraint";
+        case 14: return "bDistLimitConstraint";
+        case 15: return "bStretchToConstraint";
+        case 16: return "bMinMaxConstraint";
+        case 18: return "bClampToConstraint";
+        case 19: return "bTransformConstraint";
+        case 20: return "bShrinkwrapConstraint";
+        case 21: return "bDampTrackConstraint";
+        case 22: return "bSplineIKConstraint";
+        case 23: return "bTransLikeConstraint";
+        case 24: return "bSameVolumeConstraint";
+        case 25: return "bPivotConstraint";
+        case 26: return "bFollowTrackConstraint";
+        case 27: return "bCameraSolverConstraint";
+        case 28: return "bObjectSolverConstraint";
+        case 29: return "bTransformCacheConstraint";
+        case 30: return "bArmatureConstraint";
+        case 31: return "bGeometryAttributeConstraint";
+        default: return nullptr;
+        }
     }
 
     const Structure *RealStruct(const Field &f) const {
@@ -372,10 +407,40 @@ private:
 
     /** Value for a data pointer; returns kNullType when unresolved/skipped. */
     rapidjson::Value DumpPointer(const Structure &owner, const Field &f, const std::string &cname,
-            int stars, uint64_t ptr, int depth, Alloc &a) {
+            int stars, uint64_t ptr, int depth, Alloc &a, size_t ownerPos, bool forceSingle = false) {
         rapidjson::Value none;
         if (ptr == 0 || depth > kMaxDepth || mBudget == 0) {
             return none;
+        }
+        if (owner.name == "bConstraint" && cname == "data" && f.type == "void") {
+            const Field *typeField = owner.Get("type");
+            rapidjson::Value rawType = typeField != nullptr ?
+                                               ReadScalar(typeField->type, typeField->size,
+                                                       ownerPos + typeField->offset, a) :
+                                               rapidjson::Value();
+            const int typeCode = rawType.IsInt() ? rawType.GetInt() : -1;
+            const char *typeName = ConstraintDataType(typeCode);
+            if (typeName == nullptr) {
+                rapidjson::Value unresolved(rapidjson::kObjectType);
+                unresolved.AddMember("unresolvedType", true, a);
+                unresolved.AddMember("typeCode", typeCode, a);
+                return unresolved;
+            }
+            const Structure *typedStructure = mDb.dna.Get(typeName);
+            if (typedStructure == nullptr || typedStructure->fields.empty()) {
+                rapidjson::Value unresolved(rapidjson::kObjectType);
+                unresolved.AddMember("unresolvedType", true, a);
+                unresolved.AddMember("typeCode", typeCode, a);
+                unresolved.AddMember("expectedDna", rapidjson::Value(typeName, a), a);
+                return unresolved;
+            }
+            Field typedField = f;
+            typedField.type = typeName;
+            rapidjson::Value data = DumpPointer(owner, typedField, cname, stars, ptr, depth, a, ownerPos, true);
+            if (data.IsObject() && !data.HasMember("_dna")) {
+                data.AddMember("_dna", rapidjson::Value(typeName, a), a);
+            }
+            return data;
         }
         const FileBlockHead *blk = Locate(ptr);
         if (blk == nullptr) {
@@ -390,7 +455,7 @@ private:
             for (size_t i = 0; i < n && mBudget > 0; ++i) {
                 const uint64_t p = ReadPtr(blk->start + off + i * PtrSize());
                 Field sub = f;
-                rapidjson::Value v = DumpPointer(owner, sub, std::string(), 1, p, depth + 1, a);
+                rapidjson::Value v = DumpPointer(owner, sub, std::string(), 1, p, depth + 1, a, ownerPos);
                 if (!v.IsNull()) {
                     arr.PushBack(v, a);
                 }
@@ -445,7 +510,7 @@ private:
         }
         const size_t count = avail / use.size;
         rapidjson::Value arr(rapidjson::kArrayType);
-        const bool asArray = count > 1 || IsForceArray(owner.name, cname);
+        const bool asArray = !forceSingle && (count > 1 || IsForceArray(owner.name, cname));
         const size_t n = std::min<size_t>(asArray ? count : 1, kMaxScalarArray);
         for (size_t i = 0; i < n && mBudget > 0; ++i) {
             const uint64_t key = ptr + i * use.size;
@@ -498,21 +563,73 @@ private:
                     const size_t ps = mDb.i64bit ? 8 : 4;
                     rapidjson::Value arr(rapidjson::kArrayType);
                     for (size_t i = 0; i < f.array_sizes[0]; ++i) {
-                        rapidjson::Value e = DumpPointer(s, f, cname, 1, ReadPtr(pos + f.offset + i * ps), depth, a);
+                        rapidjson::Value e = DumpPointer(s, f, cname, 1, ReadPtr(pos + f.offset + i * ps), depth, a, pos);
                         arr.PushBack(e, a); // null keeps the slot index
                     }
                     o.AddMember(rapidjson::Value(cname.c_str(), a), arr, a);
                     continue;
                 }
-                v = DumpPointer(s, f, cname, static_cast<int>(stars), ReadPtr(pos + f.offset), depth, a);
+                v = DumpPointer(s, f, cname, static_cast<int>(stars), ReadPtr(pos + f.offset), depth, a, pos);
             } else {
                 const bool filterList = depth == 0 && mListFilterField != nullptr && cname == mListFilterField;
                 v = DumpEmbedded(f, pos + f.offset, depth, a, filterList);
             }
             if (v.IsNull()) {
+                if (s.name == "bConstraint" && cname == "data") {
+                    o.AddMember(rapidjson::Value(cname.c_str(), a), rapidjson::Value(), a);
+                    const bool nullPointer = ReadPtr(pos + f.offset) == 0;
+                    o.AddMember("dataStatus",
+                            rapidjson::Value(nullPointer ? "null" : "unresolved", a), a);
+                }
                 continue;
             }
+            const bool constraintData = s.name == "bConstraint" && cname == "data";
+            const bool unresolvedConstraintData = constraintData && v.IsObject() &&
+                                                  v.HasMember("unresolvedType") &&
+                                                  v["unresolvedType"].IsBool() &&
+                                                  v["unresolvedType"].GetBool();
             o.AddMember(rapidjson::Value(cname.c_str(), a), v, a);
+            if (constraintData) {
+                o.AddMember("dataStatus",
+                        rapidjson::Value(unresolvedConstraintData ? "unresolved" : "resolved", a), a);
+            }
+        }
+        if (s.name == "bConstraint") {
+            const Field *flag = s.Get("flag");
+            if (flag != nullptr) {
+                rapidjson::Value rawFlag = ReadScalar(flag->type, flag->size, pos + flag->offset, a);
+                if (rawFlag.IsInt()) {
+                    o.AddMember("enabled", (rawFlag.GetInt() & (1 << 9)) == 0, a);
+                }
+            }
+        } else if (s.name == "NlaTrack" || s.name == "NlaStrip") {
+            const Field *flag = s.Get("flag");
+            if (flag != nullptr) {
+                rapidjson::Value rawFlag = ReadScalar(flag->type, flag->size, pos + flag->offset, a);
+                if (rawFlag.IsInt()) {
+                    const int value = rawFlag.GetInt();
+                    if (s.name == "NlaTrack") {
+                        const bool muted = (value & (1 << 2)) != 0;
+                        const bool protectedTrack = (value & (1 << 4)) != 0;
+                        const auto nameIt = o.FindMember("name");
+                        const bool stashName = nameIt != o.MemberEnd() && nameIt->value.IsString() &&
+                                               std::string(nameIt->value.GetString()).rfind("[Action Stash]", 0) == 0;
+                        o.AddMember("trackMuted", muted, a);
+                        o.AddMember("trackActive", (value & 1) != 0, a);
+                        o.AddMember("trackSolo", (value & (1 << 3)) != 0, a);
+                        o.AddMember("trackProtected", protectedTrack, a);
+                        o.AddMember("trackDisabled", (value & (1 << 10)) != 0, a);
+                        o.AddMember("stashed", muted && protectedTrack && stashName, a);
+                    } else {
+                        o.AddMember("muted", (value & (1 << 12)) != 0, a);
+                        o.AddMember("active", (value & 1) != 0, a);
+                        o.AddMember("userInfluence", (value & (1 << 5)) != 0, a);
+                        o.AddMember("userTime", (value & (1 << 6)) != 0, a);
+                        o.AddMember("syncLength", (value & (1 << 9)) != 0, a);
+                        o.AddMember("reverse", (value & (1 << 11)) != 0, a);
+                    }
+                }
+            }
         }
         return o;
     }

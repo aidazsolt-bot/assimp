@@ -12,6 +12,7 @@ Typed BLEND animation emit helpers (Object TRS, pose, morph, mesh-cache).
 
 #include "BlenderIntermediate.h"
 #include <assimp/anim.h>
+#include <assimp/matrix4x4.h>
 #include <assimp/mesh.h>
 #include <vector>
 
@@ -30,6 +31,9 @@ void BlendConvertShapeKeyAnimations(std::vector<aiAnimation *> &anims, Conversio
 /** Skinning: MDeformVert + Armature VGroups -> aiBone on each submesh. */
 void BlendAttachMeshBones(aiMesh *out, const Object &obj, const Mesh &mesh,
         ConversionData &conv_data, const std::vector<int> &outToSrcVert);
+
+/** Object world matrix using saved world DNA when available, otherwise its parent/local transforms. */
+bool BlendGetObjectWorldMatrix(const Object &obj, aiMatrix4x4 &world);
 
 /** Shape key blocks -> aiAnimMesh targets (absolute positions from DNA). */
 void BlendAttachShapeKeyTargets(aiMesh *out, const Object *obj, const Mesh &mesh,
