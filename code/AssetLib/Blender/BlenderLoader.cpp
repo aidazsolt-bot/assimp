@@ -12260,12 +12260,42 @@ void BlenderImporter::AddBlendParams(aiMaterial *result, const Material *source)
     result->AddProperty(&mirrorGlossAnisotropic, 1, "$mat.blend.mirror.glossAnisotropic", 0, 0);
 }
 
+/** Collects MA names referenced via "mat"/"ma"/"material" ID-pointer fields of the dumped non-MA IDs. */
+static void BlendCollectMaterialRefs(const rapidjson::Value &v, bool underMatKey, std::set<std::string> &out) {
+    if (v.IsString()) {
+        if (underMatKey) {
+            out.insert(v.GetString());
+        }
+    } else if (v.IsArray()) {
+        for (const rapidjson::Value &e : v.GetArray()) {
+            BlendCollectMaterialRefs(e, underMatKey, out);
+        }
+    } else if (v.IsObject()) {
+        for (auto m = v.MemberBegin(); m != v.MemberEnd(); ++m) {
+            const std::string k = m->name.GetString();
+            BlendCollectMaterialRefs(m->value, k == "mat" || k == "ma" || k == "material", out);
+        }
+    }
+}
+
 /**
- * Materials present in the file but not imported as aiMaterial (e.g. a MetaBall/dup_ob prototype's
- * material): emit the same material sidecar (shader network, engine properties) keyed by the MA
- * identity, independent of mesh/tessellation. Imported materials are skipped.
+ * Materials referenced by other dumped IDs (e.g. MetaBall.mat, Object/Mesh mat slots) but not
+ * imported as aiMaterial: emit the same material sidecar (shader network, engine properties) keyed
+ * by the MA identity, independent of mesh/tessellation. Imported and unreferenced MAs are skipped.
  */
 static void BlendBuildReferencedMaterials(ConversionData &conv) {
+    std::set<std::string> refs;
+    if (conv.blendSceneDna.IsObject() && conv.blendSceneDna.HasMember("ids")) {
+        const rapidjson::Value &ids = conv.blendSceneDna["ids"];
+        for (auto code = ids.MemberBegin(); code != ids.MemberEnd(); ++code) {
+            if (std::string(code->name.GetString()) != "MA") {
+                BlendCollectMaterialRefs(code->value, false, refs);
+            }
+        }
+    }
+    if (refs.empty()) {
+        return;
+    }
     using namespace Assimp::Blender;
     const auto it = conv.db.dna.indices.find("Material");
     if (it == conv.db.dna.indices.end()) {
@@ -12298,7 +12328,8 @@ static void BlendBuildReferencedMaterials(ConversionData &conv) {
             conv.db.active_id_scope = prevScope;
             conv.db.reader->SetCurrentPos(pold);
         }
-        if (!mat || std::find(conv.materials_raw.begin(), conv.materials_raw.end(), mat) != conv.materials_raw.end()) {
+        if (!mat || refs.count(mat->id.name + 2) == 0 ||
+                std::find(conv.materials_raw.begin(), conv.materials_raw.end(), mat) != conv.materials_raw.end()) {
             continue;
         }
         const BlendNodeGraph *graph = mat->nodetree ? &BlendGraphCacheGet(conv, *mat->nodetree) : nullptr;
