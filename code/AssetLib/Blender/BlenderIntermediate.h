@@ -268,11 +268,16 @@ struct ConversionData {
         bool renderable = true; ///< standalone scene draw (collection/layer algebra)
         bool hasRenderable = false;
         bool hasCollections = false;
+        /** 2.8+: names of ViewLayers (VIEW_LAYER_RENDER) in which the object is rendered. */
+        std::vector<std::string> renderLayers;
     };
     std::unordered_map<const Object *, ObjectCollectionInfo> objectCollectionInfo;
     /** RapidJSON bags for BLEND_scene.collections / collectionTree (owned Documents). */
     rapidjson::Document blendSceneCollections;
     rapidjson::Document blendSceneCollectionTree;
+    /** BLEND_scene.viewLayers (2.8+ ViewLayer DNA) and renderLayersLegacy (SceneRenderLayer DNA). */
+    rapidjson::Document blendSceneViewLayers;
+    rapidjson::Document blendSceneRenderLayersLegacy;
 
     // Parallel to meshes[]: CustomData/primvar JSON for aiMeshSidecar (S1).
     std::vector<rapidjson::Document> meshSidecarJson;

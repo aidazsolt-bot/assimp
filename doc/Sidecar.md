@@ -470,6 +470,28 @@ is DNA** `Scene.eevee` → `BLEND_scene.eevee{flag,taa_*,volumetric_*,…}` when
 Storm addon IDProp is `hydra_storm` when Present. Addon junk (blenderkit/SunPos/…) is not
 dumped.
 
+**ViewLayer / RenderLayer / Collection DNA (BLEND):** `BLEND_scene.viewLayers[]` (2.8+ `ViewLayer`):
+`name`, `flag` + `use_render` (bit 0, "Use for Rendering"; Blender renders *all* such layers)
+and `use_freestyle`, `layflag` + `use_solid/sky/strand/ao/volumes/motion_blur/grease_pencil`,
+`passflag` + `pass_names`, `pass_alpha_threshold`, `cryptomatte_*`, `grease_pencil_flags`,
+`samples`, `mat_override`, `world_override`, `id_properties`, `system_properties`,
+`freestyle_config`, `eevee`, `aovs[]`, `lightgroups[]`, `basact`, `active_collection`,
+`layer_collections` (recursive: `collection`, `flag`, `exclude`, `holdout`, `indirect_only`,
+`hide_viewport`, `runtime_flag`, `local_collections_bits`, `children`) and `object_bases[]`
+(`object`, raw `flag`/`flag_from_collection`/`flag_legacy`/`local_view_bits`/
+`local_collections_bits`, decoded `enabled_viewport`, `enabled_render_collection`, `selectable`,
+`holdout`, `indirect_only`, `from_dupli`, `from_set`, and derived **`render`** =
+layer `use_render` ∧ collection render-enable ∧ ¬`Object.hide_render`). Excluded collections
+have no bases. Fields absent from the file's SDNA are omitted. Pre-2.8 files:
+`BLEND_scene.renderLayersLegacy[]` (`SceneRenderLayer`, raw values + `lay*_layers` bit-index
+arrays; no derived decision). Timeline: `frame_current`, `subframe`, `framelen`, `frame_step`,
+`preview_frame_start/end`, `active_render_layer`. `$node.blend.renderLayers` lists the layer
+names rendering the object; `$node.blend.renderable` additionally requires ≥1 of them (when
+base flag info exists). `collections[]` now carries all Collection DNA: `flag`, `hide_select`,
+`is_master`, `instance_offset`, `owner_id`, `layer`, `color_tag`, `lineart_*`,
+`object_links[]`/`child_links[]` (light-linking state, sort indices), `exporters[]`,
+`importer`, `id_properties`.
+
 **0al18 Light RNA `use_shadow`:** when `Lamp`/`Light.mode` SDNA Present, emit
 `$light.blend.castShadow` / `$light.blend.useShadow` and `lights[].cast_shadow` /
 `lights[].use_shadow`. Value is RNA after Blender versioning, not raw bit0 alone:

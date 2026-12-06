@@ -9948,6 +9948,252 @@ static void BlendIndexCollections(
     }
 }
 
+
+// ------------------------------------------------------------------------------------------------
+// Collection / ViewLayer DNA emit (every DNA field present in the file's SDNA; runtime pointers
+// and _pad members are not emitted).
+
+template <typename T, typename F>
+static void BlendForEachList(const Assimp::Blender::ListBase &lb, const char *hull, F &&fn) {
+    std::shared_ptr<Assimp::Blender::ElemBase> e = lb.first;
+    // Base/LayerCollection chains are resolved iteratively by their converters, which do not bind the
+    // hull name on the follow-up elements; only the head element is checked.
+    const bool iterative = std::strcmp(hull, "Base") == 0 || std::strcmp(hull, "LayerCollection") == 0;
+    bool head = true;
+    while (e && ((iterative && !head) || Assimp::Blender::BlendElemConvertedHullIs(*e, hull))) {
+        head = false;
+        T *x = static_cast<T *>(e.get());
+        fn(*x);
+        e = x->next;
+    }
+}
+
+static void BlendEmitPresentInt(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::BlendFieldSet &present, const char *key, int v) {
+    if (present.count(key) != 0) {
+        BlendJsonAddInt(o, a, key, v);
+    }
+}
+
+static void BlendEmitPresentFloat(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::BlendFieldSet &present, const char *key, float v) {
+    if (present.count(key) != 0) {
+        BlendJsonAddDouble(o, a, key, v);
+    }
+}
+
+static void BlendEmitPresentName(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::BlendFieldSet &present, const char *key, const std::string &v) {
+    if (present.count(key) != 0 && !v.empty()) {
+        BlendJsonAddString(o, a, key, v);
+    }
+}
+
+static void BlendEmitCollectionDna(const Assimp::Blender::Collection &c, rapidjson::Value &o,
+        rapidjson::Document::AllocatorType &a) {
+    using namespace Assimp::Blender;
+    if (c.hasFlag) {
+        const int fl = static_cast<unsigned char>(c.flag);
+        BlendJsonAddInt(o, a, "flag", fl);
+        BlendJsonAddBool(o, a, "hide_select", (fl & (1 << 1)) != 0);
+        BlendJsonAddBool(o, a, "is_master", (fl & (1 << 5)) != 0);
+    }
+    BlendJsonAddFloatArray(o, a, "instance_offset",
+            std::vector<float>(c.instance_offset, c.instance_offset + 3));
+    BlendEmitPresentName(o, a, c.present, "owner_id", c.owner_id);
+    BlendEmitPresentInt(o, a, c.present, "layer", c.layer);
+    BlendEmitPresentInt(o, a, c.present, "color_tag", c.color_tag);
+    BlendEmitPresentInt(o, a, c.present, "lineart_usage", c.lineart_usage);
+    BlendEmitPresentInt(o, a, c.present, "lineart_flags", c.lineart_flags);
+    BlendEmitPresentInt(o, a, c.present, "lineart_intersection_mask", c.lineart_intersection_mask);
+    BlendEmitPresentInt(o, a, c.present, "lineart_intersection_priority", c.lineart_intersection_priority);
+    BlendEmitPresentInt(o, a, c.present, "active_exporter_index", c.active_exporter_index);
+
+    // Per-link DNA (light linking / sort order); `ob`/`collection` are linked by name.
+    rapidjson::Value objLinks(rapidjson::kArrayType);
+    BlendForEachList<CollectionObject>(c.gobject, "CollectionObject", [&](CollectionObject &co) {
+        if (co.ob == nullptr || co.ob->id.name[0] == '\0') {
+            return;
+        }
+        rapidjson::Value l(rapidjson::kObjectType);
+        BlendJsonAddString(l, a, "object", co.ob->id.name + 2);
+        if (co.present.count("light_linking") != 0) {
+            BlendJsonAddInt(l, a, "light_linking_state", co.light_linking.link_state);
+        }
+        BlendEmitPresentInt(l, a, co.present, "sort_index", co.sort_index);
+        BlendEmitPresentInt(l, a, co.present, "parented_sort_index", co.parented_sort_index);
+        objLinks.PushBack(l, a);
+    });
+    if (!objLinks.Empty()) {
+        o.AddMember("object_links", objLinks, a);
+    }
+    rapidjson::Value childLinks(rapidjson::kArrayType);
+    BlendForEachList<CollectionChild>(c.children, "CollectionChild", [&](CollectionChild &cc) {
+        if (!cc.collection || cc.collection->id.name[0] == '\0') {
+            return;
+        }
+        rapidjson::Value l(rapidjson::kObjectType);
+        BlendJsonAddString(l, a, "collection", cc.collection->id.name + 2);
+        if (cc.present.count("light_linking") != 0) {
+            BlendJsonAddInt(l, a, "light_linking_state", cc.light_linking.link_state);
+        }
+        BlendEmitPresentInt(l, a, cc.present, "sort_index", cc.sort_index);
+        childLinks.PushBack(l, a);
+    });
+    if (!childLinks.Empty()) {
+        o.AddMember("child_links", childLinks, a);
+    }
+
+    rapidjson::Value exporters(rapidjson::kArrayType);
+    BlendForEachList<CollectionExport>(c.exporters, "CollectionExport", [&](CollectionExport &ex) {
+        rapidjson::Value e(rapidjson::kObjectType);
+        if (ex.present.count("fh_idname") != 0) {
+            BlendJsonAddString(e, a, "fh_idname", ex.fh_idname);
+        }
+        if (ex.present.count("name") != 0) {
+            BlendJsonAddString(e, a, "name", ex.name);
+        }
+        BlendEmitPresentInt(e, a, ex.present, "flag", ex.flag);
+        rapidjson::Value props;
+        if (BlendIdPropGroupToObject(ex.export_properties.get(), props, a)) {
+            e.AddMember("export_properties", props, a);
+        }
+        rapidjson::Value panels(rapidjson::kArrayType);
+        BlendForEachList<LayoutPanelState>(ex.layout_panel_states, "LayoutPanelState",
+                [&](LayoutPanelState &ps) {
+                    rapidjson::Value p(rapidjson::kObjectType);
+                    BlendJsonAddString(p, a, "idname", ps.idname);
+                    BlendEmitPresentInt(p, a, ps.present, "flag", ps.flag);
+                    panels.PushBack(p, a);
+                });
+        if (!panels.Empty()) {
+            e.AddMember("layout_panel_states", panels, a);
+        }
+        exporters.PushBack(e, a);
+    });
+    if (!exporters.Empty()) {
+        o.AddMember("exporters", exporters, a);
+    }
+    if (c.importer) {
+        rapidjson::Value im(rapidjson::kObjectType);
+        if (c.importer->present.count("fh_idname") != 0) {
+            BlendJsonAddString(im, a, "fh_idname", c.importer->fh_idname);
+        }
+        BlendEmitPresentInt(im, a, c.importer->present, "flag", c.importer->flag);
+        rapidjson::Value props;
+        if (BlendIdPropGroupToObject(c.importer->import_properties.get(), props, a)) {
+            im.AddMember("import_properties", props, a);
+        }
+        o.AddMember("importer", im, a);
+    }
+    rapidjson::Value idp;
+    if (BlendIdPropGroupToObject(c.id.properties.get(), idp, a)) {
+        o.AddMember("id_properties", idp, a);
+    }
+}
+
+static void BlendEmitFreestyleConfig(const Assimp::Blender::FreestyleConfig &fc, rapidjson::Value &o,
+        rapidjson::Document::AllocatorType &a) {
+    using namespace Assimp::Blender;
+    BlendEmitPresentInt(o, a, fc.present, "mode", fc.mode);
+    BlendEmitPresentInt(o, a, fc.present, "raycasting_algorithm", fc.raycasting_algorithm);
+    BlendEmitPresentInt(o, a, fc.present, "flags", fc.flags);
+    BlendEmitPresentFloat(o, a, fc.present, "sphere_radius", fc.sphere_radius);
+    BlendEmitPresentFloat(o, a, fc.present, "dkr_epsilon", fc.dkr_epsilon);
+    BlendEmitPresentFloat(o, a, fc.present, "crease_angle", fc.crease_angle);
+    rapidjson::Value mods(rapidjson::kArrayType);
+    BlendForEachList<FreestyleModuleConfig>(fc.modules, "FreestyleModuleConfig",
+            [&](FreestyleModuleConfig &m) {
+                rapidjson::Value e(rapidjson::kObjectType);
+                BlendEmitPresentName(e, a, m.present, "script", m.script);
+                BlendEmitPresentInt(e, a, m.present, "is_displayed", m.is_displayed);
+                mods.PushBack(e, a);
+            });
+    if (!mods.Empty()) {
+        o.AddMember("modules", mods, a);
+    }
+    rapidjson::Value sets(rapidjson::kArrayType);
+    BlendForEachList<FreestyleLineSet>(fc.linesets, "FreestyleLineSet", [&](FreestyleLineSet &ls) {
+        rapidjson::Value e(rapidjson::kObjectType);
+        if (ls.present.count("name") != 0) {
+            BlendJsonAddString(e, a, "name", ls.name);
+        }
+        BlendEmitPresentInt(e, a, ls.present, "flags", ls.flags);
+        BlendEmitPresentInt(e, a, ls.present, "selection", ls.selection);
+        BlendEmitPresentInt(e, a, ls.present, "qi", ls.qi);
+        BlendEmitPresentInt(e, a, ls.present, "qi_start", ls.qi_start);
+        BlendEmitPresentInt(e, a, ls.present, "qi_end", ls.qi_end);
+        BlendEmitPresentInt(e, a, ls.present, "edge_types", ls.edge_types);
+        BlendEmitPresentInt(e, a, ls.present, "exclude_edge_types", ls.exclude_edge_types);
+        BlendEmitPresentName(e, a, ls.present, "group", ls.group);
+        BlendEmitPresentName(e, a, ls.present, "linestyle", ls.linestyle);
+        sets.PushBack(e, a);
+    });
+    if (!sets.Empty()) {
+        o.AddMember("linesets", sets, a);
+    }
+}
+
+static void BlendEmitLayerCollections(const Assimp::Blender::ListBase &lb, rapidjson::Value &arr,
+        rapidjson::Document::AllocatorType &a) {
+    using namespace Assimp::Blender;
+    BlendForEachList<LayerCollection>(lb, "LayerCollection", [&](LayerCollection &lc) {
+        rapidjson::Value o(rapidjson::kObjectType);
+        BlendEmitPresentName(o, a, lc.present, "collection", lc.collectionName);
+        if (lc.present.count("flag") != 0) {
+            BlendJsonAddInt(o, a, "flag", lc.flag);
+            BlendJsonAddBool(o, a, "exclude", (lc.flag & (1 << 4)) != 0);
+            BlendJsonAddBool(o, a, "holdout", (lc.flag & (1 << 5)) != 0);
+            BlendJsonAddBool(o, a, "indirect_only", (lc.flag & (1 << 6)) != 0);
+            BlendJsonAddBool(o, a, "hide_viewport", (lc.flag & (1 << 7)) != 0);
+        }
+        BlendEmitPresentInt(o, a, lc.present, "runtime_flag", lc.runtime_flag);
+        BlendEmitPresentInt(o, a, lc.present, "local_collections_bits", lc.local_collections_bits);
+        rapidjson::Value kids(rapidjson::kArrayType);
+        BlendEmitLayerCollections(lc.layer_collections, kids, a);
+        if (!kids.Empty()) {
+            o.AddMember("children", kids, a);
+        }
+        arr.PushBack(o, a);
+    });
+}
+
+/** Names of the SCE_PASS_* bits set in ViewLayer.passflag (2.8+ enum, DNA_scene_enums.h). */
+static void BlendEmitPassNames(rapidjson::Value &o, rapidjson::Document::AllocatorType &a, int passflag) {
+    static const struct {
+        int bit;
+        const char *name;
+    } kPasses[] = {
+        { 0, "combined" }, { 1, "z" }, { 5, "shadow" }, { 6, "ao" }, { 7, "position" },
+        { 8, "normal" }, { 9, "vector" }, { 11, "object_index" }, { 12, "uv" }, { 14, "mist" },
+        { 16, "emit" }, { 17, "environment" }, { 18, "material_index" }, { 19, "diffuse_direct" },
+        { 20, "diffuse_indirect" }, { 21, "diffuse_color" }, { 22, "glossy_direct" },
+        { 23, "glossy_indirect" }, { 24, "glossy_color" }, { 25, "transmission_direct" },
+        { 26, "transmission_indirect" }, { 27, "transmission_color" }, { 28, "subsurface_direct" },
+        { 29, "subsurface_indirect" }, { 30, "subsurface_color" }, { 31, "roughness" }
+    };
+    rapidjson::Value arr(rapidjson::kArrayType);
+    for (const auto &p : kPasses) {
+        if ((static_cast<unsigned int>(passflag) & (1u << p.bit)) != 0) {
+            rapidjson::Value s(p.name, a);
+            arr.PushBack(s, a);
+        }
+    }
+    o.AddMember("pass_names", arr, a);
+}
+
+static void BlendLayBitsToIndices(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const char *key, int bits) {
+    std::vector<int> idx;
+    for (int i = 0; i < 20; ++i) {
+        if ((static_cast<unsigned int>(bits) & (1u << i)) != 0) {
+            idx.push_back(i);
+        }
+    }
+    BlendJsonAddIntArray(o, a, key, idx);
+}
+
+
 /**
  * 0al16: Build object↔collection membership, scene collectionTree, and DNA-derived
  * `$node.blend.renderable` (versioning_280 layers→collections algebra for pre-2.8).
@@ -9966,6 +10212,7 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
         bool sceneLinked = false;
         bool fromLayer = false;
         int layerIndex = -1;
+        std::shared_ptr<Collection> dna;
         std::vector<std::string> objects;
         std::vector<std::string> children;
         std::unordered_set<std::string> objectSet;
@@ -10014,6 +10261,7 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
         }
         const size_t ci = ensureCol(collection->id.name + 2);
         cols[ci].sceneLinked = cols[ci].sceneLinked || sceneLinked;
+        cols[ci].dna = collection;
         if (collection->hasFlag) {
             cols[ci].hasHideRender = true;
             cols[ci].hasHideViewport = true;
@@ -10193,6 +10441,9 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
         if (c.fromLayer && c.layerIndex >= 0) {
             BlendJsonAddInt(o, a, "layer", c.layerIndex);
         }
+        if (c.dna) {
+            BlendEmitCollectionDna(*c.dna, o, a);
+        }
         if (!c.objects.empty()) {
             rapidjson::Value arr(rapidjson::kArrayType);
             for (const std::string &on : c.objects) {
@@ -10236,6 +10487,230 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
     }
     conv.blendSceneCollectionTree = std::move(treeDoc);
     conv.objectCollectionInfo = std::move(info);
+}
+
+/**
+ * BLEND_scene.viewLayers (2.8+ ViewLayer DNA) + renderLayersLegacy (pre-2.8 SceneRenderLayer),
+ * and per-object ObjectCollectionInfo::renderLayers / renderable refinement.
+ */
+static void BlendBuildViewLayers(const Scene &in, ConversionData &conv) {
+    using namespace Assimp::Blender;
+    constexpr int kBaseEnabledViewport = 1 << 6;
+    constexpr int kBaseEnabledRender = 1 << 7;
+    constexpr int kBaseSelectable = 1 << 2;
+    constexpr int kBaseFromDupli = 1 << 3;
+    constexpr int kBaseFromSet = 1 << 5;
+    constexpr int kBaseHoldout = 1 << 10;
+    constexpr int kBaseIndirectOnly = 1 << 11;
+    constexpr int kObHideRender = 1 << 2;
+
+    rapidjson::Document vlDoc;
+    vlDoc.SetArray();
+    auto &a = vlDoc.GetAllocator();
+
+    bool anyRenderLayer = false;
+    bool flagsKnown = true;
+    std::unordered_map<const Object *, std::vector<std::string>> renderedIn;
+
+    BlendForEachList<ViewLayer>(in.view_layers, "ViewLayer", [&](ViewLayer &vl) {
+        rapidjson::Value o(rapidjson::kObjectType);
+        const bool hasName = vl.present.count("name") != 0;
+        const std::string layerName = hasName ? vl.name : std::string();
+        if (hasName) {
+            BlendJsonAddString(o, a, "name", layerName);
+        }
+        const bool useRender = vl.present.count("flag") != 0 && (vl.flag & (1 << 0)) != 0;
+        if (vl.present.count("flag") != 0) {
+            BlendJsonAddInt(o, a, "flag", vl.flag);
+            BlendJsonAddBool(o, a, "use_render", useRender);
+            BlendJsonAddBool(o, a, "use_freestyle", (vl.flag & (1 << 2)) != 0);
+        }
+        BlendEmitPresentInt(o, a, vl.present, "layflag", vl.layflag);
+        if (vl.present.count("layflag") != 0) {
+            BlendJsonAddBool(o, a, "use_solid", (vl.layflag & (1 << 0)) != 0);
+            BlendJsonAddBool(o, a, "use_sky", (vl.layflag & (1 << 4)) != 0);
+            BlendJsonAddBool(o, a, "use_strand", (vl.layflag & (1 << 5)) != 0);
+            BlendJsonAddBool(o, a, "use_freestyle_layflag", (vl.layflag & (1 << 6)) != 0);
+            BlendJsonAddBool(o, a, "use_ao", (vl.layflag & (1 << 7)) != 0);
+            BlendJsonAddBool(o, a, "use_volumes", (vl.layflag & (1 << 8)) != 0);
+            BlendJsonAddBool(o, a, "use_motion_blur", (vl.layflag & (1 << 9)) != 0);
+            BlendJsonAddBool(o, a, "use_grease_pencil", (vl.layflag & (1 << 10)) != 0);
+        }
+        BlendEmitPresentInt(o, a, vl.present, "passflag", vl.passflag);
+        if (vl.present.count("passflag") != 0) {
+            BlendEmitPassNames(o, a, vl.passflag);
+        }
+        BlendEmitPresentFloat(o, a, vl.present, "pass_alpha_threshold", vl.pass_alpha_threshold);
+        BlendEmitPresentInt(o, a, vl.present, "cryptomatte_flag", vl.cryptomatte_flag);
+        BlendEmitPresentInt(o, a, vl.present, "cryptomatte_levels", vl.cryptomatte_levels);
+        BlendEmitPresentInt(o, a, vl.present, "grease_pencil_flags", vl.grease_pencil_flags);
+        BlendEmitPresentInt(o, a, vl.present, "samples", vl.samples);
+        BlendEmitPresentName(o, a, vl.present, "mat_override", vl.mat_override);
+        BlendEmitPresentName(o, a, vl.present, "world_override", vl.world_override);
+        BlendEmitPresentName(o, a, vl.present, "basact", vl.basactObject);
+        BlendEmitPresentName(o, a, vl.present, "active_collection", vl.activeCollection);
+        BlendEmitPresentName(o, a, vl.present, "active_aov", vl.activeAov);
+        BlendEmitPresentName(o, a, vl.present, "active_lightgroup", vl.activeLightgroup);
+        {
+            rapidjson::Value p;
+            if (BlendIdPropGroupToObject(vl.id_properties.get(), p, a)) {
+                o.AddMember("id_properties", p, a);
+            }
+            rapidjson::Value sp;
+            if (BlendIdPropGroupToObject(vl.system_properties.get(), sp, a)) {
+                o.AddMember("system_properties", sp, a);
+            }
+        }
+        if (vl.present.count("freestyle_config") != 0) {
+            rapidjson::Value fc(rapidjson::kObjectType);
+            BlendEmitFreestyleConfig(vl.freestyle_config, fc, a);
+            o.AddMember("freestyle_config", fc, a);
+        }
+        if (vl.present.count("eevee") != 0) {
+            rapidjson::Value ev(rapidjson::kObjectType);
+            BlendEmitPresentInt(ev, a, vl.eevee.present, "render_passes", vl.eevee.render_passes);
+            BlendEmitPresentFloat(ev, a, vl.eevee.present, "ambient_occlusion_distance",
+                    vl.eevee.ambient_occlusion_distance);
+            BlendEmitPresentInt(ev, a, vl.eevee.present, "denoising_pass_flags", vl.eevee.denoising_pass_flags);
+            o.AddMember("eevee", ev, a);
+        }
+        rapidjson::Value aovs(rapidjson::kArrayType);
+        BlendForEachList<ViewLayerAOV>(vl.aovs, "ViewLayerAOV", [&](ViewLayerAOV &aov) {
+            rapidjson::Value e(rapidjson::kObjectType);
+            if (aov.present.count("name") != 0) {
+                BlendJsonAddString(e, a, "name", aov.name);
+            }
+            BlendEmitPresentInt(e, a, aov.present, "flag", aov.flag);
+            if (aov.present.count("type") != 0) {
+                BlendJsonAddInt(e, a, "type", aov.type);
+                BlendJsonAddString(e, a, "type_name", aov.type == 1 ? "color" : "value");
+            }
+            aovs.PushBack(e, a);
+        });
+        if (!aovs.Empty()) {
+            o.AddMember("aovs", aovs, a);
+        }
+        rapidjson::Value lgs(rapidjson::kArrayType);
+        BlendForEachList<ViewLayerLightgroup>(vl.lightgroups, "ViewLayerLightgroup",
+                [&](ViewLayerLightgroup &lg) {
+                    rapidjson::Value s(lg.name, a);
+                    lgs.PushBack(s, a);
+                });
+        if (!lgs.Empty()) {
+            o.AddMember("lightgroups", lgs, a);
+        }
+
+        rapidjson::Value lcs(rapidjson::kArrayType);
+        BlendEmitLayerCollections(vl.layer_collections, lcs, a);
+        if (!lcs.Empty()) {
+            o.AddMember("layer_collections", lcs, a);
+        }
+
+        // Object bases: one per object that is part of this layer (excluded collections have none).
+        rapidjson::Value bases(rapidjson::kArrayType);
+        bool layerFlagsKnown = true;
+        BlendForEachList<Base>(vl.object_bases, "Base", [&](Base &b) {
+            rapidjson::Value e(rapidjson::kObjectType);
+            BlendEmitPresentName(e, a, b.present, "object", b.objectName);
+            BlendEmitPresentInt(e, a, b.present, "flag", b.flag);
+            BlendEmitPresentInt(e, a, b.present, "flag_from_collection", b.flag_from_collection);
+            BlendEmitPresentInt(e, a, b.present, "flag_legacy", b.flag_legacy);
+            BlendEmitPresentInt(e, a, b.present, "local_view_bits", b.local_view_bits);
+            BlendEmitPresentInt(e, a, b.present, "local_collections_bits", b.local_collections_bits);
+            // Collection-derived bits are authoritative; object restrictions are applied below.
+            const bool haveBits = b.present.count("flag_from_collection") != 0 || b.present.count("flag") != 0;
+            if (!haveBits) {
+                layerFlagsKnown = false;
+            } else {
+                const int bits = b.present.count("flag_from_collection") != 0 ? b.flag_from_collection : b.flag;
+                BlendJsonAddBool(e, a, "enabled_viewport", (bits & kBaseEnabledViewport) != 0);
+                BlendJsonAddBool(e, a, "enabled_render_collection", (bits & kBaseEnabledRender) != 0);
+                BlendJsonAddBool(e, a, "selectable", (bits & kBaseSelectable) != 0);
+                BlendJsonAddBool(e, a, "holdout", (bits & kBaseHoldout) != 0);
+                BlendJsonAddBool(e, a, "indirect_only", (bits & kBaseIndirectOnly) != 0);
+                BlendJsonAddBool(e, a, "from_dupli", (bits & kBaseFromDupli) != 0);
+                BlendJsonAddBool(e, a, "from_set", (bits & kBaseFromSet) != 0);
+                bool objHidden = false;
+                if (b.object && b.object->hasVisibilityFlag && b.object->visibilityFlagIsModern) {
+                    objHidden = (b.object->visibility_flag & kObHideRender) != 0;
+                }
+                // Blender BKE_base_eval_flags: collection render enable minus Object.hide_render.
+                const bool effective = (bits & kBaseEnabledRender) != 0 && !objHidden;
+                BlendJsonAddBool(e, a, "render", effective && useRender);
+                if (effective && useRender && b.object) {
+                    renderedIn[b.object.get()].push_back(layerName);
+                }
+            }
+            bases.PushBack(e, a);
+        });
+        if (useRender) {
+            anyRenderLayer = true;
+            if (!layerFlagsKnown) {
+                flagsKnown = false;
+            }
+        }
+        if (!bases.Empty()) {
+            o.AddMember("object_bases", bases, a);
+        }
+        vlDoc.PushBack(o, a);
+    });
+    const bool haveViewLayers = !vlDoc.Empty();
+    conv.blendSceneViewLayers = std::move(vlDoc);
+
+    // Per-object refinement: renderable only when an enabled render layer actually renders it.
+    if (haveViewLayers && anyRenderLayer && flagsKnown) {
+        for (auto &kv : conv.objectCollectionInfo) {
+            auto it = renderedIn.find(kv.first);
+            if (it != renderedIn.end()) {
+                kv.second.renderLayers = it->second;
+            }
+            const bool prior = kv.second.hasRenderable ? kv.second.renderable : true;
+            kv.second.hasRenderable = true;
+            kv.second.renderable = prior && !kv.second.renderLayers.empty();
+        }
+    }
+
+    // Pre-2.8 render layers (Scene.r.layers).
+    rapidjson::Document rlDoc;
+    rlDoc.SetArray();
+    auto &ra = rlDoc.GetAllocator();
+    BlendForEachList<SceneRenderLayer>(in.r.layers, "SceneRenderLayer", [&](SceneRenderLayer &rl) {
+        rapidjson::Value o(rapidjson::kObjectType);
+        if (rl.present.count("name") != 0) {
+            BlendJsonAddString(o, ra, "name", rl.name);
+        }
+        BlendEmitPresentName(o, ra, rl.present, "mat_override", rl.mat_override);
+        BlendEmitPresentName(o, ra, rl.present, "world_override", rl.world_override);
+        BlendEmitPresentName(o, ra, rl.present, "light_override", rl.light_override);
+        const struct {
+            const char *key;
+            const char *layers;
+            int value;
+        } lays[] = { { "lay", "lay_layers", rl.lay }, { "lay_zmask", "lay_zmask_layers", rl.lay_zmask },
+            { "lay_exclude", "lay_exclude_layers", rl.lay_exclude } };
+        for (const auto &l : lays) {
+            if (rl.present.count(l.key) != 0) {
+                BlendJsonAddInt(o, ra, l.key, l.value);
+                BlendLayBitsToIndices(o, ra, l.layers, l.value);
+            }
+        }
+        BlendEmitPresentInt(o, ra, rl.present, "layflag", rl.layflag);
+        BlendEmitPresentInt(o, ra, rl.present, "passflag", rl.passflag);
+        BlendEmitPresentInt(o, ra, rl.present, "pass_xor", rl.pass_xor);
+        BlendEmitPresentInt(o, ra, rl.present, "samples", rl.samples);
+        BlendEmitPresentFloat(o, ra, rl.present, "pass_alpha_threshold", rl.pass_alpha_threshold);
+        rapidjson::Value p;
+        if (BlendIdPropGroupToObject(rl.prop.get(), p, ra)) {
+            o.AddMember("prop", p, ra);
+        }
+        if (rl.present.count("freestyleConfig") != 0) {
+            rapidjson::Value fc(rapidjson::kObjectType);
+            BlendEmitFreestyleConfig(rl.freestyleConfig, fc, ra);
+            o.AddMember("freestyleConfig", fc, ra);
+        }
+        rlDoc.PushBack(o, ra);
+    });
+    conv.blendSceneRenderLayersLegacy = std::move(rlDoc);
 }
 
 /** When DNA dup_group/instance_collection is null, bind prototypes to a owning Collection. */
@@ -10387,6 +10862,7 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
 
     // 0al16: collection membership / renderable / view_settings Presence (before ConvertNode).
     BlendBuildCollectionPresence(in, conv);
+    BlendBuildViewLayers(in, conv);
 
     aiNode *root = out->mRootNode = new aiNode("<BlenderRoot>");
     // Blender 2.8+: objects live in master_collection. Hierarchy must follow Object.parent
@@ -11243,6 +11719,22 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         }
         BlendJsonAddCopied(blendScene, sa, "collections", conv.blendSceneCollections);
         BlendJsonAddCopied(blendScene, sa, "collectionTree", conv.blendSceneCollectionTree);
+        if (!conv.blendSceneViewLayers.Empty()) {
+            BlendJsonAddCopied(blendScene, sa, "viewLayers", conv.blendSceneViewLayers);
+        }
+        if (!conv.blendSceneRenderLayersLegacy.Empty()) {
+            BlendJsonAddCopied(blendScene, sa, "renderLayersLegacy", conv.blendSceneRenderLayersLegacy);
+        }
+        {
+            const auto &rp = in.r.present;
+            if (rp.count("cfra") != 0) BlendJsonAddInt(blendScene, sa, "frame_current", in.r.cfra);
+            if (rp.count("subframe") != 0) BlendJsonAddDouble(blendScene, sa, "subframe", in.r.subframe);
+            if (rp.count("framelen") != 0) BlendJsonAddDouble(blendScene, sa, "framelen", in.r.framelen);
+            if (rp.count("frame_step") != 0) BlendJsonAddInt(blendScene, sa, "frame_step", in.r.frame_step);
+            if (rp.count("psfra") != 0) BlendJsonAddInt(blendScene, sa, "preview_frame_start", in.r.psfra);
+            if (rp.count("pefra") != 0) BlendJsonAddInt(blendScene, sa, "preview_frame_end", in.r.pefra);
+            if (rp.count("actlay") != 0) BlendJsonAddInt(blendScene, sa, "active_render_layer", in.r.actlay);
+        }
         if (in.world) {
             rapidjson::Value worldEng(rapidjson::kObjectType);
             BlendEmitEngineIdPropGroups(in.world->id.properties.get(), worldEng, sa);

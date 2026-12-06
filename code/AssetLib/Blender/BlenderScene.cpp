@@ -276,7 +276,67 @@ std::string ReadPointerIdName(const Structure &s, const char *field, const FileD
     return out;
 }
 
+// NUL-terminated string that pointer member `field` points to (e.g. `char *idname`).
+std::string ReadPointerCString(const Structure &s, const char *field, const FileDatabase &db) {
+    const Field *f = s.Get(field);
+    if (f == nullptr || !(f->flags & FieldFlag_Pointer)) {
+        return std::string();
+    }
+    const StreamReaderAny::pos old = db.reader->GetCurrentPos();
+    db.reader->IncPtr(f->offset);
+    Pointer ptrval;
+    s.Convert(ptrval, db);
+    db.reader->SetCurrentPos(old);
+    if (!ptrval.val) {
+        return std::string();
+    }
+    const FileBlockHead *block = s.LocateFileBlockForAddress(ptrval, db);
+    if (block == nullptr) {
+        return std::string();
+    }
+    const size_t off = static_cast<size_t>(ptrval.val - block->address.val);
+    std::string out;
+    try {
+        db.reader->SetCurrentPos(block->start + off);
+        for (size_t i = off; i < static_cast<size_t>(block->size); ++i) {
+            const char c = static_cast<char>(db.reader->GetU1());
+            if (c == '\0') {
+                break;
+            }
+            out.push_back(c);
+        }
+    } catch (const Error &) {
+        out.clear();
+    }
+    db.reader->SetCurrentPos(old);
+    return out;
+}
+
 } // namespace
+
+// Optional DNA member readers: read only when the file's SDNA has the field and record it in
+// `obj.present` so the emit can omit absent fields.
+#define BLEND_OPT(obj, member)                                               \
+    do {                                                                     \
+        if (Get(#member) != nullptr) {                                       \
+            ReadField<ErrorPolicy_Igno>((obj).member, #member, db);          \
+            (obj).present.insert(#member);                                   \
+        }                                                                    \
+    } while (0)
+#define BLEND_OPT_ARR(obj, member)                                           \
+    do {                                                                     \
+        if (Get(#member) != nullptr) {                                       \
+            ReadFieldArray<ErrorPolicy_Igno>((obj).member, #member, db);     \
+            (obj).present.insert(#member);                                   \
+        }                                                                    \
+    } while (0)
+#define BLEND_OPT_NAME(obj, member, field)                                   \
+    do {                                                                     \
+        if (Get("*" #field) != nullptr) {                                    \
+            (obj).member = ReadPointerIdName(*this, "*" #field, db);         \
+            (obj).present.insert(#field);                                    \
+        }                                                                    \
+    } while (0)
 
 //--------------------------------------------------------------------------------
 template <>
@@ -819,6 +879,15 @@ void Structure::Convert<Group>(
 
 //--------------------------------------------------------------------------------
 template <>
+void Structure::Convert<CollectionLightLinking>(
+        CollectionLightLinking &dest,
+        const FileDatabase &db) const {
+    BLEND_OPT(dest, link_state);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
 void Structure::Convert<CollectionObject>(
         CollectionObject &dest,
         const FileDatabase &db) const {
@@ -829,6 +898,9 @@ void Structure::Convert<CollectionObject>(
         ReadFieldPtr<ErrorPolicy_Igno>(ob, "*ob", db);
         dest.ob = ob.get();
     }
+    BLEND_OPT(dest, light_linking);
+    BLEND_OPT(dest, sort_index);
+    BLEND_OPT(dest, parented_sort_index);
 
     db.reader->IncPtr(size);
 }
@@ -842,7 +914,54 @@ void Structure::Convert<CollectionChild>(
     ReadFieldPtr<ErrorPolicy_Fail>(dest.prev, "*prev", db);
     ReadFieldPtr<ErrorPolicy_Fail>(dest.next, "*next", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.collection, "*collection", db);
+    BLEND_OPT(dest, light_linking);
+    BLEND_OPT(dest, sort_index);
 
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<LayoutPanelState>(
+        LayoutPanelState &dest,
+        const FileDatabase &db) const {
+    BLEND_OPT(dest, flag);
+    if (Get("*idname") != nullptr) {
+        dest.idname = ReadPointerCString(*this, "*idname", db);
+        dest.present.insert("idname");
+    }
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<CollectionExport>(
+        CollectionExport &dest,
+        const FileDatabase &db) const {
+    BLEND_OPT_ARR(dest, fh_idname);
+    BLEND_OPT_ARR(dest, name);
+    BLEND_OPT(dest, flag);
+    if (Get("*export_properties") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.export_properties, "*export_properties", db);
+        dest.present.insert("export_properties");
+    }
+    BLEND_OPT(dest, layout_panel_states);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<CollectionImport>(
+        CollectionImport &dest,
+        const FileDatabase &db) const {
+    BLEND_OPT_ARR(dest, fh_idname);
+    BLEND_OPT(dest, flag);
+    if (Get("*import_properties") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.import_properties, "*import_properties", db);
+        dest.present.insert("import_properties");
+    }
     db.reader->IncPtr(size);
 }
 
@@ -871,7 +990,228 @@ void Structure::Convert<Collection>(
     if (dest.hasFlag) {
         ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
     }
+    // Remaining DNA fields (runtime `runtime`/`preview`/`view_layer` pointers are skipped).
+    BLEND_OPT_NAME(dest, owner_id, owner_id);
+    BLEND_OPT(dest, active_exporter_index);
+    BLEND_OPT(dest, exporters);
+    if (Get("*importer") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.importer, "*importer", db);
+        dest.present.insert("importer");
+    }
+    BLEND_OPT(dest, layer);
+    if (Get("color_tag") != nullptr) {
+        char tag = -1;
+        ReadField<ErrorPolicy_Igno>(tag, "color_tag", db);
+        dest.color_tag = tag;
+        dest.present.insert("color_tag");
+    }
+    BLEND_OPT(dest, lineart_usage);
+    BLEND_OPT(dest, lineart_flags);
+    BLEND_OPT(dest, lineart_intersection_mask);
+    BLEND_OPT(dest, lineart_intersection_priority);
 
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<FreestyleModuleConfig>(
+        FreestyleModuleConfig &dest,
+        const FileDatabase &db) const {
+    BLEND_OPT_NAME(dest, script, script);
+    BLEND_OPT(dest, is_displayed);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<FreestyleLineSet>(
+        FreestyleLineSet &dest,
+        const FileDatabase &db) const {
+    BLEND_OPT_ARR(dest, name);
+    BLEND_OPT(dest, flags);
+    BLEND_OPT(dest, selection);
+    BLEND_OPT(dest, qi);
+    BLEND_OPT(dest, qi_start);
+    BLEND_OPT(dest, qi_end);
+    BLEND_OPT(dest, edge_types);
+    BLEND_OPT(dest, exclude_edge_types);
+    BLEND_OPT_NAME(dest, group, group);
+    BLEND_OPT_NAME(dest, linestyle, linestyle);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<FreestyleConfig>(
+        FreestyleConfig &dest,
+        const FileDatabase &db) const {
+    BLEND_OPT(dest, modules);
+    BLEND_OPT(dest, mode);
+    BLEND_OPT(dest, raycasting_algorithm);
+    BLEND_OPT(dest, flags);
+    BLEND_OPT(dest, sphere_radius);
+    BLEND_OPT(dest, dkr_epsilon);
+    BLEND_OPT(dest, crease_angle);
+    BLEND_OPT(dest, linesets);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<ViewLayerEEVEE>(
+        ViewLayerEEVEE &dest,
+        const FileDatabase &db) const {
+    BLEND_OPT(dest, render_passes);
+    BLEND_OPT(dest, ambient_occlusion_distance);
+    BLEND_OPT(dest, denoising_pass_flags);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<ViewLayerAOV>(
+        ViewLayerAOV &dest,
+        const FileDatabase &db) const {
+    BLEND_OPT_ARR(dest, name);
+    BLEND_OPT(dest, flag);
+    BLEND_OPT(dest, type);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<ViewLayerLightgroup>(
+        ViewLayerLightgroup &dest,
+        const FileDatabase &db) const {
+    BLEND_OPT_ARR(dest, name);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<LayerCollection>(
+        LayerCollection &dest,
+        const FileDatabase &db) const {
+    // Sibling list is walked iteratively (same stack-overflow concern as Base); nesting
+    // recurses only to the collection-tree depth.
+    const auto initial_pos = db.reader->GetCurrentPos();
+    std::pair<LayerCollection *, StreamReaderAny::pos> todo = std::make_pair(&dest, initial_pos);
+    for (;;) {
+        LayerCollection &cur = *todo.first;
+        db.reader->SetCurrentPos(todo.second);
+
+        BLEND_OPT_NAME(cur, collectionName, collection);
+        BLEND_OPT(cur, flag);
+        BLEND_OPT(cur, runtime_flag);
+        BLEND_OPT(cur, layer_collections);
+        BLEND_OPT(cur, local_collections_bits);
+
+        if (!ReadFieldPtr<ErrorPolicy_Igno>(cur.next, "*next", db, true) && cur.next) {
+            todo = std::make_pair(cur.next.get(), db.reader->GetCurrentPos());
+            continue;
+        }
+        break;
+    }
+    db.reader->SetCurrentPos(initial_pos + size);
+}
+
+template <>
+void Structure::Convert<Base>(Base &dest, const FileDatabase &db) const;
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<ViewLayer>(
+        ViewLayer &dest,
+        const FileDatabase &db) const {
+    BLEND_OPT_ARR(dest, name);
+    BLEND_OPT(dest, flag);
+    BLEND_OPT(dest, object_bases);
+    BLEND_OPT(dest, layer_collections);
+    if (Get("*basact") != nullptr) {
+        std::shared_ptr<Base> ba;
+        ReadFieldPtr<ErrorPolicy_Igno>(ba, "*basact", db);
+        if (ba) {
+            dest.basactObject = ba->objectName;
+        }
+        dest.present.insert("basact");
+    }
+    if (Get("*active_collection") != nullptr) {
+        std::shared_ptr<LayerCollection> lc;
+        ReadFieldPtr<ErrorPolicy_Igno>(lc, "*active_collection", db);
+        if (lc) {
+            dest.activeCollection = lc->collectionName;
+        }
+        dest.present.insert("active_collection");
+    }
+    BLEND_OPT(dest, layflag);
+    BLEND_OPT(dest, passflag);
+    BLEND_OPT(dest, pass_alpha_threshold);
+    BLEND_OPT(dest, cryptomatte_flag);
+    BLEND_OPT(dest, cryptomatte_levels);
+    BLEND_OPT(dest, grease_pencil_flags);
+    BLEND_OPT(dest, samples);
+    BLEND_OPT_NAME(dest, mat_override, mat_override);
+    BLEND_OPT_NAME(dest, world_override, world_override);
+    if (Get("*id_properties") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.id_properties, "*id_properties", db);
+        dest.present.insert("id_properties");
+    }
+    if (Get("*system_properties") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.system_properties, "*system_properties", db);
+        dest.present.insert("system_properties");
+    }
+    BLEND_OPT(dest, freestyle_config);
+    BLEND_OPT(dest, eevee);
+    BLEND_OPT(dest, aovs);
+    if (Get("*active_aov") != nullptr) {
+        std::shared_ptr<ViewLayerAOV> aov;
+        ReadFieldPtr<ErrorPolicy_Igno>(aov, "*active_aov", db);
+        if (aov) {
+            dest.activeAov = aov->name;
+        }
+        dest.present.insert("active_aov");
+    }
+    BLEND_OPT(dest, lightgroups);
+    if (Get("*active_lightgroup") != nullptr) {
+        std::shared_ptr<ViewLayerLightgroup> lg;
+        ReadFieldPtr<ErrorPolicy_Igno>(lg, "*active_lightgroup", db);
+        if (lg) {
+            dest.activeLightgroup = lg->name;
+        }
+        dest.present.insert("active_lightgroup");
+    }
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<SceneRenderLayer>(
+        SceneRenderLayer &dest,
+        const FileDatabase &db) const {
+    BLEND_OPT_ARR(dest, name);
+    BLEND_OPT_NAME(dest, mat_override, mat_override);
+    BLEND_OPT_NAME(dest, world_override, world_override);
+    BLEND_OPT_NAME(dest, light_override, light_override);
+    BLEND_OPT(dest, lay);
+    BLEND_OPT(dest, lay_zmask);
+    BLEND_OPT(dest, lay_exclude);
+    BLEND_OPT(dest, layflag);
+    BLEND_OPT(dest, passflag);
+    BLEND_OPT(dest, pass_xor);
+    BLEND_OPT(dest, samples);
+    BLEND_OPT(dest, pass_alpha_threshold);
+    if (Get("*prop") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.prop, "*prop", db);
+        dest.present.insert("prop");
+    }
+    BLEND_OPT(dest, freestyleConfig);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
     db.reader->IncPtr(size);
 }
 
@@ -2263,10 +2603,19 @@ void Structure::Convert<Base>(
         cur_dest.prev = nullptr;
 
         ReadFieldPtr<ErrorPolicy_Warn>(cur_dest.object, "*object", db);
+        BLEND_OPT_NAME(cur_dest, objectName, object);
         cur_dest.hasLay = (Get("lay") != nullptr);
         if (cur_dest.hasLay) {
             ReadField<ErrorPolicy_Igno>(cur_dest.lay, "lay", db);
         }
+        BLEND_OPT(cur_dest, flag);
+        BLEND_OPT(cur_dest, flag_from_collection);
+        BLEND_OPT(cur_dest, flag_legacy);
+        BLEND_OPT(cur_dest, local_view_bits);
+        BLEND_OPT(cur_dest, local_collections_bits);
+        BLEND_OPT(cur_dest, selcol);
+        BLEND_OPT(cur_dest, sx);
+        BLEND_OPT(cur_dest, sy);
 
         // the return value of ReadFieldPtr indicates whether the object
         // was already cached. In this case, we don't need to resolve
@@ -3283,6 +3632,15 @@ void Structure::Convert<RenderData>(
     if (dest.hasHairType) {
         ReadField<ErrorPolicy_Igno>(dest.hair_type, "hair_type", db);
     }
+    BLEND_OPT(dest, cfra);
+    BLEND_OPT(dest, subframe);
+    BLEND_OPT(dest, framelen);
+    BLEND_OPT(dest, frame_step);
+    BLEND_OPT(dest, psfra);
+    BLEND_OPT(dest, pefra);
+    BLEND_OPT(dest, flag);
+    BLEND_OPT(dest, actlay);
+    BLEND_OPT(dest, layers);
 
     db.reader->IncPtr(size);
 }
@@ -3699,6 +4057,10 @@ void Structure::Convert<Scene>(
     if (dest.hasViewSettings) {
         ReadField<ErrorPolicy_Igno>(dest.view_settings, "view_settings", db);
     }
+    dest.hasViewLayers = (Get("view_layers") != nullptr);
+    if (dest.hasViewLayers) {
+        ReadField<ErrorPolicy_Igno>(dest.view_layers, "view_layers", db);
+    }
 
     db.reader->IncPtr(size);
 }
@@ -4086,6 +4448,19 @@ void DNA::RegisterConverters() {
     converters["Collection"] = DNA::FactoryPair(&Structure::Allocate<Collection>, &Structure::Convert<Collection>);
     converters["CollectionChild"] = DNA::FactoryPair(&Structure::Allocate<CollectionChild>, &Structure::Convert<CollectionChild>);
     converters["CollectionObject"] = DNA::FactoryPair(&Structure::Allocate<CollectionObject>, &Structure::Convert<CollectionObject>);
+    converters["CollectionLightLinking"] = DNA::FactoryPair(&Structure::Allocate<CollectionLightLinking>, &Structure::Convert<CollectionLightLinking>);
+    converters["LayoutPanelState"] = DNA::FactoryPair(&Structure::Allocate<LayoutPanelState>, &Structure::Convert<LayoutPanelState>);
+    converters["CollectionExport"] = DNA::FactoryPair(&Structure::Allocate<CollectionExport>, &Structure::Convert<CollectionExport>);
+    converters["CollectionImport"] = DNA::FactoryPair(&Structure::Allocate<CollectionImport>, &Structure::Convert<CollectionImport>);
+    converters["FreestyleModuleConfig"] = DNA::FactoryPair(&Structure::Allocate<FreestyleModuleConfig>, &Structure::Convert<FreestyleModuleConfig>);
+    converters["FreestyleLineSet"] = DNA::FactoryPair(&Structure::Allocate<FreestyleLineSet>, &Structure::Convert<FreestyleLineSet>);
+    converters["FreestyleConfig"] = DNA::FactoryPair(&Structure::Allocate<FreestyleConfig>, &Structure::Convert<FreestyleConfig>);
+    converters["ViewLayerEEVEE"] = DNA::FactoryPair(&Structure::Allocate<ViewLayerEEVEE>, &Structure::Convert<ViewLayerEEVEE>);
+    converters["ViewLayerAOV"] = DNA::FactoryPair(&Structure::Allocate<ViewLayerAOV>, &Structure::Convert<ViewLayerAOV>);
+    converters["ViewLayerLightgroup"] = DNA::FactoryPair(&Structure::Allocate<ViewLayerLightgroup>, &Structure::Convert<ViewLayerLightgroup>);
+    converters["LayerCollection"] = DNA::FactoryPair(&Structure::Allocate<LayerCollection>, &Structure::Convert<LayerCollection>);
+    converters["ViewLayer"] = DNA::FactoryPair(&Structure::Allocate<ViewLayer>, &Structure::Convert<ViewLayer>);
+    converters["SceneRenderLayer"] = DNA::FactoryPair(&Structure::Allocate<SceneRenderLayer>, &Structure::Convert<SceneRenderLayer>);
 }
 
 } // namespace Blender

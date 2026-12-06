@@ -49,6 +49,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <cstring>
 #include <string>
+#include <unordered_set>
 
 namespace Assimp::Blender {
 
@@ -186,17 +187,61 @@ struct Group final : ElemBase {
     }
 };
 
+/** DNA field names found in the file's SDNA for a struct; emit omits absent fields (policy 0al20). */
+using BlendFieldSet = std::unordered_set<std::string>;
+
+/** DNA CollectionLightLinking (CollectionObject / CollectionChild). */
+struct CollectionLightLinking final : ElemBase {
+    /** eCollectionLightLinkingState: 0 include, 1 exclude. */
+    int link_state = 0;
+    BlendFieldSet present;
+};
+
 // -------------------------------------------------------------------------------
 struct CollectionObject final : ElemBase {
     // CollectionObject* prev;
     std::shared_ptr<CollectionObject> next;
     Object *ob;
+    CollectionLightLinking light_linking;
+    int sort_index = -1;
+    int parented_sort_index = -1;
+    BlendFieldSet present;
 };
 
 // -------------------------------------------------------------------------------
 struct CollectionChild final : ElemBase {
     std::shared_ptr<CollectionChild> next, prev;
     std::shared_ptr<Collection> collection;
+    CollectionLightLinking light_linking;
+    int sort_index = -1;
+    BlendFieldSet present;
+};
+
+/** DNA LayoutPanelState (CollectionExport.layout_panel_states). */
+struct LayoutPanelState final : ElemBase {
+    std::shared_ptr<LayoutPanelState> next;
+    std::string idname;
+    int flag = 0;
+    BlendFieldSet present;
+};
+
+/** DNA CollectionExport (Collection.exporters). */
+struct CollectionExport final : ElemBase {
+    std::shared_ptr<CollectionExport> next;
+    char fh_idname[64] = {};
+    char name[64] = {};
+    std::shared_ptr<IDProperty> export_properties;
+    int flag = 0;
+    ListBase layout_panel_states; // LayoutPanelState
+    BlendFieldSet present;
+};
+
+/** DNA CollectionImport (Collection.importer). */
+struct CollectionImport final : ElemBase {
+    char fh_idname[64] = {};
+    std::shared_ptr<IDProperty> import_properties;
+    int flag = 0;
+    BlendFieldSet present;
 };
 
 // -------------------------------------------------------------------------------
@@ -208,6 +253,22 @@ struct Collection final : ElemBase {
     /** DNA Collection.flag — COLLECTION_HIDE_VIEWPORT/SELECT/RENDER (2.8+). */
     char flag WARN;
     bool hasFlag WARN;
+    /** Owner ID name (Collection.owner_id), empty when null. */
+    std::string owner_id;
+    int active_exporter_index = 0;
+    ListBase exporters; // CollectionExport
+    std::shared_ptr<CollectionImport> importer;
+    /** Deprecated pre-2.8 layer bitmask (Collection.layer). */
+    int layer = 0;
+    /** CollectionColorTag: -1 none, 0..7 COLOR_01..COLOR_08. */
+    int color_tag = -1;
+    /** eCollectionLineArt_Usage bits. */
+    int lineart_usage = 0;
+    /** eCollectionLineArt_Flags bits. */
+    int lineart_flags = 0;
+    int lineart_intersection_mask = 0;
+    int lineart_intersection_priority = 0;
+    BlendFieldSet present;
 
     Collection() :
             flag(0),
@@ -2580,6 +2641,20 @@ struct Base final : ElemBase {
     /** DNA Base.lay — pre-2.8 layer bitmask (mirrors Object.lay). */
     int lay WARN;
     bool hasLay WARN;
+    /** Object ID name (Base.object), empty when null. */
+    std::string objectName;
+    /** DNA Base.flag: eBase_Flag (2.8+) or legacy base flags. */
+    int flag = 0;
+    /** DNA Base.flag_from_collection (2.8+): collection-derived eBase_Flag bits. */
+    int flag_from_collection = 0;
+    int flag_legacy = 0;
+    int local_view_bits = 0;
+    int local_collections_bits = 0;
+    /** Legacy (pre-2.8) Base.selcol / sx / sy. */
+    int selcol = 0;
+    int sx = 0;
+    int sy = 0;
+    BlendFieldSet present;
 
     Base() :
             prev(nullptr),
@@ -2587,6 +2662,134 @@ struct Base final : ElemBase {
             hasLay(false) {
         // empty
     }
+};
+
+/** DNA FreestyleModuleConfig. */
+struct FreestyleModuleConfig final : ElemBase {
+    std::shared_ptr<FreestyleModuleConfig> next;
+    /** Text ID name (FreestyleModuleConfig.script). */
+    std::string script;
+    int is_displayed = 0;
+    BlendFieldSet present;
+};
+
+/** DNA FreestyleLineSet. */
+struct FreestyleLineSet final : ElemBase {
+    std::shared_ptr<FreestyleLineSet> next;
+    char name[64] = {};
+    int flags = 0;
+    int selection = 0;
+    int qi = 0;
+    int qi_start = 0;
+    int qi_end = 0;
+    int edge_types = 0;
+    int exclude_edge_types = 0;
+    /** Collection ID name (FreestyleLineSet.group). */
+    std::string group;
+    /** FreestyleLineStyle ID name (FreestyleLineSet.linestyle). */
+    std::string linestyle;
+    BlendFieldSet present;
+};
+
+/** DNA FreestyleConfig (ViewLayer.freestyle_config / SceneRenderLayer.freestyleConfig). */
+struct FreestyleConfig final : ElemBase {
+    ListBase modules; // FreestyleModuleConfig
+    int mode = 0;
+    int raycasting_algorithm = 0;
+    int flags = 0;
+    float sphere_radius = 0.f;
+    float dkr_epsilon = 0.f;
+    float crease_angle = 0.f;
+    ListBase linesets; // FreestyleLineSet
+    BlendFieldSet present;
+};
+
+/** DNA ViewLayerEEVEE. */
+struct ViewLayerEEVEE final : ElemBase {
+    int render_passes = 0;
+    float ambient_occlusion_distance = 0.f;
+    int denoising_pass_flags = 0;
+    BlendFieldSet present;
+};
+
+/** DNA ViewLayerAOV. */
+struct ViewLayerAOV final : ElemBase {
+    std::shared_ptr<ViewLayerAOV> next;
+    char name[64] = {};
+    int flag = 0;
+    /** eViewLayerAOVType: 0 value, 1 color. */
+    int type = 0;
+    BlendFieldSet present;
+};
+
+/** DNA ViewLayerLightgroup. */
+struct ViewLayerLightgroup final : ElemBase {
+    std::shared_ptr<ViewLayerLightgroup> next;
+    char name[64] = {};
+    BlendFieldSet present;
+};
+
+/** DNA LayerCollection (ViewLayer.layer_collections tree). */
+struct LayerCollection final : ElemBase {
+    std::shared_ptr<LayerCollection> next;
+    /** Collection ID name (LayerCollection.collection). */
+    std::string collectionName;
+    int flag = 0;
+    int runtime_flag = 0;
+    ListBase layer_collections; // LayerCollection
+    int local_collections_bits = 0;
+    BlendFieldSet present;
+};
+
+/** DNA ViewLayer (Scene.view_layers, 2.8+). */
+struct ViewLayer final : ElemBase {
+    std::shared_ptr<ViewLayer> next;
+    char name[64] = {};
+    int flag = 0;
+    ListBase object_bases; // Base
+    /** Object name of ViewLayer.basact. */
+    std::string basactObject;
+    ListBase layer_collections; // LayerCollection
+    /** Collection name of ViewLayer.active_collection. */
+    std::string activeCollection;
+    int layflag = 0;
+    int passflag = 0;
+    float pass_alpha_threshold = 0.f;
+    int cryptomatte_flag = 0;
+    int cryptomatte_levels = 0;
+    int grease_pencil_flags = 0;
+    int samples = 0;
+    std::string mat_override;
+    std::string world_override;
+    std::shared_ptr<IDProperty> id_properties;
+    std::shared_ptr<IDProperty> system_properties;
+    FreestyleConfig freestyle_config;
+    ViewLayerEEVEE eevee;
+    ListBase aovs; // ViewLayerAOV
+    std::string activeAov;
+    ListBase lightgroups; // ViewLayerLightgroup
+    std::string activeLightgroup;
+    BlendFieldSet present;
+};
+
+/** DNA SceneRenderLayer (RenderData.layers, pre-2.8 render layers). */
+struct SceneRenderLayer final : ElemBase {
+    std::shared_ptr<SceneRenderLayer> next;
+    char name[64] = {};
+    std::string mat_override;
+    std::string world_override;
+    std::string light_override;
+    int lay = 0;
+    int lay_zmask = 0;
+    int lay_exclude = 0;
+    int layflag = 0;
+    int passflag = 0;
+    int pass_xor = 0;
+    int samples = 0;
+    float pass_alpha_threshold = 0.f;
+    std::shared_ptr<IDProperty> prop;
+    FreestyleConfig freestyleConfig;
+    BlendFieldSet present;
 };
 
 /** DNA ColorManagedViewSettings (Scene.view_settings). */
@@ -2632,6 +2835,17 @@ struct RenderData final : ElemBase {
     bool hasFrsSec WARN;
     bool hasFrsSecBase WARN;
     bool hasHairType WARN;
+    /** Timeline / frame state (all optional; see present). */
+    int cfra = 0;
+    float subframe = 0.f;
+    float framelen = 1.f;
+    int frame_step = 1;
+    int psfra = 0;
+    int pefra = 0;
+    int flag = 0;
+    short actlay = 0;
+    ListBase layers; // SceneRenderLayer (pre-2.8)
+    BlendFieldSet present;
 
     RenderData() :
             sfra(0),
@@ -2857,6 +3071,9 @@ struct Scene final : ElemBase {
     /** DNA Scene.view_settings — color management display transform. */
     ColorManagedViewSettings view_settings WARN;
     bool hasViewSettings WARN;
+    /** DNA Scene.view_layers (2.8+). */
+    ListBase view_layers; // ViewLayer
+    bool hasViewLayers = false;
 
     Scene() :
             hasEevee(false),
