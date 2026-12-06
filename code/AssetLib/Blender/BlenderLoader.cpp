@@ -10742,6 +10742,8 @@ static void BlendBuildViewLayers(const Scene &in, ConversionData &conv) {
  * modifiers, Scene.r/physics_settings/rigidbody_world/adt, complete Action (AC), Armature (AR),
  * Key (KE) datablocks and AnimData of any other ID. See BlenderDnaDump.h for the value mapping.
  */
+static void BlendBuildReferencedMaterials(ConversionData &conv);
+
 static void BlendBuildDnaDump(ConversionData &conv) {
     using namespace Assimp::Blender;
     rapidjson::Document doc;
@@ -11016,6 +11018,7 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
     // Presence: emit every packed Image ID block, not only those reached via materials.
     std::vector<std::shared_ptr<Image>> ownedPackedImages;
     BlendEmitAllPackedImages(conv, ownedPackedImages);
+    BlendBuildReferencedMaterials(conv);
 
     if (conv.meshes->size()) {
         out->mMeshes = new aiMesh *[out->mNumMeshes = static_cast<unsigned int>(conv.meshes->size())];
@@ -11813,6 +11816,9 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         if (conv.blendSceneDna.IsObject() && conv.blendSceneDna.MemberCount() > 0) {
             BlendJsonAddCopied(blendScene, sa, "dna", conv.blendSceneDna);
         }
+        if (conv.blendSceneRefMaterials.IsArray() && conv.blendSceneRefMaterials.Size() > 0) {
+            BlendJsonAddCopied(blendScene, sa, "referencedMaterials", conv.blendSceneRefMaterials);
+        }
         if (!conv.blendSceneRenderLayersLegacy.Empty()) {
             BlendJsonAddCopied(blendScene, sa, "renderLayersLegacy", conv.blendSceneRenderLayersLegacy);
         }
@@ -12252,6 +12258,65 @@ void BlenderImporter::AddBlendParams(aiMaterial *result, const Material *source)
 
     float mirrorGlossAnisotropic = source->aniso_gloss_mir;
     result->AddProperty(&mirrorGlossAnisotropic, 1, "$mat.blend.mirror.glossAnisotropic", 0, 0);
+}
+
+/**
+ * Materials present in the file but not imported as aiMaterial (e.g. a MetaBall/dup_ob prototype's
+ * material): emit the same material sidecar (shader network, engine properties) keyed by the MA
+ * identity, independent of mesh/tessellation. Imported materials are skipped.
+ */
+static void BlendBuildReferencedMaterials(ConversionData &conv) {
+    using namespace Assimp::Blender;
+    const auto it = conv.db.dna.indices.find("Material");
+    if (it == conv.db.dna.indices.end()) {
+        return;
+    }
+    const Structure &ss = conv.db.dna.structures[it->second];
+    DNA::FactoryPair builders = conv.db.dna.GetBlobToStructureConverter(ss, conv.db);
+    if (!builders.first || !builders.second) {
+        return;
+    }
+    rapidjson::Document arr;
+    arr.SetArray();
+    auto &a = arr.GetAllocator();
+    for (const FileBlockHead &bl : conv.db.entries) {
+        if (bl.id != "MA" || bl.dna_index != it->second) {
+            continue;
+        }
+        std::shared_ptr<Material> mat;
+        conv.db.cache(mat).get(ss, mat, bl.address, 0);
+        if (!mat) {
+            const auto pold = conv.db.reader->GetCurrentPos();
+            const Pointer prevScope = conv.db.active_id_scope;
+            conv.db.reader->SetCurrentPos(bl.start);
+            conv.db.active_id_scope = bl.address;
+            std::shared_ptr<ElemBase> base = (ss.*builders.first)();
+            mat = std::static_pointer_cast<Material>(base);
+            conv.db.cache(mat).set(ss, mat, bl.address, 0);
+            (ss.*builders.second)(base, conv.db);
+            BlendElemBindConvertedHull(*base, ss.name.c_str(), ss.name.c_str());
+            conv.db.active_id_scope = prevScope;
+            conv.db.reader->SetCurrentPos(pold);
+        }
+        if (!mat || std::find(conv.materials_raw.begin(), conv.materials_raw.end(), mat) != conv.materials_raw.end()) {
+            continue;
+        }
+        const BlendNodeGraph *graph = mat->nodetree ? &BlendGraphCacheGet(conv, *mat->nodetree) : nullptr;
+        const BlendShaderFlat flat = graph != nullptr ?
+                                             BlendFlattenMaterialNodes(*mat, *graph, &conv.db) :
+                                             BlendFlattenMaterialNodes(*mat);
+        std::vector<BlendMapInventoryEntry> inventory;
+        if (graph != nullptr) {
+            BlendCollectTexImageInventory(*graph, *graph, inventory);
+        }
+        rapidjson::Document body = BlendBuildMaterialSidecarJson(*mat, flat, conv, inventory, graph);
+        rapidjson::Value e(rapidjson::kObjectType);
+        BlendJsonAddString(e, a, "name", mat->id.name + 2);
+        BlendJsonAddBool(e, a, "useNodes", mat->nodetree != nullptr);
+        BlendJsonAddCopied(e, a, "sidecar", body);
+        arr.PushBack(e, a);
+    }
+    conv.blendSceneRefMaterials = std::move(arr);
 }
 
 void BlenderImporter::BuildMaterials(ConversionData &conv_data) {

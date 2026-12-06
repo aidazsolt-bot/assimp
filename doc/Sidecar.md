@@ -483,7 +483,10 @@ and `use_freestyle`, `layflag` + `use_solid/sky/strand/ao/volumes/motion_blur/gr
 `holdout`, `indirect_only`, `from_dupli`, `from_set`, and derived **`render`** =
 layer `use_render` ∧ collection render-enable ∧ ¬`Object.hide_render`). Excluded collections
 have no bases. Fields absent from the file's SDNA are omitted. Pre-2.8 files:
-`BLEND_scene.renderLayersLegacy[]` (`SceneRenderLayer`, raw values + `lay*_layers` bit-index
+`BLEND_scene.referencedMaterials[]` lists every MA block in the file that is *not* imported as an
+aiMaterial (e.g. MetaBall/`dup_ob` prototype materials): `{name, useNodes, sidecar}` where
+`sidecar` is the regular material sidecar (incl. `BLEND_shader_network`), keyed by the MA identity and
+independent of any mesh/tessellation. They are not part of `aiScene::mMaterials`. `BLEND_scene.renderLayersLegacy[]` (`SceneRenderLayer`, raw values + `lay*_layers` bit-index
 arrays; no derived decision). Timeline: `frame_current`, `subframe`, `framelen`, `frame_step`,
 `preview_frame_start/end`, `active_render_layer`. `$node.blend.renderLayers` lists the layer
 names rendering the object; `$node.blend.renderable` additionally requires ≥1 of them (when
