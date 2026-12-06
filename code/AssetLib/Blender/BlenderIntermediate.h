@@ -278,6 +278,8 @@ struct ConversionData {
     /** BLEND_scene.viewLayers (2.8+ ViewLayer DNA) and renderLayersLegacy (SceneRenderLayer DNA). */
     rapidjson::Document blendSceneViewLayers;
     rapidjson::Document blendSceneRenderLayersLegacy;
+    /** BLEND_scene.dna: generic all-fields dump of animation/physics/rest-pose DNA (BlenderDnaDump.h). */
+    rapidjson::Document blendSceneDna;
 
     // Parallel to meshes[]: CustomData/primvar JSON for aiMeshSidecar (S1).
     std::vector<rapidjson::Document> meshSidecarJson;

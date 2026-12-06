@@ -53,6 +53,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BlenderCustomData.h"
 #include "BlenderIntermediate.h"
 #include "BlenderJsonEmit.h"
+#include "BlenderDnaDump.h"
 #include "BlenderMeshAttributes.h"
 #include "BlenderModifier.h"
 #include "BlenderPath.h"
@@ -85,6 +86,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <initializer_list>
 #include <map>
 #include <memory>
+#include <chrono>
 #include <set>
 #include <sstream>
 #include <string>
@@ -10713,6 +10715,71 @@ static void BlendBuildViewLayers(const Scene &in, ConversionData &conv) {
     conv.blendSceneRenderLayersLegacy = std::move(rlDoc);
 }
 
+
+/**
+ * BLEND_scene.dna.ids.<CODE>.<ID name>: every DNA field (file SDNA) of the animation / physics /
+ * rest-pose data that defines mesh stand position and first-frame state: Object.adt/pose/
+ * rigidbody_object/rigidbody_constraint/soft/pd/particlesystem and armature/hook/physics
+ * modifiers, Scene.r/physics_settings/rigidbody_world/adt, complete Action (AC), Armature (AR),
+ * Key (KE) datablocks and AnimData of any other ID. See BlenderDnaDump.h for the value mapping.
+ */
+static void BlendBuildDnaDump(ConversionData &conv) {
+    using namespace Assimp::Blender;
+    rapidjson::Document doc;
+    doc.SetObject();
+    auto &a = doc.GetAllocator();
+    rapidjson::Value ids(rapidjson::kObjectType);
+
+    static const std::set<std::string> kObjFields = { "adt", "pose", "rigidbody_object",
+        "rigidbody_constraint", "soft", "pd", "particlesystem", "modifiers" };
+    static const std::set<std::string> kObjMods = { "ArmatureModifierData", "HookModifierData",
+        "ClothModifierData", "SoftbodyModifierData", "FluidModifierData", "CollisionModifierData",
+        "ParticleSystemModifierData", "DynamicPaintModifierData" };
+    static const std::set<std::string> kSceneFields = { "adt", "r", "physics_settings", "rigidbody_world" };
+    static const std::set<std::string> kAdtOnly = { "adt" };
+
+    const auto t0 = std::chrono::steady_clock::now();
+    BlendDnaDumper dumper(conv.db);
+    for (const FileBlockHead &b : conv.db.entries) {
+        if (!BlendDnaDumper::IsIdBlock(b) || b.dna_index >= conv.db.dna.structures.size()) {
+            continue;
+        }
+        const std::string code = b.id.substr(0, 2);
+        const Structure &st = conv.db.dna[b.dna_index];
+        const std::string name = dumper.ReadIdName(b, 0);
+        if (name.empty()) {
+            continue;
+        }
+        rapidjson::Value v;
+        try {
+            if (code == "OB") {
+                v = dumper.DumpIdBlock(b, &kObjFields, a, "modifiers", &kObjMods);
+            } else if (code == "SC") {
+                v = dumper.DumpIdBlock(b, &kSceneFields, a);
+            } else if (code == "AC" || code == "AR" || code == "KE") {
+                v = dumper.DumpIdBlock(b, nullptr, a);
+            } else if (st.Get("*adt") != nullptr) {
+                v = dumper.DumpIdBlock(b, &kAdtOnly, a);
+            } else {
+                continue;
+            }
+        } catch (const std::exception &) {
+            continue;
+        }
+        if (!v.IsObject() || v.MemberCount() == 0) {
+            continue;
+        }
+        if (!ids.HasMember(code.c_str())) {
+            ids.AddMember(rapidjson::Value(code.c_str(), a), rapidjson::Value(rapidjson::kObjectType), a);
+        }
+        ids[code.c_str()].AddMember(rapidjson::Value(name.c_str(), a), v, a);
+    }
+    doc.AddMember("ids", ids, a);
+    conv.blendSceneDna = std::move(doc);
+    ASSIMP_LOG_INFO("BLEND: DNA dump took ",
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count(), " ms");
+}
+
 /** When DNA dup_group/instance_collection is null, bind prototypes to a owning Collection. */
 static std::string BlendResolveCollectionForPrototypes(
         const Scene &in,
@@ -10863,6 +10930,7 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
     // 0al16: collection membership / renderable / view_settings Presence (before ConvertNode).
     BlendBuildCollectionPresence(in, conv);
     BlendBuildViewLayers(in, conv);
+    BlendBuildDnaDump(conv);
 
     aiNode *root = out->mRootNode = new aiNode("<BlenderRoot>");
     // Blender 2.8+: objects live in master_collection. Hierarchy must follow Object.parent
@@ -11721,6 +11789,9 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         BlendJsonAddCopied(blendScene, sa, "collectionTree", conv.blendSceneCollectionTree);
         if (!conv.blendSceneViewLayers.Empty()) {
             BlendJsonAddCopied(blendScene, sa, "viewLayers", conv.blendSceneViewLayers);
+        }
+        if (conv.blendSceneDna.IsObject() && conv.blendSceneDna.MemberCount() > 0) {
+            BlendJsonAddCopied(blendScene, sa, "dna", conv.blendSceneDna);
         }
         if (!conv.blendSceneRenderLayersLegacy.Empty()) {
             BlendJsonAddCopied(blendScene, sa, "renderLayersLegacy", conv.blendSceneRenderLayersLegacy);

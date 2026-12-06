@@ -492,6 +492,23 @@ base flag info exists). `collections[]` now carries all Collection DNA: `flag`, 
 `object_links[]`/`child_links[]` (light-linking state, sort indices), `exporters[]`,
 `importer`, `id_properties`.
 
+**Animation / physics DNA (BLEND):** `BLEND_scene.dna.ids.<IDcode>.<ID name>` is a generic,
+SDNA-reflective dump (`BlenderDnaDump.h`): every field present in the file's SDNA is emitted
+(version differences are automatic; absent fields are simply missing). Selection per ID code:
+`OB` → `adt`, `pose` (`chanbase` with full `bPoseChannel`: loc/quat/eul/size/chan_mat/pose_mat/
+pose_head/tail…), `rigidbody_object`, `rigidbody_constraint`, `soft`, `pd`, `particlesystem`,
+`modifiers` (Armature/Hook/Cloth/Softbody/Fluid/Collision/ParticleSystem/DynamicPaint only);
+`SC` → `adt`, `r` (RenderData incl. `sfra/efra/cfra`), `physics_settings`, `rigidbody_world`;
+`AC`, `AR` (`bonebase`: head/tail/roll/bone_mat/arm_*), `KE` → complete; other IDs → `adt`.
+Structs are objects, `ListBase` an array of objects (each with `_dna`), ID pointers the ID name,
+bone/group references the name. Skipped: runtime pointers, `_pad`, `bezt`/`fpt` (already in the
+animation sidecar), particle/path-cache data. Non-finite floats are the strings `"nan"`, `"inf"`,
+`"-inf"` (e.g. layered-Action strip `frame_end`). Rest/first-frame: Object transform and `pose`
+channels are the state at `r.cfra`; to get the first animation frame evaluate the FCurves at
+`r.sfra` (or Action `frame_start/end` when the manual-range flag is set); rest geometry comes
+from `Bone.head/tail/roll/arm_mat`. 4.4+ layered Actions: `layer_array`, `slot_array`,
+`strip_keyframe_data_array`, `channelbag_array`.
+
 **0al18 Light RNA `use_shadow`:** when `Lamp`/`Light.mode` SDNA Present, emit
 `$light.blend.castShadow` / `$light.blend.useShadow` and `lights[].cast_shadow` /
 `lights[].use_shadow`. Value is RNA after Blender versioning, not raw bit0 alone:
