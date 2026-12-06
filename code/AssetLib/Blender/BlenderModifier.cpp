@@ -49,9 +49,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <assimp/SceneCombiner.h>
 #include <assimp/Subdivision.h>
 #include <assimp/scene.h>
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 using namespace Assimp;
 using namespace Assimp::Blender;
@@ -264,6 +269,220 @@ bool BlenderModifier_Subdivision::IsActive(const ModifierData &modin) {
     return modin.type == ModifierData::eModifierType_Subsurf;
 }
 
+namespace {
+
+struct BlendSubdivisionBone {
+    aiString name;
+    aiMatrix4x4 offset;
+};
+
+constexpr unsigned int kSubdivisionAuxColorComponents = AI_MAX_NUMBER_OF_COLOR_SETS * 4;
+constexpr unsigned int kSubdivisionAuxUvComponents = AI_MAX_NUMBER_OF_TEXTURECOORDS * 3;
+constexpr unsigned int kSubdivisionAuxComponents =
+        kSubdivisionAuxColorComponents + kSubdivisionAuxUvComponents;
+
+void BlendSetSubdivisionAux(aiMesh &mesh, unsigned int vertex, unsigned int component, float value) {
+    if (component < kSubdivisionAuxColorComponents) {
+        aiColor4D &color = mesh.mColors[component / 4][vertex];
+        switch (component % 4) {
+        case 0:
+            color.r = value;
+            break;
+        case 1:
+            color.g = value;
+            break;
+        case 2:
+            color.b = value;
+            break;
+        default:
+            color.a = value;
+            break;
+        }
+        return;
+    }
+
+    aiVector3D &uv = mesh.mTextureCoords[(component - kSubdivisionAuxColorComponents) / 3][vertex];
+    switch ((component - kSubdivisionAuxColorComponents) % 3) {
+    case 0:
+        uv.x = value;
+        break;
+    case 1:
+        uv.y = value;
+        break;
+    default:
+        uv.z = value;
+        break;
+    }
+}
+
+float BlendGetSubdivisionAux(const aiMesh &mesh, unsigned int vertex, unsigned int component) {
+    if (component < kSubdivisionAuxColorComponents) {
+        const aiColor4D &color = mesh.mColors[component / 4][vertex];
+        switch (component % 4) {
+        case 0:
+            return color.r;
+        case 1:
+            return color.g;
+        case 2:
+            return color.b;
+        default:
+            return color.a;
+        }
+    }
+
+    const aiVector3D &uv = mesh.mTextureCoords[(component - kSubdivisionAuxColorComponents) / 3][vertex];
+    switch ((component - kSubdivisionAuxColorComponents) % 3) {
+    case 0:
+        return uv.x;
+    case 1:
+        return uv.y;
+    default:
+        return uv.z;
+    }
+}
+
+void BlendResetSubdivisionAuxChannels(aiMesh &mesh) {
+    for (unsigned int i = 0; i < AI_MAX_NUMBER_OF_COLOR_SETS; ++i) {
+        delete[] mesh.mColors[i];
+        mesh.mColors[i] = new aiColor4D[mesh.mNumVertices]();
+    }
+    for (unsigned int i = 0; i < AI_MAX_NUMBER_OF_TEXTURECOORDS; ++i) {
+        delete[] mesh.mTextureCoords[i];
+        mesh.mTextureCoords[i] = new aiVector3D[mesh.mNumVertices]();
+        mesh.mNumUVComponents[i] = 3;
+    }
+}
+
+bool BlendSubdivideSkinWeights(Subdivider &subdivider, aiMesh **meshes, size_t meshCount,
+        unsigned int levels, std::vector<BlendSubdivisionBone> &bones,
+        std::vector<std::vector<std::vector<aiVertexWeight>>> &weights) {
+    std::unordered_map<std::string, size_t> boneIndices;
+    std::vector<std::vector<size_t>> meshBoneIndices(meshCount);
+    for (size_t mi = 0; mi < meshCount; ++mi) {
+        const aiMesh *mesh = meshes[mi];
+        if (mesh == nullptr) {
+            return false;
+        }
+        meshBoneIndices[mi].resize(mesh->mNumBones);
+        for (unsigned int bi = 0; bi < mesh->mNumBones; ++bi) {
+            const aiBone *bone = mesh->mBones[bi];
+            if (bone == nullptr || bone->mName.length == 0) {
+                return false;
+            }
+            const std::string name = bone->mName.C_Str();
+            auto found = boneIndices.find(name);
+            if (found == boneIndices.end()) {
+                const size_t idx = bones.size();
+                boneIndices.emplace(name, idx);
+                bones.push_back({ bone->mName, bone->mOffsetMatrix });
+                found = boneIndices.find(name);
+            }
+            meshBoneIndices[mi][bi] = found->second;
+        }
+    }
+    if (bones.empty()) {
+        return false;
+    }
+
+    weights.resize(meshCount);
+    for (size_t mi = 0; mi < meshCount; ++mi) {
+        weights[mi].resize(bones.size());
+    }
+
+    for (size_t batch = 0; batch < bones.size(); batch += kSubdivisionAuxComponents) {
+        const size_t batchEnd = std::min(bones.size(), batch + kSubdivisionAuxComponents);
+        std::vector<aiMesh *> auxInput(meshCount, nullptr);
+        std::vector<aiMesh *> auxOutput(meshCount, nullptr);
+        for (size_t mi = 0; mi < meshCount; ++mi) {
+            SceneCombiner::Copy(auxInput.data() + mi, meshes[mi]);
+            BlendResetSubdivisionAuxChannels(*auxInput[mi]);
+
+            for (unsigned int bi = 0; bi < auxInput[mi]->mNumBones; ++bi) {
+                const size_t globalBone = meshBoneIndices[mi][bi];
+                if (globalBone < batch || globalBone >= batchEnd) {
+                    continue;
+                }
+                const aiBone *bone = meshes[mi]->mBones[bi];
+                const unsigned int component = static_cast<unsigned int>(globalBone - batch);
+                for (unsigned int wi = 0; wi < bone->mNumWeights; ++wi) {
+                    const aiVertexWeight &weight = bone->mWeights[wi];
+                    if (weight.mVertexId < auxInput[mi]->mNumVertices &&
+                            std::isfinite(weight.mWeight) && weight.mWeight > 0.f) {
+                        BlendSetSubdivisionAux(*auxInput[mi], weight.mVertexId, component, weight.mWeight);
+                    }
+                }
+            }
+        }
+
+        subdivider.Subdivide(auxInput.data(), meshCount, auxOutput.data(), levels, true);
+        for (size_t mi = 0; mi < meshCount; ++mi) {
+            const aiMesh *subdivided = auxOutput[mi];
+            if (subdivided == nullptr) {
+                for (aiMesh *m : auxOutput) {
+                    delete m;
+                }
+                return false;
+            }
+            for (unsigned int component = 0; component < batchEnd - batch; ++component) {
+                const size_t boneIndex = batch + component;
+                std::vector<aiVertexWeight> &boneWeights = weights[mi][boneIndex];
+                for (unsigned int vi = 0; vi < subdivided->mNumVertices; ++vi) {
+                    const float weight = BlendGetSubdivisionAux(*subdivided, vi, component);
+                    if (std::isfinite(weight) && weight > 0.f) {
+                        boneWeights.emplace_back(vi, weight);
+                    }
+                }
+            }
+            delete subdivided;
+            auxOutput[mi] = nullptr;
+        }
+    }
+    return true;
+}
+
+bool BlendAttachSubdivisionSkinWeights(aiMesh *mesh, const std::vector<BlendSubdivisionBone> &bones,
+        const std::vector<std::vector<aiVertexWeight>> &weights) {
+    if (mesh == nullptr || bones.size() != weights.size()) {
+        return false;
+    }
+    unsigned int count = 0;
+    for (const auto &boneWeights : weights) {
+        if (!boneWeights.empty()) {
+            ++count;
+        }
+    }
+    if (count == 0) {
+        return false;
+    }
+
+    for (unsigned int i = 0; i < mesh->mNumBones; ++i) {
+        delete mesh->mBones[i];
+    }
+    delete[] mesh->mBones;
+    mesh->mBones = nullptr;
+    mesh->mNumBones = 0;
+
+    std::unique_ptr<aiBone *[]> outBones(new aiBone *[count]());
+    unsigned int outIndex = 0;
+    for (size_t bi = 0; bi < bones.size(); ++bi) {
+        if (weights[bi].empty()) {
+            continue;
+        }
+        std::unique_ptr<aiBone> bone(new aiBone());
+        bone->mName = bones[bi].name;
+        bone->mOffsetMatrix = bones[bi].offset;
+        bone->mNumWeights = static_cast<unsigned int>(weights[bi].size());
+        bone->mWeights = new aiVertexWeight[bone->mNumWeights];
+        std::copy(weights[bi].begin(), weights[bi].end(), bone->mWeights);
+        outBones[outIndex++] = bone.release();
+    }
+    mesh->mBones = outBones.release();
+    mesh->mNumBones = count;
+    return true;
+}
+
+} // namespace
+
 // ------------------------------------------------------------------------------------------------
 void BlenderModifier_Subdivision::DoIt(aiNode &out, ConversionData &conv_data, const ElemBase &orig_modifier,
         const Scene & /*in*/,
@@ -301,7 +520,34 @@ void BlenderModifier_Subdivision::DoIt(aiNode &out, ConversionData &conv_data, c
     aiMesh **const meshes = &conv_data.meshes[conv_data.meshes->size() - out.mNumMeshes];
     std::unique_ptr<aiMesh *[]> tempmeshes(new aiMesh *[out.mNumMeshes]());
 
-    subd->Subdivide(meshes, out.mNumMeshes, tempmeshes.get(), std::max(mir.renderLevels, mir.levels), true);
+    const unsigned int levels = std::max(mir.renderLevels, mir.levels);
+    const bool hasSkinning = std::any_of(meshes, meshes + out.mNumMeshes,
+            [](const aiMesh *mesh) { return mesh != nullptr && mesh->mNumBones > 0; });
+    std::vector<BlendSubdivisionBone> skinBones;
+    std::vector<std::vector<std::vector<aiVertexWeight>>> skinWeights;
+    const bool transferredSkinning = hasSkinning && levels > 0 &&
+                                     BlendSubdivideSkinWeights(*subd, meshes, out.mNumMeshes, levels, skinBones, skinWeights);
+
+    subd->Subdivide(meshes, out.mNumMeshes, tempmeshes.get(), levels, true);
+    if (hasSkinning && transferredSkinning) {
+        for (unsigned int i = 0; i < out.mNumMeshes; ++i) {
+            if (tempmeshes[i] == nullptr ||
+                    tempmeshes[i]->mNumVertices == 0) {
+                conv_data.skippedCategories.push_back(
+                        std::string("BLEND_skinning_subdivision_unresolved:") + orig_object.id.name + ":" +
+                        std::to_string(i));
+                continue;
+            }
+            if (!BlendAttachSubdivisionSkinWeights(tempmeshes[i], skinBones, skinWeights[i])) {
+                conv_data.skippedCategories.push_back(
+                        std::string("BLEND_skinning_subdivision_unresolved:") + orig_object.id.name + ":" +
+                        std::to_string(i));
+            }
+        }
+    } else if (hasSkinning && levels > 0) {
+        conv_data.skippedCategories.push_back(
+                std::string("BLEND_skinning_subdivision_unresolved:") + orig_object.id.name);
+    }
     std::copy(tempmeshes.get(), tempmeshes.get() + out.mNumMeshes, meshes);
 
     ASSIMP_LOG_INFO("BlendModifier: Applied the `Subdivision` modifier to `",
