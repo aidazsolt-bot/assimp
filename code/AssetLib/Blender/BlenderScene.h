@@ -2832,7 +2832,7 @@ struct RenderData final : ElemBase {
 
     int sfra WARN; ///< Start frame
     int efra WARN; ///< End frame
-    float frs_sec WARN; ///< Frames per second (numerator)
+    short frs_sec WARN; ///< Frames per second (numerator), DNA short
     float frs_sec_base WARN; ///< Frames per second (denominator)
     short hair_type WARN;
     bool hasSfra WARN;
@@ -2855,7 +2855,7 @@ struct RenderData final : ElemBase {
     RenderData() :
             sfra(0),
             efra(0),
-            frs_sec(0.f),
+            frs_sec(0),
             frs_sec_base(0.f),
             hair_type(Hair_Strand),
             hasSfra(false),

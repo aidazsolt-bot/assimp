@@ -11051,7 +11051,7 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
     if (in.r.hasFrsSec) {
         haveFps = true;
         if (in.r.hasFrsSecBase && in.r.frs_sec_base != 0.f) {
-            fps = in.r.frs_sec / in.r.frs_sec_base;
+            fps = static_cast<float>(in.r.frs_sec) / in.r.frs_sec_base;
         } else {
             fps = in.r.frs_sec;
         }
