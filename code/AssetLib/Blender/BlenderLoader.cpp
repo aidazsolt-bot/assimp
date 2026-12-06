@@ -10740,7 +10740,8 @@ static void BlendBuildViewLayers(const Scene &in, ConversionData &conv) {
  * rest-pose data that defines mesh stand position and first-frame state: Object.adt/pose/
  * rigidbody_object/rigidbody_constraint/soft/pd/particlesystem and armature/hook/physics
  * modifiers, Scene.r/physics_settings/rigidbody_world/adt, complete Action (AC), Armature (AR),
- * Key (KE) datablocks and AnimData of any other ID. See BlenderDnaDump.h for the value mapping.
+ * Key (KE) datablocks and AnimData of any other ID. Object.type and Object.data (ID name; ID code in
+ * the added `dataType`) identify the object's data block. See BlenderDnaDump.h for the value mapping.
  */
 static void BlendBuildReferencedMaterials(ConversionData &conv);
 
@@ -10752,7 +10753,7 @@ static void BlendBuildDnaDump(ConversionData &conv) {
     rapidjson::Value ids(rapidjson::kObjectType);
 
     static const std::set<std::string> kObjFields = { "adt", "pose", "rigidbody_object",
-        "rigidbody_constraint", "soft", "pd", "particlesystem", "modifiers" };
+        "rigidbody_constraint", "soft", "pd", "particlesystem", "modifiers", "type", "data" };
     static const std::set<std::string> kObjMods = { "ArmatureModifierData", "HookModifierData",
         "ClothModifierData", "SoftbodyModifierData", "FluidModifierData", "CollisionModifierData",
         "ParticleSystemModifierData", "DynamicPaintModifierData", "SmokeModifierData",
@@ -10776,6 +10777,10 @@ static void BlendBuildDnaDump(ConversionData &conv) {
         try {
             if (code == "OB") {
                 v = dumper.DumpIdBlock(b, &kObjFields, a, "modifiers", &kObjMods);
+                const std::string dataCode = dumper.IdCodeOfPointerField(b, "*data");
+                if (v.IsObject() && !dataCode.empty()) {
+                    v.AddMember("dataType", rapidjson::Value(dataCode.c_str(), a), a);
+                }
             } else if (code == "SC") {
                 v = dumper.DumpIdBlock(b, &kSceneFields, a);
             } else if (code == "AC" || code == "AR" || code == "KE" || code == "PA" || code == "MB" || code == "MA" || code == "TE") {

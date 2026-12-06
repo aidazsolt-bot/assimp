@@ -98,6 +98,33 @@ public:
     }
 
     /**
+     * ID code ("ME", "MB", "CU", ...) of the ID block that the pointer field @p fieldName (e.g.
+     * "*data") of the ID block @p b points to; empty when null/unresolved/not an ID. The reader
+     * position is preserved.
+     */
+    std::string IdCodeOfPointerField(const FileBlockHead &b, const char *fieldName) {
+        if (b.dna_index >= mDb.dna.structures.size()) {
+            return {};
+        }
+        const Field *f = mDb.dna[b.dna_index].Get(fieldName);
+        if (f == nullptr) {
+            return {};
+        }
+        const size_t pold = mDb.reader->GetCurrentPos();
+        const Pointer prevScope = mDb.active_id_scope;
+        mDb.active_id_scope = b.address;
+        const uint64_t ptr = ReadPtr(b.start + f->offset);
+        const FileBlockHead *blk = ptr != 0 ? Locate(ptr) : nullptr;
+        std::string code;
+        if (blk != nullptr && IsIdBlock(*blk)) {
+            code = blk->id.substr(0, 2);
+        }
+        mDb.active_id_scope = prevScope;
+        mDb.reader->SetCurrentPos(pold);
+        return code;
+    }
+
+    /**
      * Dump the struct @p structName stored at raw file address @p addr (owned by ID scope
      * @p scope, 0 = global). Returns a null value when the struct or block cannot be resolved.
      * The reader position is preserved.

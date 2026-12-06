@@ -499,7 +499,9 @@ base flag info exists). `collections[]` now carries all Collection DNA: `flag`, 
 **Animation / physics DNA (BLEND):** `BLEND_scene.dna.ids.<IDcode>.<ID name>` is a generic,
 SDNA-reflective dump (`BlenderDnaDump.h`): every field present in the file's SDNA is emitted
 (version differences are automatic; absent fields are simply missing). Selection per ID code:
-`OB` → `adt`, `pose` (`chanbase` with full `bPoseChannel`: loc/quat/eul/size/chan_mat/pose_mat/
+`OB` → `type` (`OB_*` enum, e.g. 1 mesh, 5 metaball, 10 lamp, 11 camera, 25 armature), `data` (name of
+the ID it points to) + `dataType` (that ID's code: `ME`/`MB`/`CU`/`LA`/`CA`/`AR`/…; both absent for
+empties), `adt`, `pose` (`chanbase` with full `bPoseChannel`: loc/quat/eul/size/chan_mat/pose_mat/
 pose_head/tail…), `rigidbody_object`, `rigidbody_constraint`, `soft`, `pd`, `particlesystem`,
 `modifiers` (Armature/Hook/Cloth/Softbody/Fluid/Collision/ParticleSystem/DynamicPaint only);
 `SC` → `adt`, `r` (RenderData incl. `sfra/efra/cfra`), `physics_settings`, `rigidbody_world`;
