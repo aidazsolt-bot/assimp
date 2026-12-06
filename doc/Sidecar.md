@@ -673,6 +673,20 @@ Assimp does **not** CPU-eval Brick/ColorRamp into typed maps.
   - links: from/to node + sockets (incl. group-bridge links when expanded)
   - `hostProcedural`: `TexBrick` / `ColorRamp` / `TexNoise` / `TexMusgrave` when
     DNA present (same walk as MATKEY below; includes kinds inside expanded groups)
+- **CurveMapping nodes (RGB Curves / Vector Curves / Float Curve):** each such node in
+  `BLEND_shader_network.nodes[]` carries `curveMapping` = the complete DNA `CurveMapping`
+  (SDNA-reflective, only fields present in the file): `flag` (`1` DO_CLIP, `2` PREMULLED,
+  `16` EXTEND_EXTRAPOLATE, `32` USE_WRAPPING), `cur`, `preset`, `curr`/`clipr` rects,
+  `black`/`white`/`bwmul`/`sample`, `tone`, and `cm[4]` (R,G,B,Combined; X,Y,Z for vectors; Float
+  curve uses `cm[0]`). Each `CurveMap`: `totpoint`, `flag` (legacy per-curve flags), `range`,
+  `mintable`/`maxtable`, `ext_in`/`ext_out`, `premul_ext_*`, `default_handle_type`, `extend_mode`
+  when in the SDNA, and `curve[]` = control points `{x, y, flag, shorty}` (point `flag`:
+  `1` select, `2` vector handle, `4` auto-anim handle). LUT `table`/`premultable` are runtime and
+  normally not in the file (emitted only when stored). When the node's storage cannot be
+  dumped, `curveMappingStatus` is `"storageNull"` or `"unresolved"` instead (never silent).
+  Interpolation is Blender's curve-map spline (auto handles; `flag & 2` = vector/linear handle)
+  evaluated over `[curr.xmin, curr.xmax]`; extrapolation uses `ext_in`/`ext_out` when
+  `CurveMapping.flag & 16` (older files: `CurveMap.flag & 1`), else clamps.
 - **Typed Presence gate (MATKEY mirrors, no invent):** when the network bag is
   attached for a material:
   - `$mat.blend.shaderNetworkEval` = `"host"` (Assimp does not CPU-eval)

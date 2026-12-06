@@ -507,7 +507,16 @@ bool BlendNodeIsRGBCurve(const Assimp::Blender::bNode &n) {
                     std::strcmp(n.idname, "ShaderNodeRGBCurves") == 0)) {
         return true;
     }
-    return false;
+    return n.idname[0] == '\0' && n.type == 111; // legacy SH_NODE_CURVE_RGB
+}
+
+/** Shader nodes whose bNode.storage is a DNA CurveMapping (RGB / Vector / Float curves). */
+bool BlendNodeIsCurveMapping(const Assimp::Blender::bNode &n) {
+    if (n.idname[0] != '\0') {
+        return std::strcmp(n.idname, "ShaderNodeRGBCurve") == 0 || std::strcmp(n.idname, "ShaderNodeRGBCurves") == 0 ||
+               std::strcmp(n.idname, "ShaderNodeVectorCurve") == 0 || std::strcmp(n.idname, "ShaderNodeFloatCurve") == 0;
+    }
+    return n.type == 110 || n.type == 111 || n.type == 709;
 }
 
 bool BlendNodeIsColorRamp(const Assimp::Blender::bNode &n) {
@@ -5652,6 +5661,16 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
             BlendJsonAddInt(node, a, "type", n->type);
         }
         BlendJsonAddString(node, a, "name", fn.name);
+        if (BlendNodeIsCurveMapping(*n)) {
+            // Complete DNA CurveMapping (cm[4] = R/G/B/Combined or X/Y/Z/-; points, handles,
+            // extend_mode, black/white, clip rect). Missing data is flagged, never silent.
+            rapidjson::Document cmDoc(&a);
+            if (!n->curveMappingJson.empty() && !cmDoc.Parse(n->curveMappingJson.c_str()).HasParseError() && cmDoc.IsObject()) {
+                node.AddMember("curveMapping", rapidjson::Value(cmDoc, a), a);
+            } else {
+                BlendJsonAddString(node, a, "curveMappingStatus", n->storageAddr == 0 ? "storageNull" : "unresolved");
+            }
+        }
         {
             const auto pit = parentsOf.find(fn.name);
             if (pit != parentsOf.end() && !pit->second.empty()) {

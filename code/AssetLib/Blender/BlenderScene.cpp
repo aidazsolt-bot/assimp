@@ -47,6 +47,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BlenderScene.h"
 #include "BlenderCustomData.h"
 #include "BlenderDNA.h"
+#include "BlenderDnaDump.h"
 #include "BlenderSceneGen.h"
 #include <cstring>
 
@@ -3332,6 +3333,27 @@ void Structure::Convert<bNode>(
             ptrval.val = 0;
         }
         db.reader->SetCurrentPos(old);
+        dest.storageAddr = ptrval.val;
+        dest.storageScope = db.active_id_scope.val;
+        dest.curveMappingJson.clear();
+        const bool isCurveMappingNode =
+                (dest.idname[0] != '\0' &&
+                        (std::strcmp(dest.idname, "ShaderNodeRGBCurve") == 0 ||
+                                std::strcmp(dest.idname, "ShaderNodeRGBCurves") == 0 ||
+                                std::strcmp(dest.idname, "ShaderNodeVectorCurve") == 0 ||
+                                std::strcmp(dest.idname, "ShaderNodeFloatCurve") == 0)) ||
+                (dest.idname[0] == '\0' && (dest.type == 110 || dest.type == 111 || dest.type == 709));
+        if (isCurveMappingNode && ptrval.val) {
+            BlendDnaDumper dumper(db);
+            rapidjson::Document tmp;
+            rapidjson::Value v = dumper.DumpStructAt("CurveMapping", ptrval.val, db.active_id_scope.val, tmp.GetAllocator());
+            if (v.IsObject()) {
+                rapidjson::StringBuffer sb;
+                rapidjson::Writer<rapidjson::StringBuffer> w(sb);
+                v.Accept(w);
+                dest.curveMappingJson.assign(sb.GetString(), sb.GetSize());
+            }
+        }
 
         const bool isUvMapNode =
                 (dest.idname[0] != '\0' && std::strcmp(dest.idname, "ShaderNodeUVMap") == 0) ||

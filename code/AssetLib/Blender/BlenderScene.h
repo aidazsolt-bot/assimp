@@ -911,6 +911,11 @@ struct bNode final : ElemBase {
     /** DNA bNode.id raw pointer was non-zero (ID referenced even if it did not resolve to a hull). */
     bool idPtrSet = false;
     std::shared_ptr<ElemBase> storage; // e.g. NodeShaderUVMap for ShaderNodeUVMap
+    /** Raw bNode.storage address and owning ID scope (0 = unset). */
+    uint64_t storageAddr = 0;
+    uint64_t storageScope = 0;
+    /** CurveMapping nodes: complete DNA dump of storage as JSON text (empty = not dumped). */
+    std::string curveMappingJson;
 
     bNode() {
         memset(name, 0, sizeof name);

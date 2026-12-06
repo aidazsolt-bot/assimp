@@ -97,6 +97,35 @@ public:
         return v;
     }
 
+    /**
+     * Dump the struct @p structName stored at raw file address @p addr (owned by ID scope
+     * @p scope, 0 = global). Returns a null value when the struct or block cannot be resolved.
+     * The reader position is preserved.
+     */
+    rapidjson::Value DumpStructAt(const std::string &structName, uint64_t addr, uint64_t scope, Alloc &a) {
+        rapidjson::Value none;
+        const Structure *st = mDb.dna.Get(structName);
+        if (st == nullptr || st->fields.empty() || addr == 0) {
+            return none;
+        }
+        const Pointer prevScope = mDb.active_id_scope;
+        mDb.active_id_scope.val = scope;
+        const FileBlockHead *blk = Locate(addr);
+        if (blk == nullptr || (addr - blk->address.val) + st->size > blk->size) {
+            mDb.active_id_scope = prevScope;
+            return none;
+        }
+        mVisited.clear();
+        mBudget = kMaxNodes;
+        mListFilterField = nullptr;
+        mListFilter = nullptr;
+        const StreamReaderAny::pos oldPos = mDb.reader->GetCurrentPos();
+        rapidjson::Value v = DumpStruct(*st, blk->start + static_cast<size_t>(addr - blk->address.val), 0, a, nullptr);
+        mDb.reader->SetCurrentPos(oldPos);
+        mDb.active_id_scope = prevScope;
+        return v;
+    }
+
 private:
     // Same result as Structure::LocateFileBlockForAddress, but the per-ID scope lookup uses an
     // address-sorted index instead of a linear scan over all file blocks.
