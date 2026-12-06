@@ -499,7 +499,17 @@ SDNA-reflective dump (`BlenderDnaDump.h`): every field present in the file's SDN
 pose_head/tail…), `rigidbody_object`, `rigidbody_constraint`, `soft`, `pd`, `particlesystem`,
 `modifiers` (Armature/Hook/Cloth/Softbody/Fluid/Collision/ParticleSystem/DynamicPaint only);
 `SC` → `adt`, `r` (RenderData incl. `sfra/efra/cfra`), `physics_settings`, `rigidbody_world`;
-`AC`, `AR` (`bonebase`: head/tail/roll/bone_mat/arm_*), `KE` → complete; other IDs → `adt`.
+`AC`, `AR` (`bonebase`: head/tail/roll/bone_mat/arm_*), `KE` → complete; `PA` (`ParticleSettings`
+complete: schedule, lifetime, `effector_weights`, `fluid` = `SPHFluidSettings`, boids, `mtex[]`),
+`MB` (`MetaBall` + `elems[]` `MetaElem`), `MA` (legacy `Material` incl. `vol` = `VolumeSettings`,
+halo/strand/SSS fields, `mtex[]` slots with `tex`), `TE` (`Tex`) → complete; other IDs → `adt`.
+`OB.modifiers[]` additionally carries legacy `SmokeModifierData` (`domain` = `SmokeDomainSettings`,
+`flow` = `SmokeFlowSettings`, `coll`) and `FluidsimModifierData`. `OB.particlesystem[]` includes the
+particle array (`ParticleData`: state/velocity/birth/death, `hair[]` `HairKey` with `weight`)
+and `clmd` cloth settings. `mtex[18]` is emitted as an array with `null` for empty slots.
+Node trees (`nodetree`), caches and GPU data are skipped. `source.framesPerSecond` /
+`timeCodesPerSecond` and `aiAnimation::mTicksPerSecond` come from `Scene.r.frs_sec`
+(DNA `short`) / `frs_sec_base`.
 Structs are objects, `ListBase` an array of objects (each with `_dna`), ID pointers the ID name,
 bone/group references the name. Skipped: runtime pointers, `_pad`, `bezt`/`fpt` (already in the
 animation sidecar), particle/path-cache data. Non-finite floats are the strings `"nan"`, `"inf"`,

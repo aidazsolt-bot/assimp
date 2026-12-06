@@ -177,7 +177,7 @@ private:
             "next", "prev", "last", "newid", "orig_id", "py_instance", "runtime", "draw_data",
             "properties", "system_properties", "override_library", "library_weak_reference",
             "asset_data", "bezt", "fpt", "pad", "deg_copy_on_write", "session_uid", "tag",
-            "id_session_uid", "lib_weak_ref", "preview", "cache", "particles", "child", "pathcache", "childcache"
+            "id_session_uid", "lib_weak_ref", "preview", "cache", "child", "pathcache", "childcache", "nodetree", "gpumaterial"
         };
         const bool isPad = n.rfind("_pad", 0) == 0 || (n.rfind("pad", 0) == 0 && n.size() <= 5);
         return kSkip.count(n) != 0 || isPad || n.find("runtime") != std::string::npos;
@@ -464,7 +464,18 @@ private:
             if (stars > 0) {
                 const bool isArr = (f.flags & FieldFlag_Array) != 0;
                 if (isArr) {
-                    continue; // arrays of pointers (e.g. *ptr[8]) are runtime caches
+                    // Arrays of pointers are runtime caches except texture slot tables (mtex[18]).
+                    if (stars != 1 || cname != "mtex" || f.array_sizes[1] != 1) {
+                        continue;
+                    }
+                    const size_t ps = mDb.i64bit ? 8 : 4;
+                    rapidjson::Value arr(rapidjson::kArrayType);
+                    for (size_t i = 0; i < f.array_sizes[0]; ++i) {
+                        rapidjson::Value e = DumpPointer(s, f, cname, 1, ReadPtr(pos + f.offset + i * ps), depth, a);
+                        arr.PushBack(e, a); // null keeps the slot index
+                    }
+                    o.AddMember(rapidjson::Value(cname.c_str(), a), arr, a);
+                    continue;
                 }
                 v = DumpPointer(s, f, cname, static_cast<int>(stars), ReadPtr(pos + f.offset), depth, a);
             } else {

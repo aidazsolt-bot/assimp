@@ -10753,7 +10753,8 @@ static void BlendBuildDnaDump(ConversionData &conv) {
         "rigidbody_constraint", "soft", "pd", "particlesystem", "modifiers" };
     static const std::set<std::string> kObjMods = { "ArmatureModifierData", "HookModifierData",
         "ClothModifierData", "SoftbodyModifierData", "FluidModifierData", "CollisionModifierData",
-        "ParticleSystemModifierData", "DynamicPaintModifierData" };
+        "ParticleSystemModifierData", "DynamicPaintModifierData", "SmokeModifierData",
+        "FluidsimModifierData" };
     static const std::set<std::string> kSceneFields = { "adt", "r", "physics_settings", "rigidbody_world" };
     static const std::set<std::string> kAdtOnly = { "adt" };
 
@@ -10775,7 +10776,7 @@ static void BlendBuildDnaDump(ConversionData &conv) {
                 v = dumper.DumpIdBlock(b, &kObjFields, a, "modifiers", &kObjMods);
             } else if (code == "SC") {
                 v = dumper.DumpIdBlock(b, &kSceneFields, a);
-            } else if (code == "AC" || code == "AR" || code == "KE") {
+            } else if (code == "AC" || code == "AR" || code == "KE" || code == "PA" || code == "MB" || code == "MA" || code == "TE") {
                 v = dumper.DumpIdBlock(b, nullptr, a);
             } else if (st.Get("*adt") != nullptr) {
                 v = dumper.DumpIdBlock(b, &kAdtOnly, a);
