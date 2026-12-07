@@ -5,7 +5,7 @@
  *  (policy: every implemented DNA type parses and emits all its fields). Fields missing from
  *  the file's SDNA are simply absent. Skipped on purpose: `next`/`prev`/`last` links (lists are
  *  emitted as arrays), `_pad*` members, runtime/cache pointers, function pointers, and truly
- *  untyped `void *` data. Constraint `void *data` is resolved from its DNA type code.
+ *  untyped `void *` data. Constraint and F-Curve modifier data are resolved from type codes.
  *
  *  Value mapping: scalars -> numbers, char arrays >= 16 -> strings, other arrays -> (nested)
  *  arrays, embedded structs -> objects, ListBase -> array of objects (each with `_dna`), ID
@@ -23,6 +23,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
+#include <functional>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -78,8 +80,8 @@ public:
 
     /**
      * Dump instance @p inst of the ID block @p b. When @p only is not null only these top-level
-     * fields are emitted. @p listFilterField/@p listFilter (optional) keep only list elements
-     * whose struct name is in the set for that top-level ListBase field.
+     * fields are emitted. @p listFilterField/@p listFilter (optional) limit full payloads
+     * for the specified top-level modifier list; other entries retain their common header.
      */
     rapidjson::Value DumpIdBlock(const FileBlockHead &b, const std::set<std::string> *only,
             Alloc &a, const char *listFilterField = nullptr,
@@ -153,7 +155,132 @@ public:
         return v;
     }
 
+    /**
+     * Binary payload registered by the dump (PointCache frame arrays, ...). The sink stores the bytes and returns the
+     * buffer index referenced from the JSON; @p key (file address) lets the sink de-duplicate repeated references.
+     */
+    using BufferSink = std::function<int(uint64_t key, const std::string &name, unsigned numElements,
+            unsigned numComponents, unsigned componentType, std::vector<uint8_t> &&bytes)>;
+    void SetBufferSink(BufferSink sink) { mBufferSink = std::move(sink); }
+
 private:
+    BufferSink mBufferSink;
+
+    /** Read @p count elements (@p comps components each) of the file-endian scalar array stored at @p ptr. */
+    bool RegisterArray(uint64_t ptr, const char *name, unsigned count, unsigned comps, unsigned componentType,
+            size_t structBytes, int &indexOut) {
+        const FileBlockHead *blk = Locate(ptr);
+        if (blk == nullptr || count == 0) {
+            return false;
+        }
+        const size_t off = static_cast<size_t>(ptr - blk->address.val);
+        const size_t elemBytes = structBytes != 0 ? structBytes : static_cast<size_t>(comps) * 4;
+        if (off > blk->size || elemBytes == 0 || (blk->size - off) / elemBytes < count) {
+            return false;
+        }
+        std::vector<uint8_t> bytes(static_cast<size_t>(count) * elemBytes);
+        mDb.reader->SetCurrentPos(blk->start + off);
+        if (structBytes != 0) {
+            for (uint8_t &b : bytes) {
+                b = mDb.reader->GetU1();
+            }
+        } else {
+            for (size_t i = 0; i < static_cast<size_t>(count) * comps; ++i) {
+                if (componentType == 5126) {
+                    const float f = mDb.reader->GetF4();
+                    std::memcpy(bytes.data() + i * 4, &f, 4);
+                } else {
+                    const uint32_t u = mDb.reader->GetU4();
+                    std::memcpy(bytes.data() + i * 4, &u, 4);
+                }
+            }
+        }
+        indexOut = mBufferSink(ptr, name, count, comps, componentType, std::move(bytes));
+        return indexOut >= 0;
+    }
+
+    /** PTCacheMem.data[] / PTCacheExtra.data payloads (authored in the .blend, no decoding of meaning). */
+    void AttachPointCachePayload(const Structure &s, size_t pos, rapidjson::Value &o, Alloc &a) {
+        if (!mBufferSink) {
+            return;
+        }
+        if (s.name == "PTCacheMem") {
+            const Field *dt = s.Get("data_types");
+            const Field *tp = s.Get("totpoint");
+            const Field *df = s.Get("*data");
+            if (df == nullptr) {
+                df = s.Get("**data");
+            }
+            if (dt == nullptr || tp == nullptr || df == nullptr) {
+                return;
+            }
+            const uint32_t types = ReadScalar(dt->type, dt->size, pos + dt->offset, a).GetUint();
+            const unsigned totpoint = ReadScalar(tp->type, tp->size, pos + tp->offset, a).GetUint();
+            // BPHYS_DATA_*: index, location, velocity, rotation, avelocity/xconst, size, times, boids.
+            static const char *const kNames[8] = { "index", "location", "velocity", "rotation", "avelocity_xconst", "size", "times", "boids" };
+            static const unsigned kComps[8] = { 1, 3, 3, 4, 3, 1, 3, 0 };
+            const Structure *boid = mDb.dna.Get("BoidData");
+            rapidjson::Value data(rapidjson::kObjectType);
+            rapidjson::Value missing(rapidjson::kArrayType);
+            const size_t ps = mDb.i64bit ? 8 : 4;
+            for (unsigned i = 0; i < 8; ++i) {
+                if ((types & (1u << i)) == 0) {
+                    continue;
+                }
+                const uint64_t ptr = ReadPtr(pos + df->offset + i * ps);
+                int idx = -1;
+                bool ok = false;
+                if (ptr != 0) {
+                    if (i == 7) {
+                        ok = boid != nullptr && RegisterArray(ptr, kNames[i], totpoint, 0, 5121, boid->size, idx);
+                    } else {
+                        ok = RegisterArray(ptr, kNames[i], totpoint, kComps[i], i == 0 ? 5125 : 5126, 0, idx);
+                    }
+                }
+                if (ok) {
+                    data.AddMember(rapidjson::Value(kNames[i], a), rapidjson::Value(idx), a);
+                } else {
+                    missing.PushBack(rapidjson::Value(kNames[i], a), a);
+                }
+            }
+            if (data.MemberCount() > 0) {
+                o.AddMember("data", data, a);
+            }
+            if (!missing.Empty()) {
+                o.AddMember("dataUnresolved", missing, a);
+            }
+        } else if (s.name == "PTCacheExtra") {
+            const Field *ty = s.Get("type");
+            const Field *td = s.Get("totdata");
+            const Field *df = s.Get("*data");
+            if (df == nullptr) {
+                df = s.Get("**data");
+            }
+            if (ty == nullptr || td == nullptr || df == nullptr) {
+                return;
+            }
+            const int type = ReadScalar(ty->type, ty->size, pos + ty->offset, a).GetInt();
+            const unsigned total = ReadScalar(td->type, td->size, pos + td->offset, a).GetUint();
+            const uint64_t ptr = ReadPtr(pos + df->offset);
+            if (ptr == 0 || total == 0) {
+                return;
+            }
+            int idx = -1;
+            bool ok = false;
+            if (type == 2) { // BPHYS_EXTRA_CLOTH_ACCELERATION: vec3f
+                ok = RegisterArray(ptr, "cloth_acceleration", total, 3, 5126, 0, idx);
+            } else if (type == 1) { // BPHYS_EXTRA_FLUID_SPRINGS: ParticleSpring structs
+                const Structure *sp = mDb.dna.Get("ParticleSpring");
+                ok = sp != nullptr && RegisterArray(ptr, "fluid_springs", total, 0, 5121, sp->size, idx);
+            }
+            if (ok) {
+                o.AddMember("dataBuffer", rapidjson::Value(idx), a);
+            } else {
+                o.AddMember("dataStatus", rapidjson::Value("unresolved", a), a);
+            }
+        }
+    }
+
     // Same result as Structure::LocateFileBlockForAddress, but the per-ID scope lookup uses an
     // address-sorted index instead of a linear scan over all file blocks.
     const FileBlockHead *Locate(uint64_t addr) {
@@ -252,6 +379,20 @@ private:
         case 29: return "bTransformCacheConstraint";
         case 30: return "bArmatureConstraint";
         case 31: return "bGeometryAttributeConstraint";
+        default: return nullptr;
+        }
+    }
+
+    static const char *FCurveModifierDataType(int type) {
+        switch (type) {
+        case 1: return "FMod_Generator";
+        case 2: return "FMod_FunctionGenerator";
+        case 3: return "FMod_Envelope";
+        case 4: return "FMod_Cycles";
+        case 5: return "FMod_Noise";
+        case 8: return "FMod_Limits";
+        case 9: return "FMod_Stepped";
+        case 10: return "FMod_Smooth";
         default: return nullptr;
         }
     }
@@ -381,26 +522,42 @@ private:
             }
             const Structure &es = mDb.dna[blk->dna_index];
             const size_t off = static_cast<size_t>(cur - blk->address.val);
+            if (es.size == 0 || off > blk->size || es.size > blk->size - off) {
+                break;
+            }
             rapidjson::Value e;
             if (IsIdBlock(*blk)) {
                 const std::string n = ReadIdName(*blk, off);
                 e.SetString(n.c_str(), static_cast<rapidjson::SizeType>(n.size()), a);
             } else {
-                e = DumpStruct(es, blk->start + off, depth + 1, a, nullptr);
+                static const std::set<std::string> kModifierHeader = { "modifier" };
+                const bool selected = !filterList || mListFilter == nullptr || mListFilter->count(es.name);
+                e = DumpStruct(es, blk->start + off, depth + 1, a, selected ? nullptr : &kModifierHeader);
                 e.AddMember("_dna", rapidjson::Value(es.name.c_str(), a), a);
+                if (!selected) {
+                    e.AddMember("payloadStatus", rapidjson::Value("unselected", a), a);
+                }
             }
-            bool keep = true;
-            if (filterList && mListFilter != nullptr && !mListFilter->count(es.name)) {
-                keep = false;
-            }
-            if (keep) {
-                arr.PushBack(e, a);
-            }
+            arr.PushBack(e, a);
             const Field *nf = es.Get("*next");
+            size_t nextBase = blk->start + off;
+            if (nf == nullptr) {
+                const Field *header = es.Get("modifier");
+                const Structure *headerType = header != nullptr ? RealStruct(*header) : nullptr;
+                if (headerType != nullptr && headerType->name == "ModifierData") {
+                    nf = headerType->Get("*next");
+                    nextBase += header->offset;
+                }
+            }
             if (nf == nullptr) {
                 break;
             }
-            cur = ReadPtr(blk->start + off + nf->offset);
+            if (nextBase < blk->start || nextBase - blk->start > blk->size ||
+                    nf->offset > blk->size - (nextBase - blk->start) ||
+                    PtrSize() > blk->size - (nextBase - blk->start) - nf->offset) {
+                break;
+            }
+            cur = ReadPtr(nextBase + nf->offset);
         }
         return arr;
     }
@@ -412,14 +569,17 @@ private:
         if (ptr == 0 || depth > kMaxDepth || mBudget == 0) {
             return none;
         }
-        if (owner.name == "bConstraint" && cname == "data" && f.type == "void") {
+        if ((owner.name == "bConstraint" || owner.name == "FModifier") &&
+                cname == "data" && f.type == "void") {
             const Field *typeField = owner.Get("type");
             rapidjson::Value rawType = typeField != nullptr ?
                                                ReadScalar(typeField->type, typeField->size,
                                                        ownerPos + typeField->offset, a) :
                                                rapidjson::Value();
             const int typeCode = rawType.IsInt() ? rawType.GetInt() : -1;
-            const char *typeName = ConstraintDataType(typeCode);
+            const char *typeName = owner.name == "bConstraint" ?
+                                           ConstraintDataType(typeCode) :
+                                           FCurveModifierDataType(typeCode);
             if (typeName == nullptr) {
                 rapidjson::Value unresolved(rapidjson::kObjectType);
                 unresolved.AddMember("unresolvedType", true, a);
@@ -434,12 +594,17 @@ private:
                 unresolved.AddMember("expectedDna", rapidjson::Value(typeName, a), a);
                 return unresolved;
             }
-            Field typedField = f;
-            typedField.type = typeName;
-            rapidjson::Value data = DumpPointer(owner, typedField, cname, stars, ptr, depth, a, ownerPos, true);
-            if (data.IsObject() && !data.HasMember("_dna")) {
-                data.AddMember("_dna", rapidjson::Value(typeName, a), a);
+            const FileBlockHead *typedBlock = Locate(ptr);
+            if (typedBlock == nullptr || typedStructure->size == 0 ||
+                    ptr - typedBlock->address.val > typedBlock->size ||
+                    typedStructure->size > typedBlock->size - static_cast<size_t>(ptr - typedBlock->address.val) ||
+                    !mVisited.insert(ptr).second) {
+                return none;
             }
+            rapidjson::Value data = DumpStruct(*typedStructure,
+                    typedBlock->start + static_cast<size_t>(ptr - typedBlock->address.val), depth + 1, a, nullptr);
+            mVisited.erase(ptr);
+            data.AddMember("_dna", rapidjson::Value(typeName, a), a);
             return data;
         }
         const FileBlockHead *blk = Locate(ptr);
@@ -575,7 +740,7 @@ private:
                 v = DumpEmbedded(f, pos + f.offset, depth, a, filterList);
             }
             if (v.IsNull()) {
-                if (s.name == "bConstraint" && cname == "data") {
+                if ((s.name == "bConstraint" || s.name == "FModifier") && cname == "data") {
                     o.AddMember(rapidjson::Value(cname.c_str(), a), rapidjson::Value(), a);
                     const bool nullPointer = ReadPtr(pos + f.offset) == 0;
                     o.AddMember("dataStatus",
@@ -583,15 +748,15 @@ private:
                 }
                 continue;
             }
-            const bool constraintData = s.name == "bConstraint" && cname == "data";
-            const bool unresolvedConstraintData = constraintData && v.IsObject() &&
-                                                  v.HasMember("unresolvedType") &&
-                                                  v["unresolvedType"].IsBool() &&
-                                                  v["unresolvedType"].GetBool();
+            const bool typedData = (s.name == "bConstraint" || s.name == "FModifier") && cname == "data";
+            const bool unresolvedTypedData = typedData && v.IsObject() &&
+                                             v.HasMember("unresolvedType") &&
+                                             v["unresolvedType"].IsBool() &&
+                                             v["unresolvedType"].GetBool();
             o.AddMember(rapidjson::Value(cname.c_str(), a), v, a);
-            if (constraintData) {
+            if (typedData) {
                 o.AddMember("dataStatus",
-                        rapidjson::Value(unresolvedConstraintData ? "unresolved" : "resolved", a), a);
+                        rapidjson::Value(unresolvedTypedData ? "unresolved" : "resolved", a), a);
             }
         }
         if (s.name == "bConstraint") {
@@ -600,6 +765,16 @@ private:
                 rapidjson::Value rawFlag = ReadScalar(flag->type, flag->size, pos + flag->offset, a);
                 if (rawFlag.IsInt()) {
                     o.AddMember("enabled", (rawFlag.GetInt() & (1 << 9)) == 0, a);
+                }
+            }
+        } else if (s.name == "FModifier") {
+            const Field *flag = s.Get("flag");
+            if (flag != nullptr) {
+                rapidjson::Value rawFlag = ReadScalar(flag->type, flag->size, pos + flag->offset, a);
+                if (rawFlag.IsInt()) {
+                    const int value = rawFlag.GetInt();
+                    o.AddMember("disabled", (value & (1 << 0)) != 0, a);
+                    o.AddMember("muted", (value & (1 << 3)) != 0, a);
                 }
             }
         } else if (s.name == "NlaTrack" || s.name == "NlaStrip") {
@@ -630,6 +805,8 @@ private:
                     }
                 }
             }
+        } else if (s.name == "PTCacheMem" || s.name == "PTCacheExtra") {
+            AttachPointCachePayload(s, pos, o, a);
         }
         return o;
     }

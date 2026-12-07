@@ -142,12 +142,45 @@ ASSIMP_API int aiSceneHasAnimationSidecar(const aiScene *pScene) {
         return 0;
     }
     const ScenePrivateData *priv = ScenePriv(pScene);
+    if (!priv->mUnboundAnimationSidecars.empty()) {
+        return 1;
+    }
     for (const aiAnimationSidecar *s : priv->mAnimationSidecars) {
         if (s != nullptr) {
             return 1;
         }
     }
     return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+ASSIMP_API unsigned int aiGetNumUnboundAnimationSidecars(const aiScene *pScene) {
+    if (pScene == nullptr || pScene->mPrivate == nullptr) {
+        return 0;
+    }
+    return static_cast<unsigned int>(ScenePriv(pScene)->mUnboundAnimationSidecars.size());
+}
+
+// ------------------------------------------------------------------------------------------------
+ASSIMP_API const aiAnimationSidecar *aiGetUnboundAnimationSidecar(const aiScene *pScene, unsigned int index, aiString *name) {
+    if (pScene == nullptr || pScene->mPrivate == nullptr ||
+            index >= ScenePriv(pScene)->mUnboundAnimationSidecars.size()) {
+        return nullptr;
+    }
+    const auto &entry = ScenePriv(pScene)->mUnboundAnimationSidecars[index];
+    if (name != nullptr) {
+        *name = entry.name;
+    }
+    return entry.sidecar;
+}
+
+// ------------------------------------------------------------------------------------------------
+void Assimp::AttachUnboundAnimationSidecar(aiScene *scene, const aiString &name, aiAnimationSidecar *sidecar) {
+    if (scene == nullptr || scene->mPrivate == nullptr || sidecar == nullptr) {
+        delete sidecar;
+        return;
+    }
+    ScenePriv(scene)->mUnboundAnimationSidecars.push_back({ name, sidecar });
 }
 
 // ------------------------------------------------------------------------------------------------

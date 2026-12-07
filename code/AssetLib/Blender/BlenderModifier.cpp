@@ -49,12 +49,15 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <assimp/SceneCombiner.h>
 #include <assimp/Subdivision.h>
 #include <assimp/scene.h>
+#include <assimp/sidecar.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <functional>
 #include <memory>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -75,6 +78,79 @@ static const fpCreateModifier creators[] = {
 
     nullptr // sentinel
 };
+
+namespace {
+
+void BlendRecordWeightTransfer(ConversionData &conv, unsigned int meshIndex, const Object &object,
+        const ModifierData &modifier, const char *status) {
+    if (meshIndex >= conv.meshSidecarJson.size()) {
+        return;
+    }
+    rapidjson::Document &doc = conv.meshSidecarJson[meshIndex];
+    if (!doc.IsObject() || !doc.HasMember("BLEND_skinningBinding") ||
+            !doc["BLEND_skinningBinding"].IsObject()) {
+        return;
+    }
+    auto &allocator = doc.GetAllocator();
+    rapidjson::Value &binding = doc["BLEND_skinningBinding"];
+    if (!binding.HasMember("weightTransfers")) {
+        binding.AddMember("weightTransfers", rapidjson::Value(rapidjson::kArrayType), allocator);
+    }
+    int index = 0;
+    const SharedModifierData *cur = static_cast<const SharedModifierData *>(object.modifiers.first.get());
+    for (; cur != nullptr && &cur->modifier != &modifier;
+            cur = static_cast<const SharedModifierData *>(cur->modifier.next.get()), ++index) {
+    }
+    rapidjson::Value entry(rapidjson::kObjectType);
+    if (cur != nullptr) {
+        entry.AddMember("modifierIndex", index, allocator);
+    }
+    entry.AddMember("modifierName", rapidjson::Value(modifier.name, allocator), allocator);
+    entry.AddMember("modifierType", modifier.type, allocator);
+    entry.AddMember("status", rapidjson::Value(status, allocator), allocator);
+    if (cur != nullptr && binding.HasMember("modifierIndex") && binding["modifierIndex"].IsInt() &&
+            index > binding["modifierIndex"].GetInt()) {
+        // Modifier evaluated after the Armature modifier: state whether it is part of the emitted mesh.
+        const bool unsupported = std::strcmp(status, "not_evaluated") == 0;
+        const bool unresolved = std::strcmp(status, "unresolved") == 0;
+        rapidjson::Value post(rapidjson::kObjectType);
+        post.AddMember("modifierIndex", index, allocator);
+        post.AddMember("modifierName", rapidjson::Value(modifier.name, allocator), allocator);
+        post.AddMember("modifierType", modifier.type, allocator);
+        post.AddMember("status", rapidjson::Value(unsupported ? "unsupported" : unresolved ? "unresolved" :
+                                                                                             "evaluated",
+                                         allocator),
+                allocator);
+        if (unsupported) {
+            post.AddMember("reason", "modifier is not evaluated by Assimp; emitted positions do not include it", allocator);
+        } else if (unresolved) {
+            post.AddMember("reason", "skin weights could not be carried through this modifier", allocator);
+        }
+        if (!binding.HasMember("postArmature")) {
+            binding.AddMember("postArmature", rapidjson::Value(rapidjson::kObjectType), allocator);
+        }
+        rapidjson::Value &pa = binding["postArmature"];
+        if (!pa.HasMember("modifiers")) {
+            pa.AddMember("modifiers", rapidjson::Value(rapidjson::kArrayType), allocator);
+        }
+        pa["modifiers"].PushBack(post, allocator);
+    }
+    binding["weightTransfers"].PushBack(entry, allocator);
+    if (binding.HasMember("finalWeightsStatus") && binding["finalWeightsStatus"].IsString()) {
+        rapidjson::Value &finalStatus = binding["finalWeightsStatus"];
+        const char *previous = finalStatus.GetString();
+        if (std::strcmp(previous, "not_emitted") != 0) {
+            if (std::strcmp(status, "unresolved") == 0 || std::strcmp(status, "not_evaluated") == 0) {
+                finalStatus.SetString(status, allocator);
+            } else if (std::strcmp(status, "preserved") == 0 &&
+                       (std::strcmp(previous, "source_weights") == 0 || std::strcmp(previous, "preserved") == 0)) {
+                finalStatus.SetString("preserved", allocator);
+            }
+        }
+    }
+}
+
+} // namespace
 
 // ------------------------------------------------------------------------------------------------
 void BlenderModifierShowcase::ApplyModifiers(aiNode &out, ConversionData &conv_data, const Scene &in, const Object &orig_object) {
@@ -144,6 +220,12 @@ void BlenderModifierShowcase::ApplyModifiers(aiNode &out, ConversionData &conv_d
         if (curgod) {
             // Untyped / sidecar-deferred modifiers are expected; avoid Warn spam.
             ASSIMP_LOG_DEBUG("Couldn't find a handler for modifier: ", dat.name);
+            if (dat.type != ModifierData::eModifierType_Armature &&
+                    dat.type != ModifierData::eModifierType_ParticleSystem) {
+                for (unsigned int i = 0; i < out.mNumMeshes; ++i) {
+                    BlendRecordWeightTransfer(conv_data, out.mMeshes[i], orig_object, dat, "not_evaluated");
+                }
+            }
         }
     }
 
@@ -173,6 +255,14 @@ void BlenderModifier_Mirror::DoIt(aiNode &out, ConversionData &conv_data, const 
     conv_data.meshes->reserve(conv_data.meshes->size() + out.mNumMeshes);
 
     // XXX not entirely correct, mirroring on two axes results in 4 distinct objects in blender ...
+
+    const size_t mirrorBase = conv_data.meshes->size();
+    if (conv_data.meshSidecarJson.size() < mirrorBase) {
+        conv_data.meshSidecarJson.resize(mirrorBase);
+    }
+    if (conv_data.meshSrcVertDna.size() < mirrorBase) {
+        conv_data.meshSrcVertDna.resize(mirrorBase);
+    }
 
     // take all input meshes and clone them
     for (unsigned int i = 0; i < out.mNumMeshes; ++i) {
@@ -249,16 +339,26 @@ void BlenderModifier_Mirror::DoIt(aiNode &out, ConversionData &conv_data, const 
         }
 
         conv_data.meshes->push_back(mesh);
+        rapidjson::Document sidecar;
+        sidecar.CopyFrom(conv_data.meshSidecarJson[out.mMeshes[i]], sidecar.GetAllocator());
+        conv_data.meshSidecarJson.push_back(std::move(sidecar));
+        conv_data.meshSrcVertDna.push_back(conv_data.meshSrcVertDna[out.mMeshes[i]]);
     }
     unsigned int *nind = new unsigned int[out.mNumMeshes * 2];
 
     std::copy(out.mMeshes, out.mMeshes + out.mNumMeshes, nind);
-    std::transform(out.mMeshes, out.mMeshes + out.mNumMeshes, nind + out.mNumMeshes,
-            [&out](unsigned int n) { return out.mNumMeshes + n; });
+    for (unsigned int i = 0; i < out.mNumMeshes; ++i) {
+        nind[out.mNumMeshes + i] = static_cast<unsigned int>(mirrorBase + i);
+    }
 
     delete[] out.mMeshes;
     out.mMeshes = nind;
     out.mNumMeshes *= 2;
+    for (unsigned int i = 0; i < out.mNumMeshes; ++i) {
+        const aiMesh *mesh = conv_data.meshes[out.mMeshes[i]];
+        BlendRecordWeightTransfer(conv_data, out.mMeshes[i], orig_object, mir.modifier,
+                mesh != nullptr && mesh->mNumBones > 0 ? "preserved" : "not_applicable");
+    }
 
     ASSIMP_LOG_INFO("BlendModifier: Applied the `Mirror` modifier to `",
             orig_object.id.name, "`");
@@ -481,6 +581,60 @@ bool BlendAttachSubdivisionSkinWeights(aiMesh *mesh, const std::vector<BlendSubd
     return true;
 }
 
+struct BlendArmatureInputBone {
+    std::string name;
+    aiMatrix4x4 offset;
+    std::vector<aiVertexWeight> weights;
+};
+
+struct BlendArmatureInput {
+    std::vector<aiVector3D> positions;
+    std::vector<BlendArmatureInputBone> bones;
+    std::vector<uint32_t> loopStart;
+    std::vector<uint32_t> loopTotal;
+    std::vector<uint32_t> loopVertex;
+    unsigned int materialIndex = 0;
+};
+
+/** Index of @p modifier in @p object's stack, or -1. */
+int BlendModifierStackIndex(const Object &object, const ModifierData &modifier) {
+    int index = 0;
+    for (const SharedModifierData *cur = static_cast<const SharedModifierData *>(object.modifiers.first.get());
+            cur != nullptr; cur = static_cast<const SharedModifierData *>(cur->modifier.next.get()), ++index) {
+        if (&cur->modifier == &modifier) {
+            return index;
+        }
+    }
+    return -1;
+}
+
+rapidjson::Value *BlendMeshSkinningBinding(ConversionData &conv, unsigned int meshIndex, rapidjson::Document **doc) {
+    if (meshIndex >= conv.meshSidecarJson.size()) {
+        return nullptr;
+    }
+    rapidjson::Document &d = conv.meshSidecarJson[meshIndex];
+    if (!d.IsObject() || !d.HasMember("BLEND_skinningBinding") || !d["BLEND_skinningBinding"].IsObject()) {
+        return nullptr;
+    }
+    *doc = &d;
+    return &d["BLEND_skinningBinding"];
+}
+
+template <typename T>
+void BlendPushExtraBuffer(ConversionData &conv, const aiMesh *mesh, const char *name,
+        unsigned int components, unsigned int componentType, const std::vector<T> &data) {
+    ConversionData::MeshExtraBuffer buf;
+    buf.name = name;
+    buf.numComponents = components;
+    buf.componentType = componentType;
+    buf.numElements = static_cast<unsigned int>(data.size() / components);
+    buf.bytes.resize(data.size() * sizeof(T));
+    if (!data.empty()) {
+        std::memcpy(buf.bytes.data(), data.data(), buf.bytes.size());
+    }
+    conv.meshExtraBuffers[mesh].push_back(std::move(buf));
+}
+
 } // namespace
 
 // ------------------------------------------------------------------------------------------------
@@ -504,31 +658,69 @@ void BlenderModifier_Subdivision::DoIt(aiNode &out, ConversionData &conv_data, c
 
     default:
         ASSIMP_LOG_WARN("BlendModifier: Unrecognized subdivision algorithm: ", mir.subdivType);
+        for (unsigned int i = 0; i < out.mNumMeshes; ++i) {
+            BlendRecordWeightTransfer(conv_data, out.mMeshes[i], orig_object, mir.modifier, "not_evaluated");
+        }
         return;
     };
 
     std::unique_ptr<Subdivider> subd(Subdivider::Create(algo));
     ai_assert(subd);
-    if (conv_data.meshes->empty()) {
+    if (out.mNumMeshes == 0 || out.mMeshes == nullptr) {
         return;
     }
-    const size_t meshIndex = conv_data.meshes->size() - out.mNumMeshes;
-    if (meshIndex >= conv_data.meshes->size()) {
-        ASSIMP_LOG_ERROR("Invalid index detected.");
-        return;
+    std::vector<aiMesh *> meshes;
+    std::vector<bool> hadBones;
+    meshes.reserve(out.mNumMeshes);
+    for (unsigned int i = 0; i < out.mNumMeshes; ++i) {
+        if (out.mMeshes[i] >= conv_data.meshes->size() || conv_data.meshes[out.mMeshes[i]] == nullptr) {
+            ASSIMP_LOG_ERROR("Invalid mesh index in subdivision modifier.");
+            return;
+        }
+        meshes.push_back(conv_data.meshes[out.mMeshes[i]]);
+        hadBones.push_back(conv_data.meshes[out.mMeshes[i]]->mNumBones > 0);
     }
-    aiMesh **const meshes = &conv_data.meshes[conv_data.meshes->size() - out.mNumMeshes];
     std::unique_ptr<aiMesh *[]> tempmeshes(new aiMesh *[out.mNumMeshes]());
 
     const unsigned int levels = std::max(mir.renderLevels, mir.levels);
-    const bool hasSkinning = std::any_of(meshes, meshes + out.mNumMeshes,
+    const bool hasSkinning = std::any_of(meshes.begin(), meshes.end(),
             [](const aiMesh *mesh) { return mesh != nullptr && mesh->mNumBones > 0; });
     std::vector<BlendSubdivisionBone> skinBones;
     std::vector<std::vector<std::vector<aiVertexWeight>>> skinWeights;
     const bool transferredSkinning = hasSkinning && levels > 0 &&
-                                     BlendSubdivideSkinWeights(*subd, meshes, out.mNumMeshes, levels, skinBones, skinWeights);
+                                     BlendSubdivideSkinWeights(*subd, meshes.data(), out.mNumMeshes, levels, skinBones, skinWeights);
 
-    subd->Subdivide(meshes, out.mNumMeshes, tempmeshes.get(), levels, true);
+    // A1: base geometry and influences as they enter the Armature modifier.
+    const int stackIndex = BlendModifierStackIndex(orig_object, mir.modifier);
+    std::vector<std::vector<aiVector3D>> basePositions(out.mNumMeshes);
+    std::vector<BlendArmatureInput> armatureInputs(out.mNumMeshes);
+    std::vector<bool> postArmature(out.mNumMeshes, false);
+    for (unsigned int i = 0; i < out.mNumMeshes; ++i) {
+        const aiMesh *base = meshes[i];
+        basePositions[i].assign(base->mVertices, base->mVertices + base->mNumVertices);
+        rapidjson::Document *bdoc = nullptr;
+        rapidjson::Value *binding = BlendMeshSkinningBinding(conv_data, out.mMeshes[i], &bdoc);
+        if (binding == nullptr || !hadBones[i] || !binding->HasMember("modifierIndex") ||
+                !(*binding)["modifierIndex"].IsInt() || (*binding)["modifierIndex"].GetInt() >= stackIndex) {
+            continue;
+        }
+        postArmature[i] = true;
+        armatureInputs[i].positions = basePositions[i];
+        armatureInputs[i].materialIndex = base->mMaterialIndex;
+        for (unsigned int f = 0; f < base->mNumFaces; ++f) {
+            const aiFace &face = base->mFaces[f];
+            armatureInputs[i].loopStart.push_back(static_cast<uint32_t>(armatureInputs[i].loopVertex.size()));
+            armatureInputs[i].loopTotal.push_back(face.mNumIndices);
+            armatureInputs[i].loopVertex.insert(armatureInputs[i].loopVertex.end(), face.mIndices, face.mIndices + face.mNumIndices);
+        }
+        for (unsigned int b = 0; b < base->mNumBones; ++b) {
+            const aiBone *bone = base->mBones[b];
+            armatureInputs[i].bones.push_back({ bone->mName.C_Str(), bone->mOffsetMatrix,
+                    std::vector<aiVertexWeight>(bone->mWeights, bone->mWeights + bone->mNumWeights) });
+        }
+    }
+    subd->Subdivide(meshes.data(), out.mNumMeshes, tempmeshes.get(), levels, true);
+    std::vector<bool> weightsPreserved(out.mNumMeshes, levels == 0);
     if (hasSkinning && transferredSkinning) {
         for (unsigned int i = 0; i < out.mNumMeshes; ++i) {
             if (tempmeshes[i] == nullptr ||
@@ -538,7 +730,8 @@ void BlenderModifier_Subdivision::DoIt(aiNode &out, ConversionData &conv_data, c
                         std::to_string(i));
                 continue;
             }
-            if (!BlendAttachSubdivisionSkinWeights(tempmeshes[i], skinBones, skinWeights[i])) {
+            weightsPreserved[i] = BlendAttachSubdivisionSkinWeights(tempmeshes[i], skinBones, skinWeights[i]);
+            if (!weightsPreserved[i] && hadBones[i]) {
                 conv_data.skippedCategories.push_back(
                         std::string("BLEND_skinning_subdivision_unresolved:") + orig_object.id.name + ":" +
                         std::to_string(i));
@@ -548,7 +741,135 @@ void BlenderModifier_Subdivision::DoIt(aiNode &out, ConversionData &conv_data, c
         conv_data.skippedCategories.push_back(
                 std::string("BLEND_skinning_subdivision_unresolved:") + orig_object.id.name);
     }
-    std::copy(tempmeshes.get(), tempmeshes.get() + out.mNumMeshes, meshes);
+    for (unsigned int i = 0; i < out.mNumMeshes; ++i) {
+        if (!postArmature[i] || tempmeshes[i] == nullptr) {
+            continue;
+        }
+        rapidjson::Document *bdoc = nullptr;
+        rapidjson::Value *binding = BlendMeshSkinningBinding(conv_data, out.mMeshes[i], &bdoc);
+        if (binding == nullptr) {
+            continue;
+        }
+        auto &al = bdoc->GetAllocator();
+        const aiMesh *finalMesh = tempmeshes[i];
+        const BlendArmatureInput &input = armatureInputs[i];
+        const int armatureIndex = (*binding)["modifierIndex"].GetInt();
+
+        // A1: pre-Armature base geometry in mesh-local space, influences indexed by base vertex.
+        std::vector<float> posData;
+        posData.reserve(input.positions.size() * 3);
+        for (const aiVector3D &p : input.positions) {
+            posData.push_back(p.x);
+            posData.push_back(p.y);
+            posData.push_back(p.z);
+        }
+        std::vector<uint32_t> weightVertex;
+        std::vector<float> weightValue;
+        rapidjson::Value boneArray(rapidjson::kArrayType);
+        for (const BlendArmatureInputBone &bone : input.bones) {
+            rapidjson::Value b(rapidjson::kObjectType);
+            b.AddMember("name", rapidjson::Value(bone.name.c_str(), al), al);
+            rapidjson::Value inv(rapidjson::kArrayType);
+            const ai_real *m = &bone.offset.a1;
+            for (int k = 0; k < 16; ++k) {
+                inv.PushBack(static_cast<double>(m[k]), al);
+            }
+            b.AddMember("inverseBind", inv, al);
+            b.AddMember("weightOffset", static_cast<unsigned>(weightVertex.size()), al);
+            b.AddMember("weightCount", static_cast<unsigned>(bone.weights.size()), al);
+            for (const aiVertexWeight &w : bone.weights) {
+                weightVertex.push_back(w.mVertexId);
+                weightValue.push_back(static_cast<float>(w.mWeight));
+            }
+            boneArray.PushBack(b, al);
+        }
+        rapidjson::Value preceding(rapidjson::kArrayType);
+        for (int k = 0; k < armatureIndex; ++k) {
+            preceding.PushBack(k, al);
+        }
+        rapidjson::Value armIn(rapidjson::kObjectType);
+        armIn.AddMember("status", "complete", al);
+        armIn.AddMember("kind", "pre_subdivision_base", al);
+        armIn.AddMember("space", "mesh_local", al);
+        armIn.AddMember("baseVertexCount", static_cast<unsigned>(input.positions.size()), al);
+        armIn.AddMember("armatureModifierIndex", armatureIndex, al);
+        armIn.AddMember("precedingModifiers", preceding, al);
+        armIn.AddMember("positionsBuffer", "basePositions", al);
+        armIn.AddMember("weightVertexBuffer", "baseBoneVertexIds", al);
+        armIn.AddMember("weightValueBuffer", "baseBoneWeightValues", al);
+        armIn.AddMember("baseFaceCount", static_cast<unsigned>(input.loopStart.size()), al);
+        armIn.AddMember("baseLoopCount", static_cast<unsigned>(input.loopVertex.size()), al);
+        armIn.AddMember("baseLoopStartBuffer", "baseLoopStart", al);
+        armIn.AddMember("baseLoopTotalBuffer", "baseLoopTotal", al);
+        armIn.AddMember("baseLoopVertexBuffer", "baseLoopVertex", al);
+        armIn.AddMember("baseMaterialIndex", input.materialIndex, al);
+        rapidjson::Value topoUnread(rapidjson::kArrayType);
+        for (const char *field : { "polygonSmoothFlag", "edgeCrease", "vertexCrease" }) {
+            rapidjson::Value u(rapidjson::kObjectType);
+            u.AddMember("field", rapidjson::Value(field, al), al);
+            u.AddMember("reason", "not_carried_through_aimesh_conversion", al);
+            topoUnread.PushBack(u, al);
+        }
+        armIn.AddMember("topologyUnread", topoUnread, al);
+        armIn.AddMember("bones", boneArray, al);
+        if (binding->HasMember("armatureInput")) {
+            binding->RemoveMember("armatureInput");
+        }
+        binding->AddMember("armatureInput", armIn, al);
+        BlendPushExtraBuffer(conv_data, finalMesh, "basePositions", 3,
+                static_cast<unsigned>(aiSidecarComponentType_Float), posData);
+        BlendPushExtraBuffer(conv_data, finalMesh, "baseBoneVertexIds", 1,
+                static_cast<unsigned>(aiSidecarComponentType_UnsignedInt), weightVertex);
+        BlendPushExtraBuffer(conv_data, finalMesh, "baseBoneWeightValues", 1,
+                static_cast<unsigned>(aiSidecarComponentType_Float), weightValue);
+        BlendPushExtraBuffer(conv_data, finalMesh, "baseLoopStart", 1,
+                static_cast<unsigned>(aiSidecarComponentType_UnsignedInt), input.loopStart);
+        BlendPushExtraBuffer(conv_data, finalMesh, "baseLoopTotal", 1,
+                static_cast<unsigned>(aiSidecarComponentType_UnsignedInt), input.loopTotal);
+        BlendPushExtraBuffer(conv_data, finalMesh, "baseLoopVertex", 1,
+                static_cast<unsigned>(aiSidecarComponentType_UnsignedInt), input.loopVertex);
+
+        // Subdivision settings as authored (DNA); the emitted mesh is Assimp's own subdivision.
+        rapidjson::Value sub(rapidjson::kObjectType);
+        sub.AddMember("modifierIndex", stackIndex, al);
+        sub.AddMember("modifierName", rapidjson::Value(mir.modifier.name, al), al);
+        sub.AddMember("subdivType", static_cast<int>(mir.subdivType), al);
+        sub.AddMember("levels", static_cast<int>(mir.levels), al);
+        sub.AddMember("renderLevels", static_cast<int>(mir.renderLevels), al);
+        sub.AddMember("levelsUsedByAssimp", static_cast<unsigned>(levels), al);
+        sub.AddMember("finalVertexCount", finalMesh->mNumVertices, al);
+        sub.AddMember("flags", static_cast<int>(mir.flags), al);
+        sub.AddMember("useCreases", (mir.flags & SubsurfModifierData::FLAGS_UseCrease) != 0, al);
+        sub.AddMember("useCustomNormals", (mir.flags & SubsurfModifierData::FLAGS_UseCustomNormals) != 0, al);
+        if (mir.uv_smooth >= 0) {
+            sub.AddMember("uvSmooth", static_cast<int>(mir.uv_smooth), al);
+        }
+        if (mir.quality >= 0) {
+            sub.AddMember("quality", static_cast<int>(mir.quality), al);
+        }
+        if (mir.boundary_smooth >= 0) {
+            sub.AddMember("boundarySmooth", static_cast<int>(mir.boundary_smooth), al);
+        }
+        // The emitted vertices come from Assimp's own Catmull-Clark Subdivider, not Blender's CCG/OpenSubdiv.
+        sub.AddMember("vertexOrderSource", "assimp_subdivider", al);
+        sub.AddMember("vertexOrderMatchesBlender", false, al);
+        sub.AddMember("vertexCountChangedByImporterPostProcess", false, al);
+        if (!binding->HasMember("postArmature")) {
+            binding->AddMember("postArmature", rapidjson::Value(rapidjson::kObjectType), al);
+        }
+        rapidjson::Value &pa = (*binding)["postArmature"];
+        if (pa.HasMember("subdivision")) {
+            pa.RemoveMember("subdivision");
+        }
+        pa.AddMember("subdivision", sub, al);
+    }
+    for (unsigned int i = 0; i < out.mNumMeshes; ++i) {
+        conv_data.meshes[out.mMeshes[i]] = tempmeshes[i];
+        const char *status = !hadBones[i] && !weightsPreserved[i] ? "not_applicable" :
+                             weightsPreserved[i]                  ? "preserved" :
+                                                                    "unresolved";
+        BlendRecordWeightTransfer(conv_data, out.mMeshes[i], orig_object, mir.modifier, status);
+    }
 
     ASSIMP_LOG_INFO("BlendModifier: Applied the `Subdivision` modifier to `",
             orig_object.id.name, "`");

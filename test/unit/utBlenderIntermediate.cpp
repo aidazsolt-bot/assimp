@@ -40,6 +40,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 #include "UnitTestPCH.h"
 #include "AssetLib/Blender/BlenderIntermediate.h"
+#include "Common/ScenePrivate.h"
 #include <assimp/camera.h>
 #include <assimp/light.h>
 #include <assimp/mesh.h>
@@ -75,4 +76,25 @@ TEST_F(BlenderIntermediateTest, ConversionData_ObjectCompareTest) {
     Blender::ObjectCompare cmp_false_because_first_is_greater_than_second;
     res = cmp_false_because_first_is_greater_than_second(&obj2, &obj1);
     EXPECT_FALSE(res);
+}
+
+TEST_F(BlenderIntermediateTest, UnboundAnimationSidecarIsAccessibleWithoutTypedAnimation) {
+    aiScene scene;
+    auto *sidecar = new aiAnimationSidecar();
+    sidecar->mNumBuffers = 1;
+    sidecar->mBuffers = new aiSidecarBuffer[1];
+    sidecar->mBuffers[0].mName.Set("sample");
+    ScenePriv(&scene)->mUnboundAnimationSidecars.push_back({ aiString("Action"), sidecar });
+
+    ASSERT_EQ(0u, scene.mNumAnimations);
+    EXPECT_TRUE(aiSceneHasAnimationSidecar(&scene));
+    ASSERT_EQ(1u, aiGetNumUnboundAnimationSidecars(&scene));
+    aiString name;
+    const aiAnimationSidecar *actual = aiGetUnboundAnimationSidecar(&scene, 0, &name);
+    ASSERT_NE(nullptr, actual);
+    EXPECT_STREQ("Action", name.C_Str());
+    ASSERT_EQ(1u, actual->mNumBuffers);
+    EXPECT_STREQ("sample", actual->mBuffers[0].mName.C_Str());
+    EXPECT_EQ(nullptr, aiGetUnboundAnimationSidecar(&scene, 1, nullptr));
+    EXPECT_EQ(0u, aiGetNumUnboundAnimationSidecars(nullptr));
 }

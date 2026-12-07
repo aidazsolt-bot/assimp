@@ -19,11 +19,8 @@ Typed BLEND animation emit helpers (Object TRS, pose, morph, mesh-cache).
 namespace Assimp {
 namespace Blender {
 
-/** Collect Object + NLA Action TRS into typed aiNodeAnim (all Object types). */
+/** Collect each Object/NLA Action's object and armature channels into one typed animation. */
 void BlendConvertObjectAnimations(std::vector<aiAnimation *> &anims, ConversionData &conv_data);
-
-/** Armature pose.bones Actions -> aiNodeAnim (existing path; NLA strip window aware). */
-void BlendConvertArmatureAnimations(std::vector<aiAnimation *> &anims, ConversionData &conv_data);
 
 /** Shape-key weight curves -> aiMeshMorphAnim (targets already on aiMesh::mAnimMeshes). */
 void BlendConvertShapeKeyAnimations(std::vector<aiAnimation *> &anims, ConversionData &conv_data);

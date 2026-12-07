@@ -1041,6 +1041,7 @@ void BlendCollectObjectDrivers(const Assimp::Blender::Object *obj, Assimp::Blend
             ConversionData::AnimPointerChannel ap;
             ap.actionName = std::string(objName ? objName : "") + "_eval_frame";
             ap.nodeName = objName ? objName : "";
+            ap.object = obj;
             ap.rnaPath = ch.rnaPath;
             ap.arrayIndex = ch.arrayIndex;
             ap.times = ch.keyTimes;
@@ -6365,6 +6366,59 @@ static void BlendPushPhysicsInv(std::vector<Assimp::Blender::ConversionData::Phy
     bag.push_back(std::move(entry));
 }
 
+/**
+ * DNA PointCache reference as authored (no decoding). `diskCache` + `path` tell the Host whether frames live
+ * in external files (`path` is the DNA string, `//` = blend relative); otherwise frames are stored in the
+ * .blend (`cachedFramesLen`). Flags are the DNA PTCACHE_* bits.
+ */
+static void BlendEmitPointCacheRef(rapidjson::Value &settings, rapidjson::Document::AllocatorType &a, const PointCache &pc) {
+    rapidjson::Value c(rapidjson::kObjectType);
+    if (pc.hasFlag) {
+        BlendJsonAddInt(c, a, "flag", pc.flag);
+        BlendJsonAddBool(c, a, "baked", (pc.flag & (1 << 0)) != 0);
+        BlendJsonAddBool(c, a, "outdated", (pc.flag & (1 << 1)) != 0);
+        BlendJsonAddBool(c, a, "simulationValid", (pc.flag & (1 << 2)) != 0);
+        BlendJsonAddBool(c, a, "diskCache", (pc.flag & (1 << 6)) != 0);
+        BlendJsonAddBool(c, a, "framesSkipped", (pc.flag & (1 << 8)) != 0);
+        BlendJsonAddBool(c, a, "external", (pc.flag & (1 << 9)) != 0);
+    }
+    if (pc.hasStartframe) {
+        BlendJsonAddInt(c, a, "startframe", pc.startframe);
+    }
+    if (pc.hasEndframe) {
+        BlendJsonAddInt(c, a, "endframe", pc.endframe);
+    }
+    if (pc.hasStep) {
+        BlendJsonAddInt(c, a, "step", pc.step);
+    }
+    if (pc.hasTotpoint) {
+        BlendJsonAddInt(c, a, "totpoint", pc.totpoint);
+    }
+    if (pc.hasIndex) {
+        BlendJsonAddInt(c, a, "index", pc.index);
+    }
+    if (pc.hasCompression) {
+        BlendJsonAddInt(c, a, "compression", pc.compression);
+    }
+    if (pc.hasName && pc.name[0] != '\0') {
+        BlendJsonAddString(c, a, "name", pc.name);
+    }
+    if (pc.hasPath && pc.path[0] != '\0') {
+        BlendJsonAddString(c, a, "path", pc.path);
+        BlendJsonAddBool(c, a, "pathBlendRelative", pc.path[0] == '/' && pc.path[1] == '/');
+    }
+    if (pc.hasCachedFramesLen) {
+        BlendJsonAddInt(c, a, "cachedFramesLen", pc.cached_frames_len);
+    }
+    if (pc.prev_name[0] != '\0') {
+        BlendJsonAddString(c, a, "prevName", pc.prev_name);
+    }
+    if (pc.info[0] != '\0') {
+        BlendJsonAddString(c, a, "info", pc.info);
+    }
+    BlendJsonAddMember(settings, a, "pointCache", std::move(c));
+}
+
 /** Collect sculpt Cloth brushes (Brush.sculpt_tool) into BLEND_physics_cloth Presence. */
 static void BlendCollectClothBrushPresence(Assimp::Blender::ConversionData &conv,
         const Assimp::Blender::Scene *scene) {
@@ -6554,6 +6608,407 @@ static void BlendBuildHierarchyIndexMap(const aiNode *node, std::unordered_map<s
     }
 }
 
+static void BlendMemCacheFromDump(rapidjson::Value &out, rapidjson::Document::AllocatorType &a, const rapidjson::Value &pc);
+
+/**
+ * PointCache reference from the generic DNA dump (same keys as BlendEmitPointCacheRef) for domains whose
+ * typed hull does not carry the PointCache list (legacy Smoke domain, Fluid domain, RigidBodyWorld).
+ */
+static void BlendPointCacheRefFromDump(rapidjson::Value &out, rapidjson::Document::AllocatorType &a, const rapidjson::Value &pc) {
+    auto intOf = [&](const char *k, int &v) {
+        if (pc.HasMember(k) && pc[k].IsInt()) {
+            v = pc[k].GetInt();
+            return true;
+        }
+        return false;
+    };
+    int v = 0;
+    if (intOf("flag", v)) {
+        BlendJsonAddInt(out, a, "flag", v);
+        BlendJsonAddBool(out, a, "baked", (v & (1 << 0)) != 0);
+        BlendJsonAddBool(out, a, "outdated", (v & (1 << 1)) != 0);
+        BlendJsonAddBool(out, a, "simulationValid", (v & (1 << 2)) != 0);
+        BlendJsonAddBool(out, a, "diskCache", (v & (1 << 6)) != 0);
+        BlendJsonAddBool(out, a, "framesSkipped", (v & (1 << 8)) != 0);
+        BlendJsonAddBool(out, a, "external", (v & (1 << 9)) != 0);
+    }
+    static const char *const kInts[] = { "startframe", "endframe", "step", "totpoint", "index", "compression" };
+    for (const char *k : kInts) {
+        if (intOf(k, v)) {
+            BlendJsonAddInt(out, a, k, v);
+        }
+    }
+    if (pc.HasMember("name") && pc["name"].IsString() && pc["name"].GetStringLength() > 0) {
+        BlendJsonAddString(out, a, "name", pc["name"].GetString());
+    }
+    if (pc.HasMember("path") && pc["path"].IsString() && pc["path"].GetStringLength() > 0) {
+        const char *path = pc["path"].GetString();
+        BlendJsonAddString(out, a, "path", path);
+        BlendJsonAddBool(out, a, "pathBlendRelative", path[0] == '/' && path[1] == '/');
+    }
+    if (intOf("cached_frames_len", v)) {
+        BlendJsonAddInt(out, a, "cachedFramesLen", v);
+    }
+    if (pc.HasMember("prev_name") && pc["prev_name"].IsString() && pc["prev_name"].GetStringLength() > 0) {
+        BlendJsonAddString(out, a, "prevName", pc["prev_name"].GetString());
+    }
+    if (pc.HasMember("info") && pc["info"].IsString() && pc["info"].GetStringLength() > 0) {
+        BlendJsonAddString(out, a, "info", pc["info"].GetString());
+    }
+    BlendMemCacheFromDump(out, a, pc);
+}
+
+/**
+ * In-blend PointCache frames (PTCacheMem) from the DNA dump: header fields as authored plus indices into the
+ * physics sidecar buffers (`aiPhysicsSidecar::mBuffers`) that hold the raw arrays. `dataTypes` bits are the
+ * DNA BPHYS_DATA_* bits; the `buffers` keys name the array of each set bit. Nothing is decoded or resampled.
+ */
+static void BlendMemCacheFromDump(rapidjson::Value &out, rapidjson::Document::AllocatorType &a, const rapidjson::Value &pc) {
+    if (!pc.HasMember("mem_cache") || !pc["mem_cache"].IsArray() || pc["mem_cache"].Empty()) {
+        return;
+    }
+    auto intOf = [](const rapidjson::Value &o, const char *k, int def) {
+        return o.HasMember(k) && o[k].IsInt() ? o[k].GetInt() : def;
+    };
+    rapidjson::Value frames(rapidjson::kArrayType);
+    for (const rapidjson::Value &m : pc["mem_cache"].GetArray()) {
+        if (!m.IsObject()) {
+            continue;
+        }
+        rapidjson::Value f(rapidjson::kObjectType);
+        BlendJsonAddInt(f, a, "frame", intOf(m, "frame", 0));
+        BlendJsonAddInt(f, a, "totpoint", intOf(m, "totpoint", 0));
+        BlendJsonAddInt(f, a, "dataTypes", intOf(m, "data_types", 0));
+        BlendJsonAddInt(f, a, "flag", intOf(m, "flag", 0));
+        if (m.HasMember("data") && m["data"].IsObject()) {
+            rapidjson::Value b(rapidjson::kObjectType);
+            for (auto it = m["data"].MemberBegin(); it != m["data"].MemberEnd(); ++it) {
+                if (it->value.IsInt()) {
+                    BlendJsonAddInt(b, a, it->name.GetString(), it->value.GetInt());
+                }
+            }
+            BlendJsonAddMember(f, a, "buffers", std::move(b));
+        }
+        if (m.HasMember("dataUnresolved") && m["dataUnresolved"].IsArray()) {
+            rapidjson::Value u(m["dataUnresolved"], a);
+            BlendJsonAddMember(f, a, "dataUnresolved", std::move(u));
+        }
+        if (m.HasMember("extradata") && m["extradata"].IsArray() && !m["extradata"].Empty()) {
+            rapidjson::Value ex(rapidjson::kArrayType);
+            for (const rapidjson::Value &x : m["extradata"].GetArray()) {
+                if (!x.IsObject()) {
+                    continue;
+                }
+                rapidjson::Value e(rapidjson::kObjectType);
+                BlendJsonAddInt(e, a, "type", intOf(x, "type", 0));
+                BlendJsonAddInt(e, a, "totdata", intOf(x, "totdata", 0));
+                if (x.HasMember("dataBuffer") && x["dataBuffer"].IsInt()) {
+                    BlendJsonAddInt(e, a, "buffer", x["dataBuffer"].GetInt());
+                } else {
+                    BlendJsonAddString(e, a, "dataStatus", "unresolved");
+                }
+                ex.PushBack(e, a);
+            }
+            BlendJsonAddMember(f, a, "extra", std::move(ex));
+        }
+        frames.PushBack(f, a);
+    }
+    rapidjson::Value mc(rapidjson::kObjectType);
+    BlendJsonAddMember(mc, a, "frames", std::move(frames));
+    BlendJsonAddMember(out, a, "memCache", std::move(mc));
+}
+
+/** Collect PointCache objects of @p v (an object or an array/nested arrays of objects). */
+static void BlendCollectDumpedPointCaches(const rapidjson::Value &v, std::vector<const rapidjson::Value *> &out) {
+    if (v.IsObject()) {
+        out.push_back(&v);
+    } else if (v.IsArray()) {
+        for (const rapidjson::Value &e : v.GetArray()) {
+            BlendCollectDumpedPointCaches(e, out);
+        }
+    }
+}
+
+/**
+ * Smoke / Fluid domains carry `ptcaches` (Fluid: one list per cache slot), the Rigid Body world carries
+ * `pointcache`/`ptcaches` (Scene.rigidbody_world, newer files under `shared`). Emitted as authored, no decoding.
+ */
+static void BlendAttachDumpedPointCaches(Assimp::Blender::ConversionData &conv) {
+    if (!conv.blendSceneDna.IsObject() || !conv.blendSceneDna.HasMember("ids")) {
+        return;
+    }
+    const rapidjson::Value &ids = conv.blendSceneDna["ids"];
+    auto attach = [&](std::vector<Assimp::Blender::ConversionData::PhysicsInvNode> &nodes) {
+        if (!ids.HasMember("OB") || !ids["OB"].IsObject()) {
+            return;
+        }
+        for (auto &node : nodes) {
+            if (!node.json.IsObject() || !ids["OB"].HasMember(node.name.c_str())) {
+                continue;
+            }
+            const rapidjson::Value &ob = ids["OB"][node.name.c_str()];
+            if (!ob.IsObject() || !ob.HasMember("modifiers") || !ob["modifiers"].IsArray()) {
+                continue;
+            }
+            for (const rapidjson::Value &m : ob["modifiers"].GetArray()) {
+                if (!m.IsObject() || !m.HasMember("domain") || !m["domain"].IsObject() || !m["domain"].HasMember("ptcaches")) {
+                    continue;
+                }
+                std::vector<const rapidjson::Value *> caches;
+                BlendCollectDumpedPointCaches(m["domain"]["ptcaches"], caches);
+                if (caches.empty()) {
+                    continue;
+                }
+                auto &na = node.json.GetAllocator();
+                if (!node.json.HasMember("settings") || !node.json["settings"].IsObject()) {
+                    node.json.RemoveMember("settings");
+                    node.json.AddMember("settings", rapidjson::Value(rapidjson::kObjectType), na);
+                }
+                rapidjson::Value arr(rapidjson::kArrayType);
+                for (const rapidjson::Value *pc : caches) {
+                    rapidjson::Value c(rapidjson::kObjectType);
+                    BlendPointCacheRefFromDump(c, na, *pc);
+                    arr.PushBack(c, na);
+                }
+                node.json["settings"].AddMember("pointCaches", arr, na);
+                break;
+            }
+        }
+    };
+    attach(conv.physicsSmokeNodes);
+    attach(conv.physicsFluidNodes);
+
+    // Rigid Body world: the cache belongs to the world, not to a single body.
+    if (conv.physicsRigidNodes.empty() || !ids.HasMember("SC") || !ids["SC"].IsObject()) {
+        return;
+    }
+    for (auto it = ids["SC"].MemberBegin(); it != ids["SC"].MemberEnd(); ++it) {
+        if (!it->value.IsObject() || !it->value.HasMember("rigidbody_world") || !it->value["rigidbody_world"].IsObject()) {
+            continue;
+        }
+        const rapidjson::Value &rbw = it->value["rigidbody_world"];
+        const rapidjson::Value *holder = &rbw;
+        if (rbw.HasMember("shared") && rbw["shared"].IsObject() &&
+                (rbw["shared"].HasMember("pointcache") || rbw["shared"].HasMember("ptcaches"))) {
+            holder = &rbw["shared"];
+        }
+        std::vector<const rapidjson::Value *> caches;
+        if (holder->HasMember("pointcache")) {
+            BlendCollectDumpedPointCaches((*holder)["pointcache"], caches);
+        } else if (holder->HasMember("ptcaches")) {
+            BlendCollectDumpedPointCaches((*holder)["ptcaches"], caches);
+        }
+        if (caches.empty()) {
+            continue;
+        }
+        conv.rigidWorldPointCache.SetObject();
+        auto &wa = conv.rigidWorldPointCache.GetAllocator();
+        BlendJsonAddString(conv.rigidWorldPointCache, wa, "source", "Scene.rigidbody_world");
+        BlendJsonAddString(conv.rigidWorldPointCache, wa, "scene", it->name.GetString());
+        if (rbw.HasMember("group") && rbw["group"].IsString()) {
+            BlendJsonAddString(conv.rigidWorldPointCache, wa, "group", rbw["group"].GetString());
+        }
+        rapidjson::Value c(rapidjson::kObjectType);
+        BlendPointCacheRefFromDump(c, wa, *caches.front());
+        conv.rigidWorldPointCache.AddMember("pointCache", c, wa);
+        break;
+    }
+}
+
+/**
+ * Cross-cutting 2: every in-blend per-frame cache states the authored timing it was recorded under
+ * (RenderData frs_sec / frs_sec_base, sfra / efra) so the Host can map cache frames to seconds.
+ */
+static void BlendStampMemCacheTiming(rapidjson::Value &v, rapidjson::Document::AllocatorType &a, const rapidjson::Value &r) {
+    if (v.IsArray()) {
+        for (rapidjson::Value &e : v.GetArray()) {
+            BlendStampMemCacheTiming(e, a, r);
+        }
+        return;
+    }
+    if (!v.IsObject()) {
+        return;
+    }
+    if (v.HasMember("memCache") && v["memCache"].IsObject() && !v["memCache"].HasMember("timing")) {
+        rapidjson::Value t(rapidjson::kObjectType);
+        for (const char *k : { "frs_sec", "frs_sec_base", "sfra", "efra" }) {
+            if (r.HasMember(k) && r[k].IsNumber()) {
+                rapidjson::Value c(r[k], a);
+                const char *name = std::strcmp(k, "frs_sec") == 0 ? "fps" : std::strcmp(k, "frs_sec_base") == 0 ? "fpsBase" :
+                                                                    std::strcmp(k, "sfra") == 0                 ? "frameStart" :
+                                                                                                                  "frameEnd";
+                BlendJsonAddMember(t, a, name, std::move(c));
+            }
+        }
+        BlendJsonAddMember(v["memCache"], a, "timing", std::move(t));
+    }
+    for (auto it = v.MemberBegin(); it != v.MemberEnd(); ++it) {
+        if (it->value.IsObject() || it->value.IsArray()) {
+            BlendStampMemCacheTiming(it->value, a, r);
+        }
+    }
+}
+
+/**
+ * Soft body / Cloth / Particle caches are typed (BlendEmitPointCacheRef); their in-blend frame arrays come from
+ * the DNA dump of the owning object.
+ */
+static void BlendAttachTypedMemCaches(Assimp::Blender::ConversionData &conv) {
+    if (!conv.blendSceneDna.IsObject() || !conv.blendSceneDna.HasMember("ids") || !conv.blendSceneDna["ids"].HasMember("OB")) {
+        return;
+    }
+    const rapidjson::Value &obs = conv.blendSceneDna["ids"]["OB"];
+    if (!obs.IsObject()) {
+        return;
+    }
+    auto target = [](Assimp::Blender::ConversionData::PhysicsInvNode &node) -> rapidjson::Value * {
+        if (!node.json.IsObject() || !node.json.HasMember("settings") || !node.json["settings"].IsObject() ||
+                !node.json["settings"].HasMember("pointCache") || !node.json["settings"]["pointCache"].IsObject()) {
+            return nullptr;
+        }
+        return &node.json["settings"]["pointCache"];
+    };
+    auto findCache = [](const rapidjson::Value &holder, const char *key) -> const rapidjson::Value * {
+        if (!holder.IsObject()) {
+            return nullptr;
+        }
+        const rapidjson::Value *h = &holder;
+        if (!h->HasMember(key) && h->HasMember("shared") && (*h)["shared"].IsObject()) {
+            h = &(*h)["shared"];
+        }
+        return h->HasMember(key) && (*h)[key].IsObject() ? &(*h)[key] : nullptr;
+    };
+    for (auto &node : conv.physicsSoftNodes) {
+        rapidjson::Value *t = target(node);
+        if (t == nullptr || !obs.HasMember(node.name.c_str()) || !obs[node.name.c_str()].IsObject() ||
+                !obs[node.name.c_str()].HasMember("soft")) {
+            continue;
+        }
+        if (const rapidjson::Value *pc = findCache(obs[node.name.c_str()]["soft"], "pointcache")) {
+            BlendMemCacheFromDump(*t, node.json.GetAllocator(), *pc);
+        }
+    }
+    for (auto &node : conv.physicsClothNodes) {
+        rapidjson::Value *t = target(node);
+        if (t == nullptr || !obs.HasMember(node.name.c_str()) || !obs[node.name.c_str()].IsObject() ||
+                !obs[node.name.c_str()].HasMember("modifiers") || !obs[node.name.c_str()]["modifiers"].IsArray()) {
+            continue;
+        }
+        for (const rapidjson::Value &m : obs[node.name.c_str()]["modifiers"].GetArray()) {
+            if (m.IsObject() && m.HasMember("_dna") && std::strcmp(m["_dna"].GetString(), "ClothModifierData") == 0) {
+                if (const rapidjson::Value *pc = findCache(m, "point_cache")) {
+                    BlendMemCacheFromDump(*t, node.json.GetAllocator(), *pc);
+                }
+                break;
+            }
+        }
+    }
+    for (auto &node : conv.physicsParticleNodes) {
+        rapidjson::Value *t = target(node);
+        if (t == nullptr || !node.json.HasMember("system") || !node.json["system"].IsString() ||
+                !obs.HasMember(node.name.c_str()) || !obs[node.name.c_str()].IsObject() ||
+                !obs[node.name.c_str()].HasMember("particlesystem") || !obs[node.name.c_str()]["particlesystem"].IsArray()) {
+            continue;
+        }
+        for (const rapidjson::Value &ps : obs[node.name.c_str()]["particlesystem"].GetArray()) {
+            if (ps.IsObject() && ps.HasMember("name") && ps["name"].IsString() &&
+                    std::strcmp(ps["name"].GetString(), node.json["system"].GetString()) == 0) {
+                if (const rapidjson::Value *pc = findCache(ps, "pointcache")) {
+                    BlendMemCacheFromDump(*t, node.json.GetAllocator(), *pc);
+                }
+                break;
+            }
+        }
+    }
+    // First scene with render settings (single-scene files are the norm; multi-scene keeps the first).
+    if (conv.blendSceneDna["ids"].HasMember("SC") && conv.blendSceneDna["ids"]["SC"].IsObject()) {
+        for (auto it = conv.blendSceneDna["ids"]["SC"].MemberBegin(); it != conv.blendSceneDna["ids"]["SC"].MemberEnd(); ++it) {
+            if (!it->value.IsObject() || !it->value.HasMember("r") || !it->value["r"].IsObject()) {
+                continue;
+            }
+            for (auto *bag : { &conv.physicsSoftNodes, &conv.physicsClothNodes, &conv.physicsParticleNodes, &conv.physicsSmokeNodes, &conv.physicsFluidNodes }) {
+                for (auto &node : *bag) {
+                    BlendStampMemCacheTiming(node.json, node.json.GetAllocator(), it->value["r"]);
+                }
+            }
+            if (conv.rigidWorldPointCache.IsObject()) {
+                BlendStampMemCacheTiming(conv.rigidWorldPointCache, conv.rigidWorldPointCache.GetAllocator(), it->value["r"]);
+            }
+            break;
+        }
+    }
+}
+
+/**
+ * 0al35 cross-cutting contract: every physics inventory node reports `status` (complete / partial / unresolved)
+ * and `unread[]` ({field, reason}) for data that exists in or next to the .blend but is not decoded
+ * (external or in-blend cache frame payloads). Authored values are never defaulted. A node that already
+ * carries its own `status` keeps it.
+ */
+static void BlendEmitPhysicsNodeStatus(rapidjson::Value &o, rapidjson::Document::AllocatorType &a, int hierarchyIndex) {
+    if (o.HasMember("status")) {
+        return;
+    }
+    rapidjson::Value unread(rapidjson::kArrayType);
+    auto add = [&](const char *field, const char *reason) {
+        rapidjson::Value e(rapidjson::kObjectType);
+        BlendJsonAddString(e, a, "field", field);
+        BlendJsonAddString(e, a, "reason", reason);
+        unread.PushBack(e, a);
+    };
+    // Sculpt cloth brush nodes are datablock Presence (index -1 by design), not hierarchy-bound.
+    if (o.HasMember("pointCache") && o["pointCache"].IsObject()) {
+        const rapidjson::Value &pc = o["pointCache"];
+        const bool disk = pc.HasMember("diskCache") && pc["diskCache"].IsBool() && pc["diskCache"].GetBool();
+        const bool hasFrames = pc.HasMember("cachedFramesLen") && pc["cachedFramesLen"].IsInt() && pc["cachedFramesLen"].GetInt() > 0;
+        if (disk) {
+            add("pointCache.frames", "external_bphys_files_not_read");
+        } else if (hasFrames && !pc.HasMember("memCache")) {
+            add("pointCache.frames", "in_blend_cache_payload_not_decoded");
+        }
+    }
+    const bool sculptBrush = o.HasMember("settings") && o["settings"].IsObject() && o["settings"].HasMember("source") &&
+                             o["settings"]["source"].IsString() && std::strcmp(o["settings"]["source"].GetString(), "Sculpt") == 0;
+    const bool unresolved = hierarchyIndex < 0 && !sculptBrush;
+    if (unresolved) {
+        add("index", "node_not_in_emitted_hierarchy");
+    }
+    if (o.HasMember("settings") && o["settings"].IsObject()) {
+        const rapidjson::Value &st = o["settings"];
+        if (st.HasMember("pointCache") && st["pointCache"].IsObject()) {
+            const rapidjson::Value &pc = st["pointCache"];
+            const bool disk = pc.HasMember("diskCache") && pc["diskCache"].IsBool() && pc["diskCache"].GetBool();
+            const bool hasFrames = pc.HasMember("cachedFramesLen") && pc["cachedFramesLen"].IsInt() && pc["cachedFramesLen"].GetInt() > 0;
+            if (disk) {
+                add("settings.pointCache.frames", "external_bphys_files_not_read");
+            } else if (hasFrames && !pc.HasMember("memCache")) {
+                add("settings.pointCache.frames", "in_blend_cache_payload_not_decoded");
+            }
+        }
+        if (st.HasMember("pointCaches") && st["pointCaches"].IsArray()) {
+            for (const rapidjson::Value &pc : st["pointCaches"].GetArray()) {
+                const bool disk = pc.IsObject() && pc.HasMember("diskCache") && pc["diskCache"].IsBool() && pc["diskCache"].GetBool();
+                const bool hasFrames = pc.IsObject() && pc.HasMember("cachedFramesLen") && pc["cachedFramesLen"].IsInt() && pc["cachedFramesLen"].GetInt() > 0;
+                if (disk) {
+                    add("settings.pointCaches.frames", "external_bphys_files_not_read");
+                } else if (hasFrames && !pc.HasMember("memCache")) {
+                    add("settings.pointCaches.frames", "in_blend_cache_payload_not_decoded");
+                }
+            }
+        }
+        if (st.HasMember("cache") && st["cache"].IsObject()) {
+            add("settings.cache.frames", "external_cache_files_not_read");
+        }
+        if (st.HasMember("cachePath")) {
+            add("settings.cachePath", "external_cache_file_not_read");
+        }
+    }
+    BlendJsonAddString(o, a, "status", unresolved ? "unresolved" : (unread.Empty() ? "complete" : "partial"));
+    if (!unread.Empty()) {
+        BlendJsonAddMember(o, a, "unread", std::move(unread));
+    }
+}
+
 static void BlendEmitPhysicsInvBag(rapidjson::Value &pjson, rapidjson::Document::AllocatorType &a,
         const char *key,
         const std::vector<Assimp::Blender::ConversionData::PhysicsInvNode> &nodes,
@@ -6574,6 +7029,7 @@ static void BlendEmitPhysicsInvBag(rapidjson::Value &pjson, rapidjson::Document:
         if (BlendJsonHasContent(node.json) && node.json.IsObject()) {
             BlendJsonMergeObject(o, a, node.json);
         }
+        BlendEmitPhysicsNodeStatus(o, a, idx);
         arr.PushBack(o, a);
     }
     {
@@ -7580,6 +8036,11 @@ static void BlendEmitModifierStackOnNode(aiNode *node, const Assimp::Blender::Ob
         const char *bagKey = nullptr;
         bool gnBlast = false;
         BlendClassifyModifierEmit(dat.type, dat.name, emitClass, bagKey, gnBlast);
+        if (dat.type == ModifierData::eModifierType_Armature &&
+                BlendElemConvertedHullIs(*cur, "ArmatureModifierData")) {
+            emitClass = "deferred";
+            bagKey = "skinning_binding";
+        }
         char typeLab[32];
         BlendModifierTypeLabel(dat.type, typeLab);
         if (count) {
@@ -7720,6 +8181,9 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
         BlendJsonAddDouble(settings, sa, "defgoal", sb.defgoal);
         BlendJsonAddDouble(settings, sa, "inspring", sb.inspring);
         BlendJsonAddDouble(settings, sa, "infrict", sb.infrict);
+        if (sb.pointcache) {
+            BlendEmitPointCacheRef(settings, sa, *sb.pointcache);
+        }
         BlendJsonAddMember(softJson, sa, "settings", std::move(settings));
         BlendPushPhysicsInv(conv.physicsSoftNodes, objName, std::move(softJson));
     }
@@ -8664,6 +9128,15 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
         } else {
             BlendJsonAddString(settings, pa, "source", "ParticleSystem");
         }
+        {
+            const PointCache *psCache = ps->pointcache.get();
+            if (psCache == nullptr && ps->hasPtcaches && ps->ptcaches.first) {
+                psCache = dynamic_cast<const PointCache *>(ps->ptcaches.first.get());
+            }
+            if (psCache != nullptr) {
+                BlendEmitPointCacheRef(settings, pa, *psCache);
+            }
+        }
         BlendJsonAddMember(partDoc, pa, "settings", std::move(settings));
         BlendPushPhysicsInv(conv.physicsParticleNodes, objName, std::move(partDoc));
 
@@ -9023,6 +9496,9 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                 cur->dna_type != nullptr &&
                 BlendElemConvertedHullIs(*(cur), "ClothModifierData")) {
             const auto *cloth = static_cast<const ClothModifierData *>(cur);
+            if (cloth->point_cache) {
+                BlendEmitPointCacheRef(settings, na, *cloth->point_cache);
+            }
             if (cloth->sim_parms) {
                 const ClothSimSettings &cs = *cloth->sim_parms;
                 BlendJsonAddDouble(settings, na, "mass", cs.mass);
@@ -9074,6 +9550,9 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                 {
                     rapidjson::Value cache(rapidjson::kObjectType);
                     BlendJsonAddString(cache, na, "directory", fluid->domain->cache_directory);
+                    BlendJsonAddBool(cache, na, "directoryBlendRelative",
+                            fluid->domain->cache_directory[0] == '/' && fluid->domain->cache_directory[1] == '/');
+                    BlendJsonAddInt(cache, na, "data_format", static_cast<int>(fluid->domain->cache_data_format));
                     BlendJsonAddInt(cache, na, "frame_start", fluid->domain->cache_frame_start);
                     BlendJsonAddInt(cache, na, "frame_end", fluid->domain->cache_frame_end);
                     BlendJsonAddInt(cache, na, "type", fluid->domain->cache_type);
@@ -9510,6 +9989,8 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
             ConversionData::AnimPointerChannel ch;
             ch.actionName = actName ? actName : "";
             ch.nodeName = objName ? objName : "";
+            ch.object = obj;
+            ch.action = act.get();
             ch.rnaPath = fc->rna_path;
             ch.arrayIndex = fc->array_index;
             ch.times.reserve(fc->bezt.size());
@@ -10757,12 +11238,30 @@ static void BlendBuildDnaDump(ConversionData &conv, const Scene &scene) {
     static const std::set<std::string> kObjMods = { "ArmatureModifierData", "HookModifierData",
         "ClothModifierData", "SoftbodyModifierData", "FluidModifierData", "CollisionModifierData",
         "ParticleSystemModifierData", "DynamicPaintModifierData", "SmokeModifierData",
-        "FluidsimModifierData", "SubsurfModifierData", "MirrorModifierData" };
+        "FluidsimModifierData", "SubsurfModifierData", "MirrorModifierData", "ExplodeModifierData",
+        "MeshCacheModifierData", "MeshSeqCacheModifierData" };
     static const std::set<std::string> kSceneFields = { "adt", "r", "physics_settings", "rigidbody_world" };
     static const std::set<std::string> kAdtOnly = { "adt" };
 
     const auto t0 = std::chrono::steady_clock::now();
     BlendDnaDumper dumper(conv.db);
+    dumper.SetBufferSink([&conv](uint64_t key, const std::string &name, unsigned numElements, unsigned numComponents,
+                                 unsigned componentType, std::vector<uint8_t> &&bytes) {
+        const auto it = conv.physicsBufferByAddress.find(key);
+        if (it != conv.physicsBufferByAddress.end()) {
+            return it->second;
+        }
+        ConversionData::PhysicsBuffer buf;
+        const int index = static_cast<int>(conv.physicsBuffers.size());
+        buf.name = "pointcache/" + std::to_string(index) + "/" + name;
+        buf.numElements = numElements;
+        buf.numComponents = numComponents;
+        buf.componentType = componentType;
+        buf.bytes = std::move(bytes);
+        conv.physicsBuffers.push_back(std::move(buf));
+        conv.physicsBufferByAddress.emplace(key, index);
+        return index;
+    });
     for (const FileBlockHead &b : conv.db.entries) {
         if (!BlendDnaDumper::IsIdBlock(b) || b.dna_index >= conv.db.dna.structures.size()) {
             continue;
@@ -11087,7 +11586,6 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
     {
         std::vector<aiAnimation *> anims;
         Assimp::Blender::BlendConvertObjectAnimations(anims, conv);
-        Assimp::Blender::BlendConvertArmatureAnimations(anims, conv);
         Assimp::Blender::BlendConvertShapeKeyAnimations(anims, conv);
         anims.insert(anims.end(), conv.pendingMeshAnims.begin(), conv.pendingMeshAnims.end());
         conv.pendingMeshAnims.clear();
@@ -11121,30 +11619,85 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
 
     // S1 mesh CustomData layers + DNA srcVert buffer (MDD / Mesh Cache bind).
     for (unsigned int mi = 0; mi < out->mNumMeshes; ++mi) {
+        // A1: Armature input. Without modifiers after the Armature modifier the emitted mesh is the input.
+        if (mi < conv.meshSidecarJson.size() && out->mMeshes[mi] != nullptr && out->mMeshes[mi]->mNumBones > 0) {
+            rapidjson::Document &jd = conv.meshSidecarJson[mi];
+            if (jd.IsObject() && jd.HasMember("BLEND_skinningBinding") && jd["BLEND_skinningBinding"].IsObject()) {
+                rapidjson::Value &bind = jd["BLEND_skinningBinding"];
+                auto &al = jd.GetAllocator();
+                if (!bind.HasMember("armatureInput") && bind.HasMember("modifierIndex") && bind["modifierIndex"].IsInt()) {
+                    const int armIdx = bind["modifierIndex"].GetInt();
+                    bool modifiersAfter = false;
+                    if (bind.HasMember("weightTransfers") && bind["weightTransfers"].IsArray()) {
+                        for (const auto &wt : bind["weightTransfers"].GetArray()) {
+                            if (wt.IsObject() && wt.HasMember("modifierIndex") && wt["modifierIndex"].IsInt() &&
+                                    wt["modifierIndex"].GetInt() > armIdx) {
+                                modifiersAfter = true;
+                            }
+                        }
+                    }
+                    rapidjson::Value ai(rapidjson::kObjectType);
+                    ai.AddMember("armatureModifierIndex", armIdx, al);
+                    ai.AddMember("space", "mesh_local", al);
+                    ai.AddMember("baseVertexCount", out->mMeshes[mi]->mNumVertices, al);
+                    if (modifiersAfter) {
+                        ai.AddMember("status", "unresolved", al);
+                        ai.AddMember("kind", "unavailable", al);
+                        ai.AddMember("reason", "modifiers after the Armature modifier changed the vertex set and no pre-Armature base is available", al);
+                    } else {
+                        ai.AddMember("status", "complete", al);
+                        ai.AddMember("kind", "emitted_mesh", al);
+                        ai.AddMember("note", "the emitted aiMesh vertices are the Armature modifier input (no topology-changing modifier after it)", al);
+                    }
+                    bind.AddMember("armatureInput", ai, al);
+                }
+            }
+        }
         const bool hasJson = mi < conv.meshSidecarJson.size() && BlendJsonHasContent(conv.meshSidecarJson[mi]);
         const bool hasSrcVert = mi < conv.meshSrcVertDna.size() && !conv.meshSrcVertDna[mi].empty();
-        if (!hasJson && !hasSrcVert) {
+        const auto extraIt = out->mMeshes[mi] != nullptr ? conv.meshExtraBuffers.find(out->mMeshes[mi]) : conv.meshExtraBuffers.end();
+        const bool hasExtra = extraIt != conv.meshExtraBuffers.end();
+        if (!hasJson && !hasSrcVert && !hasExtra) {
             continue;
         }
         auto *sc = new aiMeshSidecar();
         if (hasJson) {
             sc->mExtensionsJson = BlendDupJson(conv.meshSidecarJson[mi], sc->mExtensionsJsonLength);
         }
-        if (hasSrcVert && out->mMeshes[mi] != nullptr &&
-                conv.meshSrcVertDna[mi].size() == static_cast<size_t>(out->mMeshes[mi]->mNumVertices)) {
-            const std::vector<int32_t> &sv = conv.meshSrcVertDna[mi];
-            sc->mNumBuffers = 1;
-            sc->mBuffers = new aiSidecarBuffer[1];
-            aiSidecarBuffer &buf = sc->mBuffers[0];
-            buf.mName.Set("srcVert");
-            buf.mNumElements = static_cast<unsigned>(sv.size());
-            buf.mNumComponents = 1;
-            buf.mComponentType = static_cast<unsigned>(aiSidecarComponentType_UnsignedInt);
-            buf.mByteLength = sv.size() * sizeof(uint32_t);
-            buf.mData = new uint8_t[buf.mByteLength];
-            uint32_t *dst = reinterpret_cast<uint32_t *>(buf.mData);
-            for (size_t i = 0; i < sv.size(); ++i) {
-                dst[i] = static_cast<uint32_t>(sv[i]);
+        const bool emitSrcVert = hasSrcVert && out->mMeshes[mi] != nullptr &&
+                                 conv.meshSrcVertDna[mi].size() == static_cast<size_t>(out->mMeshes[mi]->mNumVertices);
+        const size_t numBuffers = (emitSrcVert ? 1 : 0) + (hasExtra ? extraIt->second.size() : 0);
+        if (numBuffers > 0) {
+            sc->mNumBuffers = static_cast<unsigned>(numBuffers);
+            sc->mBuffers = new aiSidecarBuffer[numBuffers];
+            size_t bi = 0;
+            if (emitSrcVert) {
+                const std::vector<int32_t> &sv = conv.meshSrcVertDna[mi];
+                aiSidecarBuffer &buf = sc->mBuffers[bi++];
+                buf.mName.Set("srcVert");
+                buf.mNumElements = static_cast<unsigned>(sv.size());
+                buf.mNumComponents = 1;
+                buf.mComponentType = static_cast<unsigned>(aiSidecarComponentType_UnsignedInt);
+                buf.mByteLength = sv.size() * sizeof(uint32_t);
+                buf.mData = new uint8_t[buf.mByteLength];
+                uint32_t *dst = reinterpret_cast<uint32_t *>(buf.mData);
+                for (size_t i = 0; i < sv.size(); ++i) {
+                    dst[i] = static_cast<uint32_t>(sv[i]);
+                }
+            }
+            if (hasExtra) {
+                for (const auto &eb : extraIt->second) {
+                    aiSidecarBuffer &buf = sc->mBuffers[bi++];
+                    buf.mName.Set(eb.name);
+                    buf.mNumElements = eb.numElements;
+                    buf.mNumComponents = eb.numComponents;
+                    buf.mComponentType = eb.componentType;
+                    buf.mByteLength = eb.bytes.size();
+                    buf.mData = new uint8_t[buf.mByteLength > 0 ? buf.mByteLength : 1];
+                    if (!eb.bytes.empty()) {
+                        std::memcpy(buf.mData, eb.bytes.data(), eb.bytes.size());
+                    }
+                }
             }
         }
         AttachMeshSidecar(out, mi, sc);
@@ -11215,11 +11768,18 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
             }
             BlendJsonAddMember(pjson, pha, "source", std::move(source));
         }
+        BlendAttachDumpedPointCaches(conv);
+        BlendAttachTypedMemCaches(conv);
         BlendEmitPhysicsInvBag(pjson, pha, "BLEND_physics_softbody", conv.physicsSoftNodes, nameToIndex);
         BlendEmitPhysicsInvBag(pjson, pha, "BLEND_physics_cloth", conv.physicsClothNodes, nameToIndex);
         BlendEmitPhysicsInvBag(pjson, pha, "BLEND_physics_fluid", conv.physicsFluidNodes, nameToIndex);
         BlendEmitPhysicsInvBag(pjson, pha, "BLEND_physics_smoke", conv.physicsSmokeNodes, nameToIndex);
         BlendEmitPhysicsInvBag(pjson, pha, "BLEND_physics_rigidbody", conv.physicsRigidNodes, nameToIndex);
+        if (conv.rigidWorldPointCache.IsObject() && pjson.HasMember("BLEND_physics_rigidbody")) {
+            rapidjson::Value world(conv.rigidWorldPointCache, pha);
+            BlendEmitPhysicsNodeStatus(world, pha, 0);
+            pjson["BLEND_physics_rigidbody"].AddMember("world", world, pha);
+        }
         BlendEmitPhysicsInvBag(pjson, pha, "BLEND_physics_particles", conv.physicsParticleNodes, nameToIndex);
         BlendEmitPhysicsInvBag(pjson, pha, "BLEND_physics_constraints", conv.physicsJointNodes, nameToIndex);
         BlendEmitPhysicsInvBag(pjson, pha, "BLEND_physics_blast", conv.physicsBlastNodes, nameToIndex);
@@ -11455,6 +12015,21 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         }
         auto *psc = new aiPhysicsSidecar();
         psc->mExtensionsJson = BlendDupJson(pjson, psc->mExtensionsJsonLength);
+        if (!conv.physicsBuffers.empty()) {
+            psc->mNumBuffers = static_cast<unsigned int>(conv.physicsBuffers.size());
+            psc->mBuffers = new aiSidecarBuffer[psc->mNumBuffers];
+            for (unsigned int i = 0; i < psc->mNumBuffers; ++i) {
+                const ConversionData::PhysicsBuffer &src = conv.physicsBuffers[i];
+                aiSidecarBuffer &dst = psc->mBuffers[i];
+                dst.mName.Set(src.name);
+                dst.mNumElements = src.numElements;
+                dst.mNumComponents = src.numComponents;
+                dst.mComponentType = src.componentType;
+                dst.mByteLength = src.bytes.size();
+                dst.mData = new uint8_t[dst.mByteLength];
+                std::memcpy(dst.mData, src.bytes.data(), dst.mByteLength);
+            }
+        }
         AttachPhysicsSidecar(out, psc);
     }
 
@@ -11471,40 +12046,46 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         }
     };
     if (!conv.animPointerChannels.empty()) {
-        std::map<std::string, std::vector<size_t>> byAction;
+        struct PointerGroup {
+            std::string actionName;
+            const Object *object;
+            const bAction *action;
+            std::vector<size_t> channels;
+        };
+        std::vector<PointerGroup> groups;
         for (size_t ci = 0; ci < conv.animPointerChannels.size(); ++ci) {
-            const std::string &an = conv.animPointerChannels[ci].actionName;
-            byAction[an.empty() ? std::string("Action") : an].push_back(ci);
-        }
-        const unsigned baseAnim = out->mNumAnimations;
-        const unsigned addCount = static_cast<unsigned>(byAction.size());
-        aiAnimation **newAnims = new aiAnimation *[baseAnim + addCount];
-        for (unsigned i = 0; i < baseAnim; ++i) {
-            newAnims[i] = out->mAnimations[i];
-        }
-        if (out->mAnimations) {
-            delete[] out->mAnimations;
-        }
-        out->mAnimations = newAnims;
-        out->mNumAnimations = baseAnim + addCount;
-        unsigned aidx = baseAnim;
-        for (const auto &kv : byAction) {
-            const std::vector<size_t> &chs = kv.second;
-            aiAnimation *anim = new aiAnimation();
-            anim->mName.Set(kv.first);
-            if (haveFps) {
-                anim->mTicksPerSecond = fps;
+            const auto &channel = conv.animPointerChannels[ci];
+            const std::string name = channel.actionName.empty() ? "Action" : channel.actionName;
+            auto group = std::find_if(groups.begin(), groups.end(), [&](const PointerGroup &g) {
+                return g.object == channel.object && g.action == channel.action && g.actionName == name;
+            });
+            if (group == groups.end()) {
+                groups.push_back({ name, channel.object, channel.action, {} });
+                group = groups.end() - 1;
             }
-            anim->mNumChannels = 0;
-            anim->mChannels = nullptr;
-            double tmax = 0.0;
-            for (size_t ci : chs) {
-                for (float tt : conv.animPointerChannels[ci].times) {
-                    tmax = std::max(tmax, static_cast<double>(tt));
+            group->channels.push_back(ci);
+        }
+        for (const PointerGroup &group : groups) {
+            const std::vector<size_t> &chs = group.channels;
+            const aiAnimation *matched = nullptr;
+            unsigned matches = 0;
+            if (group.action != nullptr) {
+                for (const auto &source : conv.typedActionSources) {
+                    if (source.object == group.object && source.action == group.action) {
+                        matched = source.animation;
+                        ++matches;
+                    }
                 }
             }
-            anim->mDuration = tmax;
-            out->mAnimations[aidx] = anim;
+            unsigned aidx = out->mNumAnimations;
+            if (matches == 1) {
+                for (unsigned i = 0; i < out->mNumAnimations; ++i) {
+                    if (out->mAnimations[i] == matched) {
+                        aidx = i;
+                        break;
+                    }
+                }
+            }
 
             const unsigned nBuf = static_cast<unsigned>(chs.size() * 2u);
             auto *asc = new aiAnimationSidecar();
@@ -11519,7 +12100,7 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
                 BlendJsonAddMember(ajson, aa, "source", std::move(source));
             }
             rapidjson::Value pointer(rapidjson::kObjectType);
-            BlendJsonAddString(pointer, aa, "action", kv.first);
+            BlendJsonAddString(pointer, aa, "action", group.actionName);
             rapidjson::Value channels(rapidjson::kArrayType);
             for (size_t i = 0; i < chs.size(); ++i) {
                 const auto &ch = conv.animPointerChannels[chs[i]];
@@ -11544,8 +12125,80 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
             BlendJsonAddMember(pointer, aa, "channels", std::move(channels));
             BlendJsonAddMember(ajson, aa, "BLEND_animation_pointer", std::move(pointer));
             asc->mExtensionsJson = BlendDupJson(ajson, asc->mExtensionsJsonLength);
+            if (aidx < out->mNumAnimations) {
+                AttachAnimationSidecar(out, aidx, asc);
+            } else {
+                AttachUnboundAnimationSidecar(out, aiString(group.actionName), asc);
+            }
+        }
+    }
+    // A5 Action identity: every typed Action animation states where its Action is referenced
+    // (active slot, NLA strip, stash track) so Hosts can play exactly one clip per Action.
+    for (const auto &source : conv.typedActionSources) {
+        unsigned aidx = out->mNumAnimations;
+        for (unsigned i = 0; i < out->mNumAnimations; ++i) {
+            if (out->mAnimations[i] == source.animation) {
+                aidx = i;
+                break;
+            }
+        }
+        if (aidx >= out->mNumAnimations || source.action == nullptr || source.object == nullptr) {
+            continue;
+        }
+        rapidjson::Document ajson;
+        auto *existing = const_cast<aiAnimationSidecar *>(aiGetAnimationSidecar(out, aidx));
+        if (existing != nullptr && existing->mExtensionsJson != nullptr) {
+            ajson.Parse(existing->mExtensionsJson, existing->mExtensionsJsonLength);
+        }
+        if (!ajson.IsObject()) {
+            ajson = BlendJsonNewObject();
+            auto &sa = ajson.GetAllocator();
+            BlendJsonAddInt(ajson, sa, "schemaVersion", 1);
+            rapidjson::Value src(rapidjson::kObjectType);
+            BlendJsonAddString(src, sa, "format", "blend");
+            BlendJsonAddMember(ajson, sa, "source", std::move(src));
+        }
+        auto &aa = ajson.GetAllocator();
+        rapidjson::Value identity(rapidjson::kObjectType);
+        BlendJsonAddString(identity, aa, "action", source.action->id.name + 2);
+        BlendJsonAddString(identity, aa, "ownerObject", source.object->id.name + 2);
+        bool isActive = false;
+        rapidjson::Value occurrences(rapidjson::kArrayType);
+        for (const auto &occ : source.occurrences) {
+            rapidjson::Value o(rapidjson::kObjectType);
+            BlendJsonAddString(o, aa, "source", occ.source);
+            if (occ.source == "active") {
+                isActive = true;
+            } else {
+                BlendJsonAddString(o, aa, "trackName", occ.trackName);
+                BlendJsonAddString(o, aa, "stripName", occ.stripName);
+                BlendJsonAddInt(o, aa, "trackIndex", occ.trackIndex);
+                if (occ.hasTrackFlag) {
+                    BlendJsonAddInt(o, aa, "trackFlag", occ.trackFlag);
+                }
+                if (occ.hasStripFlag) {
+                    BlendJsonAddInt(o, aa, "stripFlag", occ.stripFlag);
+                }
+                BlendJsonAddDouble(o, aa, "stripStart", occ.stripStart);
+                BlendJsonAddDouble(o, aa, "stripEnd", occ.stripEnd);
+                BlendJsonAddDouble(o, aa, "repeat", occ.repeat);
+                BlendJsonAddDouble(o, aa, "scale", occ.scale);
+            }
+            BlendJsonAddDouble(o, aa, "influence", occ.influence);
+            BlendJsonAddInt(o, aa, "blendMode", occ.blendMode);
+            BlendJsonAddInt(o, aa, "extendMode", occ.extendMode);
+            occurrences.PushBack(o, aa);
+        }
+        BlendJsonAddBool(identity, aa, "isActiveAction", isActive);
+        BlendJsonAddMember(identity, aa, "occurrences", std::move(occurrences));
+        BlendJsonAddMember(ajson, aa, "BLEND_actionIdentity", std::move(identity));
+        if (existing != nullptr) {
+            delete[] existing->mExtensionsJson;
+            existing->mExtensionsJson = BlendDupJson(ajson, existing->mExtensionsJsonLength);
+        } else {
+            auto *asc = new aiAnimationSidecar();
+            asc->mExtensionsJson = BlendDupJson(ajson, asc->mExtensionsJsonLength);
             AttachAnimationSidecar(out, aidx, asc);
-            ++aidx;
         }
     }
     if (!conv.driverChannels.empty()) {
@@ -11555,26 +12208,6 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
             const std::string &on = conv.driverChannels[ci].ownerName;
             byOwner[on.empty() ? std::string("_") : on].push_back(ci);
         }
-        const unsigned baseAnim = out->mNumAnimations;
-        aiAnimation **newAnims = new aiAnimation *[baseAnim + 1u];
-        for (unsigned i = 0; i < baseAnim; ++i) {
-            newAnims[i] = out->mAnimations[i];
-        }
-        if (out->mAnimations) {
-            delete[] out->mAnimations;
-        }
-        out->mAnimations = newAnims;
-        out->mNumAnimations = baseAnim + 1u;
-        aiAnimation *anim = new aiAnimation();
-        anim->mName.Set("BLEND_drivers");
-        if (haveFps) {
-            anim->mTicksPerSecond = fps;
-        }
-        anim->mNumChannels = 0;
-        anim->mChannels = nullptr;
-        anim->mDuration = 0.0;
-        out->mAnimations[baseAnim] = anim;
-
         // Optional key buffers for driver generator FCurves.
         size_t nKeyPairs = 0;
         for (const auto &ch : conv.driverChannels) {
@@ -11702,7 +12335,7 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         BlendJsonAddMember(bag, aa, "owners", std::move(owners));
         BlendJsonAddMember(ajson, aa, "BLEND_drivers", std::move(bag));
         asc->mExtensionsJson = BlendDupJson(ajson, asc->mExtensionsJsonLength);
-        AttachAnimationSidecar(out, baseAnim, asc);
+        AttachUnboundAnimationSidecar(out, aiString("BLEND_drivers"), asc);
     }
 
     // Scene DNA already loaded: active camera / world (Presence - no invent).
@@ -13193,10 +13826,10 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
             if (mi < conv_data.meshSrcVertDna.size()) {
                 map.assign(conv_data.meshSrcVertDna[mi].begin(), conv_data.meshSrcVertDna[mi].end());
             }
+            Assimp::Blender::BlendAttachMeshBones(sub, *obj, *mesh, conv_data, map);
             if (map.empty()) {
                 continue;
             }
-            Assimp::Blender::BlendAttachMeshBones(sub, *obj, *mesh, conv_data, map);
             Assimp::Blender::BlendAttachShapeKeyTargets(sub, obj, *mesh, map, conv_data);
         }
     }

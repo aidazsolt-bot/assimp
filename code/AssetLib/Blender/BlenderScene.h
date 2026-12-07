@@ -1666,7 +1666,11 @@ struct PartDeflect final : ElemBase {
 };
 
 /** Subset of DNA SoftBody (Object.soft). */
+struct PointCache;
+
 struct SoftBody final : ElemBase {
+    /** DNA SoftBody.pointcache (shared PointCache). */
+    std::shared_ptr<PointCache> pointcache WARN;
     float nodemass WARN;
     float grav WARN;
     float mediafrict WARN;
@@ -1808,6 +1812,8 @@ struct ClothSimSettings final : ElemBase {
 /** Cloth modifier with sim settings pointer (specialized vs Generic hull). */
 struct ClothModifierData final : SharedModifierData {
     std::shared_ptr<ClothSimSettings> sim_parms;
+    /** DNA ClothModifierData.point_cache. */
+    std::shared_ptr<PointCache> point_cache;
 };
 
 /**
@@ -2362,6 +2368,10 @@ struct PointCache final : ElemBase {
     short compression WARN;
     char name[64] WARN;
     char path[1024] WARN;
+    char prev_name[64] WARN;
+    char info[64] WARN;
+    int cached_frames_len WARN;
+    bool hasCachedFramesLen WARN;
     bool hasFlag WARN;
     bool hasStep WARN;
     bool hasStartframe WARN;
@@ -2381,6 +2391,8 @@ struct PointCache final : ElemBase {
             totpoint(0),
             index(0),
             compression(0),
+            cached_frames_len(0),
+            hasCachedFramesLen(false),
             hasFlag(false),
             hasStep(false),
             hasStartframe(false),
@@ -2392,6 +2404,8 @@ struct PointCache final : ElemBase {
             hasPath(false) {
         name[0] = '\0';
         path[0] = '\0';
+        prev_name[0] = '\0';
+        info[0] = '\0';
     }
 };
 
@@ -2471,13 +2485,19 @@ struct SubsurfModifierData final : SharedModifierData {
 
     enum Flags {
         // some omitted
-        FLAGS_SubsurfUV = 1 << 3
+        FLAGS_SubsurfUV = 1 << 3,
+        FLAGS_UseCrease = 1 << 4,
+        FLAGS_UseCustomNormals = 1 << 5
     };
 
     short subdivType WARN;
     short levels FAIL;
     short renderLevels;
     short flags;
+    /** -1 = member not present in the file's SDNA. */
+    short uv_smooth = -1;
+    short quality = -1;
+    short boundary_smooth = -1;
 };
 
 // -------------------------------------------------------------------------------
@@ -3662,13 +3682,35 @@ struct NlaStrip final : ElemBase {
     float actstart WARN;
     float actend WARN;
     float scale WARN;
+    float influence WARN;
+    float strip_time WARN;
+    float repeat WARN;
+    float blendin WARN;
+    float blendout WARN;
+    int blendmode WARN;
+    int extendmode WARN;
+    int type WARN;
+    int flag WARN;
+    int action_slot_handle WARN;
+    bool hasFlag;
 
     NlaStrip() :
             start(0.f),
             end(0.f),
             actstart(0.f),
             actend(0.f),
-            scale(1.f) {
+            scale(1.f),
+            influence(0.f),
+            strip_time(0.f),
+            repeat(1.f),
+            blendin(0.f),
+            blendout(0.f),
+            blendmode(0),
+            extendmode(0),
+            type(0),
+            flag(0),
+            action_slot_handle(0),
+            hasFlag(false) {
         memset(name, 0, sizeof name);
     }
 };
@@ -3678,8 +3720,14 @@ struct NlaTrack final : ElemBase {
     std::shared_ptr<ElemBase> next WARN;
     ListBase strips;
     char name[64];
+    int flag WARN;
+    int index WARN;
+    bool hasFlag;
 
-    NlaTrack() {
+    NlaTrack() :
+            flag(0),
+            index(0),
+            hasFlag(false) {
         memset(name, 0, sizeof name);
     }
 };
@@ -3689,6 +3737,18 @@ struct AnimData final : ElemBase {
     std::shared_ptr<bAction> action;
     ListBase nla_tracks;
     ListBase drivers; // FCurve list with ChannelDriver (separate from Action)
+    int flag WARN;
+    int act_blendmode WARN;
+    int act_extendmode WARN;
+    float act_influence WARN;
+    int slot_handle WARN;
+
+    AnimData() :
+            flag(0),
+            act_blendmode(0),
+            act_extendmode(0),
+            act_influence(0.f),
+            slot_handle(0) {}
 };
 
 } // namespace Assimp::Blender

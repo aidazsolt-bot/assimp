@@ -182,6 +182,20 @@ TEST(utBlenderImporter, importMirroredCube_252) {
     ASSERT_NE(nullptr, scene);
     // DNA Mirror modifier -> empty Modifier:* inventory child on the owning object.
     ASSERT_TRUE(BlendNodeTreeHasNamePrefix(scene->mRootNode, "Modifier:"));
+    ASSERT_GE(scene->mNumMeshes, 2u);
+    unsigned mirroredMeshes = 0;
+    for (unsigned int i = 0; i < scene->mNumMeshes; ++i) {
+        const aiMeshSidecar *sidecar = aiGetMeshSidecar(scene, i);
+        ASSERT_NE(nullptr, sidecar);
+        ASSERT_NE(nullptr, sidecar->mExtensionsJson);
+        EXPECT_NE(nullptr, std::strstr(sidecar->mExtensionsJson, "\"bindingStatus\":\"no_armature_modifier\""));
+        if (std::strstr(sidecar->mExtensionsJson, "\"modifierName\":\"Mirror\"")) {
+            ++mirroredMeshes;
+            EXPECT_NE(nullptr, std::strstr(sidecar->mExtensionsJson, "\"status\":\"not_applicable\""));
+        }
+        EXPECT_EQ(0u, scene->mMeshes[i]->mNumBones);
+    }
+    EXPECT_EQ(2u, mirroredMeshes);
 }
 
 TEST(utBlenderImporter, importNoisyTexturedCube_VoronoiGlob_248) {
@@ -369,6 +383,16 @@ TEST_F(utBlenderImporterExporter, importBlendWithSubdivisionSurface) {
     EXPECT_NE(nullptr, scene);
     EXPECT_EQ(scene->mNumMeshes, 2u);
     EXPECT_EQ(scene->mMeshes[0]->mNumVertices, scene->mMeshes[1]->mNumVertices);
+    bool sawSubdivisionTransfer = false;
+    for (unsigned int i = 0; i < scene->mNumMeshes; ++i) {
+        const aiMeshSidecar *sidecar = aiGetMeshSidecar(scene, i);
+        if (sidecar != nullptr && sidecar->mExtensionsJson != nullptr &&
+                std::strstr(sidecar->mExtensionsJson, "\"modifierName\":\"Subsurf\"")) {
+            sawSubdivisionTransfer = true;
+            EXPECT_NE(nullptr, std::strstr(sidecar->mExtensionsJson, "\"status\":\"not_applicable\""));
+        }
+    }
+    EXPECT_TRUE(sawSubdivisionTransfer);
 
     SpatialSort spatialSortVertices0;
     spatialSortVertices0.Fill(scene->mMeshes[0]->mVertices, scene->mMeshes[0]->mNumVertices, sizeof(aiVector3D), true);
@@ -426,6 +450,9 @@ TEST(utBlenderImporter, categorySidecarsS1toS8Test) {
     ASSERT_NE(nullptr, meshSc);
     ASSERT_NE(nullptr, meshSc->mExtensionsJson);
     EXPECT_NE(nullptr, std::strstr(meshSc->mExtensionsJson, "customDataLayers"));
+    EXPECT_NE(nullptr, std::strstr(meshSc->mExtensionsJson, "\"BLEND_skinningBinding\""));
+    EXPECT_NE(nullptr, std::strstr(meshSc->mExtensionsJson, "\"bindingStatus\":\"no_armature_modifier\""));
+    EXPECT_NE(nullptr, std::strstr(meshSc->mExtensionsJson, "\"armatureModifierCount\":0"));
 
     // S3 material bag
     EXPECT_NE(0, aiSceneHasMaterialSidecar(scene));

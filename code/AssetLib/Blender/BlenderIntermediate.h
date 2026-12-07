@@ -47,9 +47,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define INCLUDED_AI_BLEND_INTERMEDIATE_H
 
 #include "BlenderDNA.h"
+#include "BlenderJsonEmit.h"
 #include "BlenderLoader.h"
 #include "BlenderScene.h"
-#include "BlenderJsonEmit.h"
 #include <assimp/anim.h>
 #include <assimp/camera.h>
 #include <assimp/light.h>
@@ -285,6 +285,15 @@ struct ConversionData {
 
     // Parallel to meshes[]: CustomData/primvar JSON for aiMeshSidecar (S1).
     std::vector<rapidjson::Document> meshSidecarJson;
+    /** Extra typed sidecar buffers keyed by the final aiMesh (survives mesh replacement). */
+    struct MeshExtraBuffer {
+        std::string name;
+        unsigned int numElements{ 0 };
+        unsigned int numComponents{ 1 };
+        unsigned int componentType{ 0 };
+        std::vector<uint8_t> bytes;
+    };
+    std::unordered_map<const aiMesh *, std::vector<MeshExtraBuffer>> meshExtraBuffers;
     /** Parallel to meshes[]: Assimp-vert -> DNA totvert index (C14/MDD bind). Empty if unresolved. */
     std::vector<std::vector<int32_t>> meshSrcVertDna;
 
@@ -303,6 +312,18 @@ struct ConversionData {
     std::vector<PhysicsInvNode> physicsFluidNodes;
     std::vector<PhysicsInvNode> physicsSmokeNodes;
     std::vector<PhysicsInvNode> physicsRigidNodes;
+    /** Binary payloads authored in the .blend and referenced from physics JSON by index (PointCache frame arrays). */
+    struct PhysicsBuffer {
+        std::string name;
+        unsigned int numElements{ 0 };
+        unsigned int numComponents{ 1 };
+        unsigned int componentType{ 0 };
+        std::vector<uint8_t> bytes;
+    };
+    std::vector<PhysicsBuffer> physicsBuffers;
+    std::unordered_map<uint64_t, int> physicsBufferByAddress;
+    /** Rigid Body world Presence (Scene.rigidbody_world: group + PointCache reference); empty object when absent. */
+    rapidjson::Document rigidWorldPointCache;
     std::vector<PhysicsInvNode> physicsParticleNodes;
     std::vector<PhysicsInvNode> physicsJointNodes;
     std::vector<PhysicsInvNode> physicsBlastNodes;
@@ -319,12 +340,39 @@ struct ConversionData {
     struct AnimPointerChannel {
         std::string actionName;
         std::string nodeName;
+        const Object *object = nullptr;
+        const bAction *action = nullptr;
         std::string rnaPath;
         int arrayIndex{ 0 };
         std::vector<float> times;
         std::vector<float> values;
     };
     std::vector<AnimPointerChannel> animPointerChannels;
+    /** One place an Action is referenced from an object's AnimData (active slot or NLA strip). */
+    struct ActionOccurrence {
+        std::string source; // "active" | "nla_strip"
+        std::string trackName;
+        std::string stripName;
+        int trackIndex{ -1 };
+        int trackFlag{ 0 };
+        int stripFlag{ 0 };
+        bool hasTrackFlag{ false };
+        bool hasStripFlag{ false };
+        float stripStart{ 0.f };
+        float stripEnd{ 0.f };
+        float influence{ 0.f };
+        int blendMode{ 0 };
+        int extendMode{ 0 };
+        float repeat{ 1.f };
+        float scale{ 1.f };
+    };
+    struct TypedActionSource {
+        const Object *object;
+        const bAction *action;
+        const aiAnimation *animation;
+        std::vector<ActionOccurrence> occurrences;
+    };
+    std::vector<TypedActionSource> typedActionSources;
     /** DNA Drivers (AnimData.drivers / ChannelDriver) for Animation sidecar. */
     struct DriverTargetEmit {
         std::string idCode;

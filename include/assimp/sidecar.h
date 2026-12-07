@@ -304,7 +304,7 @@ private:
 };
 
 /**
- * @brief Non-zero if the scene carries any animation sidecar data.
+ * @brief Non-zero if the scene carries attached or unbound animation sidecars.
  */
 ASSIMP_API int aiSceneHasAnimationSidecar(const C_STRUCT aiScene *pScene);
 
@@ -319,6 +319,19 @@ ASSIMP_API const C_STRUCT aiAnimationSidecar *aiGetAnimationSidecar(
         unsigned int animationIndex);
 
 /**
+ * Sidecars for source animation data that has no typed aiAnimation.
+ * The name and sidecar remain owned by the scene and share its lifetime.
+ */
+ASSIMP_API unsigned int aiGetNumUnboundAnimationSidecars(const C_STRUCT aiScene *pScene);
+
+/**
+ * @brief Get an unbound sidecar and, optionally, copy its source animation name.
+ * Returns nullptr for an invalid index.
+ */
+ASSIMP_API const C_STRUCT aiAnimationSidecar *aiGetUnboundAnimationSidecar(
+        const C_STRUCT aiScene *pScene, unsigned int index, C_STRUCT aiString *name);
+
+/**
  * Scene-level physics sidecar (KHR_implicit_shapes + KHR_physics_rigid_bodies).
  *
  * Assimp does not simulate - host resolves JSON and steps a solver.
@@ -330,15 +343,26 @@ struct aiPhysicsSidecar {
     /** Byte length of mExtensionsJson excluding trailing NUL (0 if nullptr). */
     size_t mExtensionsJsonLength;
 
+    /** Number of binary buffers (authored in-blend PointCache frame arrays); JSON refers to them by index. */
+    unsigned int mNumBuffers;
+
+    /** Array of mNumBuffers buffers (owned). */
+    aiSidecarBuffer *mBuffers;
+
 #ifdef __cplusplus
     aiPhysicsSidecar() AI_NO_EXCEPT
             : mExtensionsJson(nullptr),
-              mExtensionsJsonLength(0) {}
+              mExtensionsJsonLength(0),
+              mNumBuffers(0),
+              mBuffers(nullptr) {}
 
     ~aiPhysicsSidecar() {
         delete[] mExtensionsJson;
         mExtensionsJson = nullptr;
         mExtensionsJsonLength = 0;
+        delete[] mBuffers;
+        mBuffers = nullptr;
+        mNumBuffers = 0;
     }
 
 private:
@@ -417,6 +441,9 @@ void AttachMaterialSidecar(aiScene *scene, unsigned int materialIndex, aiMateria
 
 /** Attach ownership of @p sidecar for @p animationIndex (importer use). Takes ownership. */
 void AttachAnimationSidecar(aiScene *scene, unsigned int animationIndex, aiAnimationSidecar *sidecar);
+
+/** Attach a sidecar that has no corresponding typed animation. Takes ownership. */
+void AttachUnboundAnimationSidecar(aiScene *scene, const aiString &name, aiAnimationSidecar *sidecar);
 
 /** Attach ownership of scene physics sidecar (importer use). Takes ownership. */
 void AttachPhysicsSidecar(aiScene *scene, aiPhysicsSidecar *sidecar);

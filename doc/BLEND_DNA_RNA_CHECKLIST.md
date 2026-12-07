@@ -2,18 +2,42 @@
 
 **Source (DNA):** blender.git `source/blender/makesdna/DNA_*` (this machine).
 **SDNA:** the on-disk struct dictionary inside each `.blend` (names may be pre-rename; Arris maps `Lamp`↔`Light`).
-**RNA:** `bpy.types.*` / versioning — same datablocks with renamed members and IDProp groups (`cycles`, `cycles_curves`, …).
+**RNA:** `bpy.types.*` / versioning - same datablocks with renamed members and IDProp groups (`cycles`, `cycles_curves`, …).
 **Arris:** `feature/blend-sidecar` Convert hull + emit. Unread key = omit (not `0`).
 **Host columns:** fill later per Look / pipeline. Empty cell = not recorded.
-Same file: Assimp `doc/BLEND_DNA_RNA_CHECKLIST.md` and Host `docs/BLEND_DNA_RNA_CHECKLIST.md`.
+**Rev:** 2026-12-07 — 0al34/0al35 delivery notes (§2 PointCache, §10); 2026-12-05 — omit semantics + Host consume + documented invent exceptions (this Host copy).
+
+Same file twin: Assimp `doc/BLEND_DNA_RNA_CHECKLIST.md` (sync in an Arris session; Host agents do not edit Assimp trees).
 
 Generated from blender DNA headers + Arris `Structure::Convert<*>` / `ReadField`/`Get("…")`.
 Not a dump of every `bpy.types` RNA property (thousands). Field-level tables cover render-critical DNA;
 full struct catalog is by DNA header. Editor DNA (`wm*`, `Screen`, `Space*`, `Theme*`) is **N/A**.
 Depsgraph (RNA + intern + Dupli/pathcache) and RNA/DNA defaults are in §8–§9.
-Depsgraph (RNA + intern + Dupli/pathcache) and RNA/DNA defaults are in §8–§9.
-Depsgraph (RNA + intern + Dupli/pathcache) and RNA/DNA defaults are in §8–§9.
-Depsgraph (RNA + intern + Dupli/pathcache) and RNA/DNA defaults are in §8–§9.
+Omit / Host consume policy: **§0** (and §9.5 exceptions).
+
+## 0. Omit semantics (0al20) — what missing emit means
+
+When Arris **does not emit** a sidecar/typed key, that is **not** permission to apply Blender RNA/DNA defaults on Host.
+
+Omit means **exactly one** of:
+
+| Case | Meaning | Who acts |
+|------|---------|----------|
+| **A — not in this `.blend`** | SDNA member / IDProp key / pointer truly absent for this file version (or authored empty). There is no authored value to deliver. | Correct omit. Host leaves `have*`/`has*` false. |
+| **B — DNA/IDProp unread by Arris** | Value exists in blender DNA/IDProp (or after versioning) but Convert/emit path is missing or incomplete. | Arris gap → `docs/ASSIMP_REQUEST_*.md` + bpy/DNA probe. Host still must **not** invent. |
+
+**Never means:** "Blender would use RNA default X, so Host/Cycles/shade may invent X as Presence."
+
+**Authored zero:** emit `0` / `false` only when the SDNA/IDProp **key** was Present. Unread ≠ `0`.
+
+**Diagnose order:** native bpy / DNA / IDProp → Sidecar key?  
+- DNA/key absent → case A.  
+- DNA/key Present, bag omit → case B (request doc).  
+- Bag Present → Host wire (`have*` / skip / Look pack).
+
+**Host consume (default):** gate on Presence (`have*` / `has*` / omit). Do not fill RNA defaults (`rad_scale=0.01`, `ribbons`, subdiv `2`, IOR `1.5`, FPS `24`, …). Engine socket defaults when unread are runtime behavior, not authored Presence.
+
+**Exception — explicit user order only:** invent / Host overwrite / RNA-ish fallback is allowed **only** when the user orders it **in that turn**. Then it **must** be recorded in **§9.5** (what, why, where in Host, date). Undocumented invents stay forbidden (`no-invent-hardcode-fallbacks`).
 
 ## Legend
 
@@ -25,11 +49,11 @@ Depsgraph (RNA + intern + Dupli/pathcache) and RNA/DNA defaults are in §8–§9
 | `marker` | empty `Modifier:*` / `ParticleSystem:*` child |
 | `read` | DNA field decoded into Convert hull |
 | `partial` | some fields / inventory only |
-| `unread` | no Convert or not emitted |
+| `unread` | Arris has no Convert for this member, **or** Convert exists but key was not Present → no emit (see §0 case A/B) |
 | `N/A` | editor/UI; not a render import |
 | `—` | DNA member not in Arris Convert |
-| `omit` | DNA/RNA default exists in Blender; Arris does not emit it when key unread |
-| `unread (eval)` | Depsgraph/Dupli/pathcache runtime product |
+| `omit` | Key not emitted. See §0: either absent in this `.blend` (A) or Arris DNA path not wired (B). **Not** "emit RNA default". |
+| `unread (eval)` | Depsgraph/Dupli/pathcache runtime product (Assimp does not run Depsgraph) |
 
 Unread ≠ `0`. Authored `0`/`false` only when the SDNA/IDProp **key** is Present (0al20).
 
@@ -951,13 +975,16 @@ DNA members in `DNA_pointcache_types.h`: **21**. Arris Convert `PointCache`: **y
 | `compression` | read |  |  |  |  |  |  |  |  |  |
 | `_pad0` | — |  |  |  |  |  |  |  |  |  |
 | `name` | read |  |  |  |  |  |  |  |  |  |
-| `prev_name` | — |  |  |  |  |  |  |  |  |  |
-| `info` | — |  |  |  |  |  |  |  |  |  |
+| `prev_name` | read |  |  |  |  |  |  |  |  |  |
+| `info` | read |  |  |  |  |  |  |  |  |  |
 | `path` | read |  |  |  |  |  |  |  |  |  |
 | `cached_frames` | — |  |  |  |  |  |  |  |  |  |
-| `cached_frames_len` | — |  |  |  |  |  |  |  |  |  |
+| `cached_frames_len` | read |  |  |  |  |  |  |  |  |  |
 | `_pad1` | — |  |  |  |  |  |  |  |  |  |
 | `mem_cache` | — |  |  |  |  |  |  |  |  |  |
+
+**Emit (2026-12-07):** `settings.pointCaches[]` on Smoke/Fluid domain nodes and `BLEND_physics_rigidbody.world.pointCache` (RigidBodyWorld) use the same keys. `settings.pointCache` on `BLEND_physics_softbody`/`_cloth`/`_particles`: `flag` (+`baked`/`outdated`/`simulationValid`/`diskCache`/`framesSkipped`/`external`), `startframe`, `endframe`, `step`, `totpoint`, `index`, `compression`, `name`, `path`(+`pathBlendRelative`, only if non-empty), `cachedFramesLen`, `prevName`, `info`. `editframe`/`last_*`/`cached_frames` stay unread (runtime). In-blend `mem_cache` frames are emitted as `pointCache.memCache.frames[]` (+`timing{fps,fpsBase,frameStart,frameEnd}`); raw arrays are `aiPhysicsSidecar::mBuffers`, referenced by index (`buffers{location,velocity,rotation,...}`, `extra[].buffer`).
+**Host usage:** never play a cache with `outdated`; `diskCache` true: `path` is empty in the file, Blender derives `blendcache_<name>/<name>_<frame>_<index>.bphys` from `name`+`index` at runtime, so the Host builds it relative to the blend; `diskCache` false and `cachedFramesLen > 0`: frames are inside the blend. Assimp never decodes (user order: Assimp does not bake/evaluate).
 
 ### ClothSimSettings (`ClothSimSettings` / Convert `ClothSimSettings`)
 
@@ -2825,9 +2852,7 @@ Arris `Convert` = hull exists. Editor headers marked N/A.
 
 Not listed field-by-field: compositor/sequencer/tracking/nla-fmodifiers/UI. Those structs appear in §6 as Convert `no` / N/A.
 Depsgraph RNA/intern and RNA/DNA defaults: §8 and §9 (not omitted).
-Depsgraph RNA/intern and RNA/DNA defaults: §8 and §9 (not omitted).
-Depsgraph RNA/intern and RNA/DNA defaults: §8 and §9 (not omitted).
-Depsgraph RNA/intern and RNA/DNA defaults: §8 and §9 (not omitted).
+Omit / Host consume: §0; documented Host invent exceptions: §9.5.
 
 ## 8. Depsgraph (RNA + intern + eval products)
 
@@ -3233,7 +3258,11 @@ This is the per-instance TRS Blender fills from FACE/hair/collection Dupli. Not 
 
 ## 9. RNA defaults / DNA C++ defaults
 
-Blender fills missing properties from **DNA C++ default member initializers** (`DNA_*_types.h`) and from **RNA `defaultvalue`** on `BoolPropertyRNA` / `IntPropertyRNA` / `FloatPropertyRNA` / `EnumPropertyRNA` / `StringPropertyRNA`. Arris does **not** emit those substitutes when the SDNA/IDProp key is unread (0al20). Authored `0`/`false` is emitted only when the key is Present.
+Blender fills missing properties from **DNA C++ default member initializers** (`DNA_*_types.h`) and from **RNA `defaultvalue`** on `BoolPropertyRNA` / `IntPropertyRNA` / `FloatPropertyRNA` / `EnumPropertyRNA` / `StringPropertyRNA`. Those tables below are **Blender's** defaults for reference only.
+
+Arris does **not** emit those substitutes when the SDNA/IDProp key is unread (0al20). Host must **not** copy them into Presence either (see §0). Authored `0`/`false` is emitted only when the key is Present.
+
+Tables in §9.1–§9.4 document DNA/RNA defaults so agents do not confuse "Blender default exists" with "Arris may omit → Host may invent that default".
 
 ### 9.1 RNA type-system default carriers (`rna_internal_types.hh`)
 
@@ -3861,3 +3890,31 @@ _no C++ `= default` members parsed_
 | `aiLight` ctor atten 0/1/0, cones 2pi, position 0 | ABI zero | not authored DNA | omit from sidecar lights[] |  |  |  |  |  |  |  |  |  |
 | `aiAnimation.mTicksPerSecond` | 0 ABI | unspecified if fps unread | set only when frs_sec Present |  |  |  |  |  |  |  |  |  |
 
+### 9.5 Host invent / overwrite exceptions (explicit user order only)
+
+Default policy: **no** Host invent when Arris omits (§0). Entries below are the **only** allowed Host overrides of Presence semantics; each requires an explicit user order that turn. Add a row when ordered; do not invent silently.
+
+| Date | Order (user) | Host behavior | Where | Notes |
+|------|--------------|---------------|-------|-------|
+| 2026-12-05 | Bakery / desk samples overwrite | When `BLEND_scene.cycles.samples` **Present**, Host sets `blendCyclesScene.samples = 2` (logs authored `v` if ≠ 2) | `blend_sidecar_host.cpp` `applyCyclesCurvesFromSceneJson` / cycles samples branch | Host-only policy for fast desk/bakery; **not** Assimp emit. Unread samples still leave `haveSamples` false (Cycles ctor default). |
+| — | — | — | — | Further invents only after user order + new row here. |
+
+**Not exceptions (still forbidden without a row):** inventing `rad_scale`/`0.01`, `rad_root=1`/`rad_tip=0` when those keys omit, `cycles_curves_shape=ribbons`, subdiv `2`, IOR `1.5` as Presence, FPS `24`, light `energy=1`, treating omit as RNA default.
+
+## 10. 0al34 / 0al35 Arris delivery: Host usage (2026-12-07)
+
+Rule: Assimp emits Presence only (no bake, no evaluation, no derived data); referenced cache files are emitted as references, never decoded. Details: Assimp `doc/Sidecar.md` and the reply at the end of `ASSIMP_REQUEST_sidecars_blend_usd.md`.
+
+| Topic | Emit key | Host hint |
+|-------|----------|-----------|
+| Armature input (A1) | `BLEND_skinningBinding.armatureInput` (`kind` `pre_subdivision_base` / `emitted_mesh`, `status`, buffers `basePositions`, `baseBoneVertexIds`, `baseBoneWeightValues`) | Skin base vertices, then subdivide; refuse on `status: unresolved`. |
+| Post-Armature stack (A2) | `postArmature.subdivision`, `postArmature.modifiers[]` | Apply authored `levels`/`renderLevels` on the Host; refuse `unsupported` modifiers. |
+| Bind matrices (A3) | `bindMatrices` report; unsnapped `mOffsetMatrix` | Use as is; log `nonAffineBones[]`, do not repair. |
+| Action identity (A5) | `BLEND_actionIdentity.occurrences[]` (raw flags) | Dedupe stash copies and derive muted from flag bits on the Host. |
+| Baked poses (A4) | not emitted | Host evaluates clips. |
+| Physics node health | `status` + `unread[]` on every physics node | Log `unread[]`; `partial` = reference only; `unresolved` = do not bind. |
+| In-blend cache frames | `pointCache.memCache.frames[]`, `timing`, sidecar `mBuffers` | Feed authored frames to the solver/playback; array space is the Blender solver's own, no conversion by Assimp. |
+| Cache refs | `settings.pointCache`, fluid `cache.*`, `BLEND_mesh_cache.cachePath` | See PointCache section. |
+| Solver parameters | typed `settings` + `BLEND_scene.dna` (Fluid/Smoke/RigidBody/SoftBody/PartDeflect/Particle/Cloth/Explode/MeshCache dumps) | Start solvers from authored values only; absent = §0. |
+
+Known unverified (no sample in `../3D-Objekte`): `ClothSimSettings`, `ClothCollSettings`, `RigidBodyCon`, `ExplodeModifierData`, set `fluid_group`/`collision_group`.

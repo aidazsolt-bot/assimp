@@ -533,6 +533,12 @@ explicitly marks that no evaluated pose is emitted. Direct Action transforms tha
 are emitted as typed animations, but constraint/IK evaluation, drivers, and NLA stack blending are
 not evaluated. To construct an animation frame, evaluate the source FCurves and NLA/driver/
 constraint dependencies in Blender; rest geometry comes from `Bone.head/tail/roll/arm_mat`.
+Object and bone channels belonging to the same object's Action share one `aiAnimation`;
+its animation-pointer sidecar attaches to that animation when the object and Action identities match.
+Sidecars without a typed animation remain available with their original JSON and buffers through
+`aiGetNumUnboundAnimationSidecars` and `aiGetUnboundAnimationSidecar` (the latter also returns the
+source name). These are not entries in `aiScene::mAnimations`; hosts must use the new getters.
+An Action on a camera targets the camera node and does not by itself animate a mesh.
 4.4+ layered Actions: `layer_array`, `slot_array`, `strip_keyframe_data_array`, `channelbag_array`.
 
 **0al18 Light RNA `use_shadow`:** when `Lamp`/`Light.mode` SDNA Present, emit
@@ -566,8 +572,7 @@ is `true`/`false` when `shape_flag` or cycles `use_closetip` is Present.
 Blender Drivers live on `AnimData.drivers` (FCurve list) with `FCurve.driver` ->
 `ChannelDriver` (`expression`, `type`, `variables` / `DriverVar` / `DriverTarget`).
 They are **not** Action/NLA FCurves. Assimp reads the DNA and emits Presence-only
-JSON on a dedicated `aiAnimation` named `BLEND_drivers` (`mNumChannels == 0`) +
-`aiAnimationSidecar`:
+JSON and buffers on an unbound `aiAnimationSidecar` named `BLEND_drivers`:
 
 ```json
 "BLEND_drivers": {
@@ -797,6 +802,10 @@ Test: `utUSDImport.sceneTimingSidecarS0Test` (requires `ASSIMP_BUILD_USD_IMPORTE
 
 **BLEND object/mesh material slots (2026-12-03):** Effective shading material = `Object.matbits`/`colbits` → OBJECT vs DATA (`Object.mat[]` vs `Mesh.mat[]`), then face `mat_nr`. Log `matSlots object=… mesh=…` + per-slot lines; mesh sidecar `BLEND_mesh_materials` with `objectName` / `meshDataName` / `matSlotLink` / `slot` / `mat` / `faceCount` when DNA resolves. No invent when link unread.
 
+**BLEND armature binding (2026-12-04):** Mesh sidecar `BLEND_skinningBinding` records `sourceObject`, `meshData`, `armatureModifierCount`, `bindingStatus` and a `modifiers` array before geometric modifiers. Each entry has the zero-based `modifierIndex` in `Object.modifiers`, `modifierName` and `dataResolved`; `armatureObject` and `vertexGroupMask` are present only when their DNA resolves. Mesh bones/weights are emitted only for a single resolved Armature modifier; parenting or matching vertex-group names alone do not imply skinning. Multiple modifiers and unresolved data are reported rather than evaluated. `bound` describes source-weight emission, not Blender modifier evaluation. `weightTransfers` records modifier index, name, type and `preserved`, `unresolved`, `not_evaluated` or `not_applicable`; `finalWeightsStatus` distinguishes source weights, preserved weights, unresolved input/transfer and modifiers not evaluated. Preservation describes Assimp's output weights, not Blender frame parity.
+
+The scene DNA object modifier list retains source order, including unselected types with a common `modifier` header and `payloadStatus: "unselected"`. Readable Armature modifiers are deferred to the binding sidecar, not evaluated. F-Curve modifier DNA resolves known `data` types from the source SDNA and reports `dataStatus` (`resolved`, `null`, or `unresolved`) plus the decoded `disabled` and `muted` flags; absence of a type or field is not filled with defaults.
+
 Host-probe hardening (2026-11-19):
 
 - **UsdGeomGprim tessellation:** `Cube` / `Sphere` / `Cylinder` / `Cone` / `Capsule` -> `aiMesh` when TinyUSDZ leaves them as Xform-only (`USDGprimMesh`).
@@ -810,6 +819,20 @@ Fixtures: `test/models/USD/SidecarCategories/SidecarCategories.usda`,
 Tests: `utUSDImport.categorySidecarsS1toS8Test`, `gprimPhysicsTessellationTest`,
 `payloadCompositionHonestyTest`.
 Spec map: RenderAssimp `docs/ASSIMP_REQUEST_sidecars_blend_usd.md`.
+
+**BLEND rig playback data (0al34, 2026-12-07):**
+- `BLEND_skinningBinding.bindMatrices` (A3): bone offset = `inverse(armatureWorld * bone.arm_mat) * meshWorld`, computed in double. Matrices are emitted exactly as computed (no snapping); the report holds `affineExact`/`nonAffine`, `maxBottomRowResidual` and `nonAffineBones[]`.
+- `BLEND_skinningBinding.armatureInput` (A1): the Armature modifier input in `mesh_local` space. `kind: pre_subdivision_base` carries buffers `basePositions` (float3), `baseBoneVertexIds`/`baseBoneWeightValues` (CSR; per bone `weightOffset`/`weightCount`, row-major `inverseBind`). `kind: emitted_mesh` means the emitted aiMesh is the input (no modifier after the Armature one). `status: unresolved` with a reason otherwise.
+- `armatureInput` (`pre_subdivision_base`) also carries the base topology (0al36): buffers `baseLoopStart`/`baseLoopTotal` (per polygon) and `baseLoopVertex` (per loop, index space of `basePositions`), `baseFaceCount`, `baseLoopCount`, `baseMaterialIndex` (the emitted aiMesh is split per material). Polygon smooth flag and edge/vertex creases are not carried through the aiMesh conversion and are listed in `topologyUnread[]`. `postArmature.subdivision` adds the DNA `flags` (`useCreases`, `useCustomNormals`), and `uvSmooth`/`quality`/`boundarySmooth` only when the file's SDNA has them (Blender 2.8x+). The emitted vertices are Assimp's own Catmull-Clark output (`vertexOrderSource: assimp_subdivider`, `vertexOrderMatchesBlender: false`); the importer itself applies no post-processing, so `finalVertexCount` equals the emitted aiMesh vertex count (`vertexCountChangedByImporterPostProcess: false`).
+- `BLEND_skinningBinding.postArmature` (A2): `modifiers[]` evaluated after the Armature modifier (`unsupported` ones are not part of the emitted mesh) and `subdivision` with the authored `subdivType`, `levels`, `renderLevels`, the level Assimp used and `finalVertexCount`. Assimp emits no stencils or other derived data; the Host applies the Subsurf level itself.
+- `BLEND_actionIdentity` in each typed animation sidecar (A5): `action`, `ownerObject`, `isActiveAction`, `occurrences[]` (source, track/strip names and raw flags, frame range, influence, blend/extend mode, repeat, scale).
+- Out of scope: Assimp does not bake or solve (A4 baked poses, IK). Not emitted: decoded cache payloads and Presence beyond the generic DNA dump for 0al35 (baked PointCache frames, Mantaflow cache decoding, Blast shards, USD joints/VDB).
+
+**BLEND cache references (`settings.pointCache`):** `BLEND_physics_softbody`, `BLEND_physics_cloth` and `BLEND_physics_particles` nodes carry the authored DNA `PointCache` header, no decoding: `flag` plus `baked`/`outdated`/`simulationValid`/`diskCache`/`framesSkipped`/`external` (PTCACHE_* bits), `startframe`, `endframe`, `step`, `totpoint`, `index`, `compression`, `name`, `path` + `pathBlendRelative` (only when the DNA string is non-empty), `cachedFramesLen`, `prevName` (when non-empty) and `info`. `diskCache` false with `cachedFramesLen > 0` means the frames are stored in the .blend; the full `mem_cache` is in `BLEND_scene.dna`. Fluid domains emit `cache.directory`, `directoryBlendRelative`, `data_format`, `frame_start`, `frame_end`, `type`. Smoke and Fluid domain nodes carry `settings.pointCaches[]` (same keys; one entry per `ptcaches` element, from the domain DNA). Rigid Body: the cache belongs to `Scene.rigidbody_world`, so `BLEND_physics_rigidbody.world` holds `source`, `scene`, `group` and `pointCache` (plus `status`/`unread[]`); body nodes have no cache field in DNA. Mesh Cache / Sequence Cache paths stay in `BLEND_mesh_cache`.
+
+**In-blend PointCache frames (`memCache`):** caches stored inside the .blend (flag `DISK_CACHE` not set) are emitted as authored: `pointCache.memCache.frames[] = {frame, totpoint, dataTypes, flag, buffers{index|location|velocity|rotation|avelocity_xconst|size|times|boids -> buffer index}, extra[]{type, totdata, buffer}}` plus `timing {fps, fpsBase, frameStart, frameEnd}` from the scene. The raw arrays live in `aiPhysicsSidecar::mBuffers` (`mNumBuffers`; Float for vectors, UnsignedInt for `index`, raw `BoidData`/`ParticleSpring` bytes as UnsignedByte with `mNumComponents` 1), converted to host endianness, de-duplicated by source address; the buffer names are `pointcache/<index>/<array>`. Applies to soft body, cloth, particles, smoke/fluid domains and the Rigid Body world. Nothing is evaluated or resampled; external `.bphys`/`.uni`/`.vdb` files are only referenced.
+
+**Physics node `status` / `unread[]`:** every node in the physics bags carries `status` (`complete`, `partial`, `unresolved`) and, when something exists but is not read (in-blend frame arrays are read, see `memCache`), `unread[]` of `{field, reason}`. Reasons: `external_bphys_files_not_read`, `in_blend_cache_payload_not_decoded`, `external_cache_files_not_read`, `external_cache_file_not_read`, `node_not_in_emitted_hierarchy` (status `unresolved`; sculpt brush nodes are exempt). Authored values are never defaulted.
 
 ### BLEND compressed containers + DNA (Host probe 2026-11-19)
 

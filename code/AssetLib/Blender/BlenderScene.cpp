@@ -317,26 +317,26 @@ std::string ReadPointerCString(const Structure &s, const char *field, const File
 
 // Optional DNA member readers: read only when the file's SDNA has the field and record it in
 // `obj.present` so the emit can omit absent fields.
-#define BLEND_OPT(obj, member)                                               \
-    do {                                                                     \
-        if (Get(#member) != nullptr) {                                       \
-            ReadField<ErrorPolicy_Igno>((obj).member, #member, db);          \
-            (obj).present.insert(#member);                                   \
-        }                                                                    \
+#define BLEND_OPT(obj, member)                                      \
+    do {                                                            \
+        if (Get(#member) != nullptr) {                              \
+            ReadField<ErrorPolicy_Igno>((obj).member, #member, db); \
+            (obj).present.insert(#member);                          \
+        }                                                           \
     } while (0)
-#define BLEND_OPT_ARR(obj, member)                                           \
-    do {                                                                     \
-        if (Get(#member) != nullptr) {                                       \
-            ReadFieldArray<ErrorPolicy_Igno>((obj).member, #member, db);     \
-            (obj).present.insert(#member);                                   \
-        }                                                                    \
+#define BLEND_OPT_ARR(obj, member)                                       \
+    do {                                                                 \
+        if (Get(#member) != nullptr) {                                   \
+            ReadFieldArray<ErrorPolicy_Igno>((obj).member, #member, db); \
+            (obj).present.insert(#member);                               \
+        }                                                                \
     } while (0)
-#define BLEND_OPT_NAME(obj, member, field)                                   \
-    do {                                                                     \
-        if (Get("*" #field) != nullptr) {                                    \
-            (obj).member = ReadPointerIdName(*this, "*" #field, db);         \
-            (obj).present.insert(#field);                                    \
-        }                                                                    \
+#define BLEND_OPT_NAME(obj, member, field)                           \
+    do {                                                             \
+        if (Get("*" #field) != nullptr) {                            \
+            (obj).member = ReadPointerIdName(*this, "*" #field, db); \
+            (obj).present.insert(#field);                            \
+        }                                                            \
     } while (0)
 
 //--------------------------------------------------------------------------------
@@ -831,6 +831,17 @@ void Structure::Convert<NlaStrip>(
     ReadField<ErrorPolicy_Igno>(dest.actstart, "actstart", db);
     ReadField<ErrorPolicy_Igno>(dest.actend, "actend", db);
     ReadField<ErrorPolicy_Igno>(dest.scale, "scale", db);
+    ReadField<ErrorPolicy_Igno>(dest.influence, "influence", db);
+    ReadField<ErrorPolicy_Igno>(dest.strip_time, "strip_time", db);
+    ReadField<ErrorPolicy_Igno>(dest.repeat, "repeat", db);
+    ReadField<ErrorPolicy_Igno>(dest.blendin, "blendin", db);
+    ReadField<ErrorPolicy_Igno>(dest.blendout, "blendout", db);
+    ReadField<ErrorPolicy_Igno>(dest.blendmode, "blendmode", db);
+    ReadField<ErrorPolicy_Igno>(dest.extendmode, "extendmode", db);
+    ReadField<ErrorPolicy_Igno>(dest.type, "type", db);
+    ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    ReadField<ErrorPolicy_Igno>(dest.action_slot_handle, "action_slot_handle", db);
+    dest.hasFlag = Get("flag") != nullptr;
     db.reader->IncPtr(size);
 }
 
@@ -842,6 +853,9 @@ void Structure::Convert<NlaTrack>(
     ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db);
     ReadField<ErrorPolicy_Igno>(dest.strips, "strips", db);
     ReadFieldArray<ErrorPolicy_Igno>(dest.name, "name", db);
+    ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    ReadField<ErrorPolicy_Igno>(dest.index, "index", db);
+    dest.hasFlag = Get("flag") != nullptr;
     db.reader->IncPtr(size);
 }
 
@@ -853,6 +867,11 @@ void Structure::Convert<AnimData>(
     ReadFieldPtr<ErrorPolicy_Igno>(dest.action, "*action", db);
     ReadField<ErrorPolicy_Igno>(dest.nla_tracks, "nla_tracks", db);
     ReadField<ErrorPolicy_Igno>(dest.drivers, "drivers", db);
+    ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    ReadField<ErrorPolicy_Igno>(dest.act_blendmode, "act_blendmode", db);
+    ReadField<ErrorPolicy_Igno>(dest.act_extendmode, "act_extendmode", db);
+    ReadField<ErrorPolicy_Igno>(dest.act_influence, "act_influence", db);
+    ReadField<ErrorPolicy_Igno>(dest.slot_handle, "slot_handle", db);
     db.reader->IncPtr(size);
 }
 
@@ -1320,6 +1339,15 @@ void Structure::Convert<SubsurfModifierData>(
     ReadField<ErrorPolicy_Fail>(dest.levels, "levels", db);
     ReadField<ErrorPolicy_Igno>(dest.renderLevels, "renderLevels", db);
     ReadField<ErrorPolicy_Igno>(dest.flags, "flags", db);
+    if (Get("uv_smooth") != nullptr) {
+        ReadField<ErrorPolicy_Igno>(dest.uv_smooth, "uv_smooth", db);
+    }
+    if (Get("quality") != nullptr) {
+        ReadField<ErrorPolicy_Igno>(dest.quality, "quality", db);
+    }
+    if (Get("boundary_smooth") != nullptr) {
+        ReadField<ErrorPolicy_Igno>(dest.boundary_smooth, "boundary_smooth", db);
+    }
 
     db.reader->IncPtr(size);
 }
@@ -1759,6 +1787,7 @@ void Structure::Convert<SoftBody>(
     ReadField<ErrorPolicy_Igno>(dest.defgoal, "defgoal", db);
     ReadField<ErrorPolicy_Igno>(dest.inspring, "inspring", db);
     ReadField<ErrorPolicy_Igno>(dest.infrict, "infrict", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.pointcache, "*pointcache", db);
     db.reader->IncPtr(size);
 }
 
@@ -1852,6 +1881,7 @@ void Structure::Convert<ClothModifierData>(
         const FileDatabase &db) const {
     ReadField<ErrorPolicy_Fail>(dest.modifier, "modifier", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.sim_parms, "*sim_parms", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.point_cache, "*point_cache", db);
     db.reader->IncPtr(size);
 }
 
@@ -2372,6 +2402,16 @@ void Structure::Convert<PointCache>(
     dest.hasPath = (Get("path") != nullptr);
     if (dest.hasPath) {
         ReadFieldArray<ErrorPolicy_Igno>(dest.path, "path", db);
+    }
+    if (Get("prev_name") != nullptr) {
+        ReadFieldArray<ErrorPolicy_Igno>(dest.prev_name, "prev_name", db);
+    }
+    if (Get("info") != nullptr) {
+        ReadFieldArray<ErrorPolicy_Igno>(dest.info, "info", db);
+    }
+    dest.hasCachedFramesLen = (Get("cached_frames_len") != nullptr);
+    if (dest.hasCachedFramesLen) {
+        ReadField<ErrorPolicy_Igno>(dest.cached_frames_len, "cached_frames_len", db);
     }
     db.reader->IncPtr(size);
 }

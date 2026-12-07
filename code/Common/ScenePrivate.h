@@ -96,6 +96,12 @@ struct ScenePrivateData {
     // Optional animation sidecar data, indexed by animation index (nullptr = none).
     std::vector<aiAnimationSidecar *> mAnimationSidecars;
 
+    struct UnboundAnimationSidecar {
+        aiString name;
+        aiAnimationSidecar *sidecar;
+    };
+    std::vector<UnboundAnimationSidecar> mUnboundAnimationSidecars;
+
     // Optional scene-level physics sidecar (KHR_physics_* JSON bag).
     aiPhysicsSidecar *mPhysicsSidecar;
 
@@ -113,6 +119,7 @@ inline ScenePrivateData::ScenePrivateData() AI_NO_EXCEPT
           mMeshSidecars(),
           mMaterialSidecars(),
           mAnimationSidecars(),
+          mUnboundAnimationSidecars(),
           mPhysicsSidecar(nullptr),
           mSceneSidecar(nullptr) {
     // empty
@@ -142,6 +149,9 @@ inline ScenePrivateData::~ScenePrivateData() {
         delete s;
     }
     mAnimationSidecars.clear();
+    for (const UnboundAnimationSidecar &entry : mUnboundAnimationSidecars) {
+        delete entry.sidecar;
+    }
     delete mPhysicsSidecar;
     mPhysicsSidecar = nullptr;
     delete mSceneSidecar;

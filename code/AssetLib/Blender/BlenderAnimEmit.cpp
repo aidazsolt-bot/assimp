@@ -9,7 +9,9 @@ Typed BLEND animation emit (Object TRS, pose, morph). MeshCache MDD is Host-only
 
 #include "BlenderAnimEmit.h"
 #include <assimp/CreateAnimMesh.h>
+#include <rapidjson/document.h>
 #include <algorithm>
+#include <array>
 #include <assimp/IOSystem.hpp>
 #include <cmath>
 #include <cstdio>
@@ -162,20 +164,6 @@ void BlendMulM3(float r[3][3], const float a[3][3], const float b[3][3]) {
     }
     for (unsigned i = 0; i < 3; ++i) {
         for (unsigned j = 0; j < 3; ++j) {
-            r[i][j] = t[i][j];
-        }
-    }
-}
-
-void BlendMulM4(float r[4][4], const float a[4][4], const float b[4][4]) {
-    float t[4][4];
-    for (unsigned i = 0; i < 4; ++i) {
-        for (unsigned j = 0; j < 4; ++j) {
-            t[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j] + a[i][3] * b[3][j];
-        }
-    }
-    for (unsigned i = 0; i < 4; ++i) {
-        for (unsigned j = 0; j < 4; ++j) {
             r[i][j] = t[i][j];
         }
     }
@@ -427,29 +415,6 @@ aiNodeAnim *BlendBuildObjectNodeAnim(const Object &obj, const bAction &act, cons
     return nd.release();
 }
 
-void BlendPushObjectActionAnim(std::vector<aiAnimation *> &anims, const Object &obj, const bAction &act,
-        const NlaStrip *strip) {
-    aiNodeAnim *channel = BlendBuildObjectNodeAnim(obj, act, strip);
-    if (channel == nullptr) {
-        return;
-    }
-    aiAnimation *anim = new aiAnimation();
-    anim->mName.Set(act.id.name[0] ? act.id.name + 2 : (obj.id.name + 2));
-    // mTicksPerSecond: DNA RenderData.frs_sec only (ConvertBlend applies when Present).
-    anim->mNumChannels = 1;
-    anim->mChannels = new aiNodeAnim *[1];
-    anim->mChannels[0] = channel;
-    double tmax = 0.0;
-    for (unsigned int k = 0; k < channel->mNumPositionKeys; ++k) {
-        tmax = std::max(tmax, channel->mPositionKeys[k].mTime);
-    }
-    if (strip != nullptr && strip->end > strip->start) {
-        tmax = std::max(tmax, static_cast<double>(strip->end));
-    }
-    anim->mDuration = tmax;
-    anims.push_back(anim);
-}
-
 bool BlendParsePoseBoneRnaPath(const std::string &path, std::string &boneName, std::string &prop) {
     static const char kPrefix[] = "pose.bones[\"";
     constexpr size_t kPrefixLen = sizeof(kPrefix) - 1;
@@ -659,11 +624,16 @@ aiNodeAnim *BlendBuildPoseBoneNodeAnim(const std::string &nodeName, const float 
             const float sc = (strip->scale != 0.f) ? strip->scale : 1.f;
             tEval = strip->actstart + (tOut - strip->start) / sc;
         }
-        float pose[4][4], composed[4][4];
+        float pose[4][4];
         BlendPoseBasisToMat4(c, tEval, pose);
-        BlendMulM4(composed, restLocal, pose);
-        aiMatrix4x4 ai;
-        BlendCopyMat4ToAi(ai, composed);
+        aiMatrix4x4 rest, basis;
+        BlendCopyMat4ToAi(rest, restLocal);
+        for (unsigned row = 0; row < 4; ++row) {
+            for (unsigned col = 0; col < 4; ++col) {
+                basis[row][col] = pose[row][col];
+            }
+        }
+        const aiMatrix4x4 ai = rest * basis;
         aiVector3D p, s;
         aiQuaternion q;
         ai.Decompose(s, q, p);
@@ -678,7 +648,7 @@ aiNodeAnim *BlendBuildPoseBoneNodeAnim(const std::string &nodeName, const float 
     return nd.release();
 }
 
-void BlendPushArmatureActionAnim(std::vector<aiAnimation *> &anims, const Object &obj, const bAction &act,
+void BlendBuildArmatureActionChannels(std::vector<aiNodeAnim *> &channels, const Object &obj, const bAction &act,
         ConversionData &conv_data, const NlaStrip *strip) {
     if (!obj.data || (obj.data->dna_type != nullptr && std::strcmp(obj.data->dna_type, "bArmature") != 0)) {
         return;
@@ -731,8 +701,6 @@ void BlendPushArmatureActionAnim(std::vector<aiAnimation *> &anims, const Object
         return;
     }
 
-    std::vector<aiNodeAnim *> channels;
-    double tmax = 0.0;
     for (const auto &kv : byBone) {
         float restLocal[4][4];
         if (!BlendArmatureBoneRestLocal(*arm, kv.first, restLocal)) {
@@ -746,26 +714,8 @@ void BlendPushArmatureActionAnim(std::vector<aiAnimation *> &anims, const Object
         if (ch == nullptr) {
             continue;
         }
-        for (unsigned int k = 0; k < ch->mNumPositionKeys; ++k) {
-            tmax = std::max(tmax, ch->mPositionKeys[k].mTime);
-        }
         channels.push_back(ch);
     }
-    if (channels.empty()) {
-        return;
-    }
-    if (strip != nullptr && strip->end > strip->start) {
-        tmax = std::max(tmax, static_cast<double>(strip->end));
-    }
-
-    aiAnimation *anim = new aiAnimation();
-    anim->mName.Set(act.id.name[0] ? act.id.name + 2 : armName.c_str());
-    // mTicksPerSecond: DNA RenderData.frs_sec only (ConvertBlend applies when Present).
-    anim->mDuration = tmax;
-    anim->mNumChannels = static_cast<unsigned int>(channels.size());
-    anim->mChannels = new aiNodeAnim *[anim->mNumChannels];
-    std::copy(channels.begin(), channels.end(), anim->mChannels);
-    anims.push_back(anim);
 }
 
 void BlendForEachObjectAction(const Object &obj,
@@ -804,6 +754,56 @@ void BlendForEachObjectAction(const Object &obj,
     }
 }
 
+std::vector<ConversionData::ActionOccurrence> BlendCollectActionOccurrences(const Object &obj, const bAction &act) {
+    std::vector<ConversionData::ActionOccurrence> result;
+    if (!obj.adt) {
+        return result;
+    }
+    if (obj.adt->action.get() == &act) {
+        ConversionData::ActionOccurrence occ;
+        occ.source = "active";
+        occ.influence = obj.adt->act_influence;
+        occ.blendMode = obj.adt->act_blendmode;
+        occ.extendMode = obj.adt->act_extendmode;
+        result.push_back(occ);
+    }
+    int trackIndex = 0;
+    for (std::shared_ptr<ElemBase> tcur = obj.adt->nla_tracks.first; tcur; ++trackIndex) {
+        if (tcur->dna_type != nullptr && std::strcmp(tcur->dna_type, "NlaTrack") != 0) {
+            break;
+        }
+        const NlaTrack *track = static_cast<const NlaTrack *>(tcur.get());
+        for (std::shared_ptr<ElemBase> scur = track->strips.first; scur;) {
+            if (scur->dna_type != nullptr && std::strcmp(scur->dna_type, "NlaStrip") != 0) {
+                break;
+            }
+            const NlaStrip *strip = static_cast<const NlaStrip *>(scur.get());
+            if (strip->act.get() == &act) {
+                ConversionData::ActionOccurrence occ;
+                occ.source = "nla_strip";
+                occ.trackName = track->name;
+                occ.stripName = strip->name;
+                occ.trackIndex = trackIndex;
+                occ.trackFlag = track->flag;
+                occ.hasTrackFlag = track->hasFlag;
+                occ.stripFlag = strip->flag;
+                occ.hasStripFlag = strip->hasFlag;
+                occ.stripStart = strip->start;
+                occ.stripEnd = strip->end;
+                occ.influence = strip->influence;
+                occ.blendMode = strip->blendmode;
+                occ.extendMode = strip->extendmode;
+                occ.repeat = strip->repeat;
+                occ.scale = strip->scale;
+                result.push_back(occ);
+            }
+            scur = strip->next;
+        }
+        tcur = track->next;
+    }
+    return result;
+}
+
 std::vector<std::string> BlendCollectVGroupNames(const Object &obj, const Mesh &mesh) {
     std::vector<std::string> names;
     auto pushList = [&](const ListBase &lb) {
@@ -827,19 +827,228 @@ std::vector<std::string> BlendCollectVGroupNames(const Object &obj, const Mesh &
     return names;
 }
 
-const ArmatureModifierData *BlendFindArmatureModifier(const Object &obj) {
+struct BlendArmatureModifierInfo {
+    struct Entry {
+        const SharedModifierData *header;
+        const ArmatureModifierData *data;
+        int index;
+    };
+    std::vector<Entry> entries;
+    const SharedModifierData *header = nullptr;
+    const ArmatureModifierData *data = nullptr;
+    int index = -1;
+    int count = 0;
+    bool unresolved = false;
+};
+
+BlendArmatureModifierInfo BlendFindArmatureModifier(const Object &obj) {
+    BlendArmatureModifierInfo info;
     const SharedModifierData *cur = static_cast<const SharedModifierData *>(obj.modifiers.first.get());
-    for (; cur; cur = static_cast<const SharedModifierData *>(cur->modifier.next.get())) {
-        if (cur->dna_type != nullptr && std::strcmp(cur->dna_type, "ArmatureModifierData") == 0) {
-            return static_cast<const ArmatureModifierData *>(cur);
-        }
-        if (cur->modifier.type == ModifierData::eModifierType_Armature &&
-                cur->dna_type != nullptr && std::strcmp(cur->dna_type, "GenericModifierData") == 0) {
-            // Header-only: cannot resolve Object* - skip (no invent).
+    for (int index = 0; cur != nullptr;
+            cur = static_cast<const SharedModifierData *>(cur->modifier.next.get()), ++index) {
+        const bool armatureType = cur->modifier.type == ModifierData::eModifierType_Armature;
+        const bool armatureData = BlendElemConvertedHullIs(*cur, "ArmatureModifierData");
+        if (!armatureType && !armatureData) {
             continue;
         }
+        info.entries.push_back({ cur, armatureData ? static_cast<const ArmatureModifierData *>(cur) : nullptr, index });
+        ++info.count;
+        if (info.header == nullptr) {
+            info.header = cur;
+            info.index = index;
+        }
+        if (armatureData) {
+            if (info.data == nullptr) {
+                info.data = static_cast<const ArmatureModifierData *>(cur);
+            } else {
+                info.unresolved = true;
+            }
+        } else {
+            info.unresolved = true;
+        }
     }
-    return nullptr;
+    return info;
+}
+
+void BlendEmitMeshSkinningBinding(aiMesh *out, const Object &obj, const Mesh &mesh,
+        ConversionData &conv_data, const BlendArmatureModifierInfo &info, const char *status) {
+    if (out == nullptr) {
+        return;
+    }
+    const auto &meshes = conv_data.meshes.get();
+    const auto meshIt = std::find(meshes.begin(), meshes.end(), out);
+    if (meshIt == meshes.end()) {
+        ASSIMP_LOG_WARN("BLEND: cannot associate skin binding with an aiMesh for '", obj.id.name + 2, "'");
+        conv_data.skippedCategories.push_back(
+                std::string("BLEND_skinning_mesh_association_unresolved:") + (obj.id.name + 2));
+        return;
+    }
+    const size_t meshIndex = static_cast<size_t>(std::distance(meshes.begin(), meshIt));
+    if (meshIndex >= conv_data.meshSidecarJson.size()) {
+        ASSIMP_LOG_WARN("BLEND: missing mesh sidecar for skin binding on '", obj.id.name + 2, "'");
+        conv_data.skippedCategories.push_back(
+                std::string("BLEND_skinning_sidecar_unresolved:") + (obj.id.name + 2));
+        return;
+    }
+
+    rapidjson::Document &doc = conv_data.meshSidecarJson[meshIndex];
+    if (!doc.IsObject()) {
+        doc.SetObject();
+    }
+    if (doc.HasMember("BLEND_skinningBinding")) {
+        doc.RemoveMember("BLEND_skinningBinding");
+    }
+    auto &allocator = doc.GetAllocator();
+    rapidjson::Value binding(rapidjson::kObjectType);
+    binding.AddMember("sourceObject", rapidjson::Value(obj.id.name + 2, allocator), allocator);
+    binding.AddMember("meshData", rapidjson::Value(mesh.id.name + 2, allocator), allocator);
+    binding.AddMember("bindingStatus", rapidjson::Value(status, allocator), allocator);
+    binding.AddMember("finalWeightsStatus", rapidjson::Value("not_emitted", allocator), allocator);
+    binding.AddMember("armatureModifierCount", info.count, allocator);
+    rapidjson::Value modifiers(rapidjson::kArrayType);
+    for (const auto &entry : info.entries) {
+        rapidjson::Value item(rapidjson::kObjectType);
+        item.AddMember("modifierIndex", entry.index, allocator);
+        item.AddMember("modifierName", rapidjson::Value(entry.header->modifier.name, allocator), allocator);
+        item.AddMember("dataResolved", entry.data != nullptr, allocator);
+        if (entry.data != nullptr) {
+            item.AddMember("vertexGroupMask", rapidjson::Value(entry.data->defgrp_name, allocator), allocator);
+            const std::shared_ptr<Object> target = entry.data->object.lock();
+            if (target != nullptr) {
+                item.AddMember("armatureObject", rapidjson::Value(target->id.name + 2, allocator), allocator);
+            }
+        }
+        modifiers.PushBack(item, allocator);
+    }
+    binding.AddMember("modifiers", modifiers, allocator);
+    if (info.header != nullptr) {
+        binding.AddMember("modifierIndex", info.index, allocator);
+        binding.AddMember("modifierName", rapidjson::Value(info.header->modifier.name, allocator), allocator);
+    }
+    if (info.data != nullptr) {
+        binding.AddMember("vertexGroupMask", rapidjson::Value(info.data->defgrp_name, allocator), allocator);
+        const std::shared_ptr<Object> target = info.data->object.lock();
+        if (target != nullptr) {
+            binding.AddMember("armatureObject", rapidjson::Value(target->id.name + 2, allocator), allocator);
+        }
+    }
+    doc.AddMember("BLEND_skinningBinding", binding, allocator);
+}
+
+void BlendSetMeshSkinningBindingStatus(aiMesh *out, ConversionData &conv_data, const char *status) {
+    if (out == nullptr) {
+        return;
+    }
+    const auto &meshes = conv_data.meshes.get();
+    const auto meshIt = std::find(meshes.begin(), meshes.end(), out);
+    if (meshIt == meshes.end()) {
+        return;
+    }
+    const size_t meshIndex = static_cast<size_t>(std::distance(meshes.begin(), meshIt));
+    if (meshIndex >= conv_data.meshSidecarJson.size()) {
+        return;
+    }
+    rapidjson::Document &doc = conv_data.meshSidecarJson[meshIndex];
+    if (!doc.IsObject() || !doc.HasMember("BLEND_skinningBinding") ||
+            !doc["BLEND_skinningBinding"].IsObject()) {
+        return;
+    }
+    auto &allocator = doc.GetAllocator();
+    rapidjson::Value &binding = doc["BLEND_skinningBinding"];
+    if (binding.HasMember("bindingStatus")) {
+        binding["bindingStatus"].SetString(status, allocator);
+    } else {
+        binding.AddMember("bindingStatus", rapidjson::Value(status, allocator), allocator);
+    }
+}
+
+using BlendMat4d = std::array<double, 16>;
+
+BlendMat4d BlendToMat4d(const aiMatrix4x4 &m) {
+    return { m.a1, m.a2, m.a3, m.a4, m.b1, m.b2, m.b3, m.b4,
+        m.c1, m.c2, m.c3, m.c4, m.d1, m.d2, m.d3, m.d4 };
+}
+
+BlendMat4d BlendMulMat4d(const BlendMat4d &a, const BlendMat4d &b) {
+    BlendMat4d r{};
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            double v = 0.0;
+            for (int k = 0; k < 4; ++k) {
+                v += a[i * 4 + k] * b[k * 4 + j];
+            }
+            r[i * 4 + j] = v;
+        }
+    }
+    return r;
+}
+
+bool BlendInvertMat4d(const BlendMat4d &m, BlendMat4d &out) {
+    double a[4][8];
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            a[i][j] = m[i * 4 + j];
+            a[i][j + 4] = i == j ? 1.0 : 0.0;
+        }
+    }
+    for (int c = 0; c < 4; ++c) {
+        int pivot = c;
+        for (int r = c + 1; r < 4; ++r) {
+            if (std::fabs(a[r][c]) > std::fabs(a[pivot][c])) {
+                pivot = r;
+            }
+        }
+        if (std::fabs(a[pivot][c]) < 1e-300) {
+            return false;
+        }
+        if (pivot != c) {
+            for (int j = 0; j < 8; ++j) {
+                std::swap(a[c][j], a[pivot][j]);
+            }
+        }
+        const double inv = 1.0 / a[c][c];
+        for (int j = 0; j < 8; ++j) {
+            a[c][j] *= inv;
+        }
+        for (int r = 0; r < 4; ++r) {
+            if (r == c) {
+                continue;
+            }
+            const double f = a[r][c];
+            for (int j = 0; j < 8; ++j) {
+                a[r][j] -= f * a[c][j];
+            }
+        }
+    }
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            out[i * 4 + j] = a[i][j + 4];
+        }
+    }
+    return true;
+}
+
+/** Bottom-row deviation from (0,0,0,1). */
+double BlendAffineResidual(const BlendMat4d &m) {
+    return std::max({ std::fabs(m[12]), std::fabs(m[13]), std::fabs(m[14]), std::fabs(m[15] - 1.0) });
+}
+
+rapidjson::Value *BlendFindSkinningBinding(aiMesh *out, ConversionData &conv_data, rapidjson::Document **docOut) {
+    const auto &meshes = conv_data.meshes.get();
+    const auto meshIt = std::find(meshes.begin(), meshes.end(), out);
+    if (meshIt == meshes.end()) {
+        return nullptr;
+    }
+    const size_t meshIndex = static_cast<size_t>(std::distance(meshes.begin(), meshIt));
+    if (meshIndex >= conv_data.meshSidecarJson.size()) {
+        return nullptr;
+    }
+    rapidjson::Document &doc = conv_data.meshSidecarJson[meshIndex];
+    if (!doc.IsObject() || !doc.HasMember("BLEND_skinningBinding") || !doc["BLEND_skinningBinding"].IsObject()) {
+        return nullptr;
+    }
+    *docOut = &doc;
+    return &doc["BLEND_skinningBinding"];
 }
 
 bool BlendParseShapeKeyValuePath(const std::string &path, std::string &keyName) {
@@ -868,29 +1077,38 @@ bool BlendParseShapeKeyValuePath(const std::string &path, std::string &keyName) 
 } // namespace
 
 void Assimp::Blender::BlendConvertObjectAnimations(std::vector<aiAnimation *> &anims, ConversionData &conv_data) {
-    if (conv_data.trs_anim_objects.empty()) {
-        return;
-    }
     for (const Object *obj : conv_data.trs_anim_objects) {
         if (obj == nullptr) {
             continue;
         }
         BlendForEachObjectAction(*obj, [&](const std::shared_ptr<bAction> &act, const NlaStrip *strip) {
-            BlendPushObjectActionAnim(anims, *obj, *act, strip);
-        });
-    }
-}
-
-void Assimp::Blender::BlendConvertArmatureAnimations(std::vector<aiAnimation *> &anims, ConversionData &conv_data) {
-    if (conv_data.armature_objects.empty()) {
-        return;
-    }
-    for (const Object *obj : conv_data.armature_objects) {
-        if (obj == nullptr) {
-            continue;
-        }
-        BlendForEachObjectAction(*obj, [&](const std::shared_ptr<bAction> &act, const NlaStrip *strip) {
-            BlendPushArmatureActionAnim(anims, *obj, *act, conv_data, strip);
+            std::vector<aiNodeAnim *> channels;
+            if (aiNodeAnim *objectChannel = BlendBuildObjectNodeAnim(*obj, *act, strip)) {
+                channels.push_back(objectChannel);
+            }
+            if (obj->type == Object::Type_ARMATURE) {
+                BlendBuildArmatureActionChannels(channels, *obj, *act, conv_data, strip);
+            }
+            if (channels.empty()) {
+                return;
+            }
+            std::unique_ptr<aiAnimation> anim(new aiAnimation());
+            anim->mName.Set(act->id.name[0] ? act->id.name + 2 : obj->id.name + 2);
+            anim->mNumChannels = static_cast<unsigned int>(channels.size());
+            anim->mChannels = new aiNodeAnim *[anim->mNumChannels];
+            std::copy(channels.begin(), channels.end(), anim->mChannels);
+            double tmax = 0.0;
+            for (const aiNodeAnim *channel : channels) {
+                for (unsigned int k = 0; k < channel->mNumPositionKeys; ++k) {
+                    tmax = std::max(tmax, channel->mPositionKeys[k].mTime);
+                }
+            }
+            if (strip != nullptr && strip->end > strip->start) {
+                tmax = std::max(tmax, static_cast<double>(strip->end));
+            }
+            anim->mDuration = tmax;
+            conv_data.typedActionSources.push_back({ obj, act.get(), anim.get(), BlendCollectActionOccurrences(*obj, *act) });
+            anims.push_back(anim.release());
         });
     }
 }
@@ -998,22 +1216,47 @@ void Assimp::Blender::BlendConvertShapeKeyAnimations(std::vector<aiAnimation *> 
 
 void Assimp::Blender::BlendAttachMeshBones(aiMesh *out, const Object &obj, const Mesh &mesh,
         ConversionData &conv_data, const std::vector<int> &outToSrcVert) {
-    if (out == nullptr || mesh.dvert.empty() || outToSrcVert.empty()) {
+    if (out == nullptr) {
         return;
     }
-    const ArmatureModifierData *amd = BlendFindArmatureModifier(obj);
-    if (amd == nullptr) {
+
+    const BlendArmatureModifierInfo modifier = BlendFindArmatureModifier(obj);
+    const char *bindingStatus = modifier.count == 0                             ? "no_armature_modifier" :
+                                modifier.count > 1                              ? "multiple_armature_modifiers_unsupported" :
+                                modifier.unresolved || modifier.data == nullptr ? "armature_modifier_data_unresolved" :
+                                                                                  "modifier_present";
+    BlendEmitMeshSkinningBinding(out, obj, mesh, conv_data, modifier, bindingStatus);
+    if (modifier.count == 0) {
         return;
     }
+    if (modifier.count != 1 || modifier.unresolved || modifier.data == nullptr) {
+        conv_data.skippedCategories.push_back(
+                std::string("BLEND_skinning_armature_modifier_unresolved:") + (obj.id.name + 2));
+        return;
+    }
+
+    const ArmatureModifierData *amd = modifier.data;
     const std::shared_ptr<Object> armOb = amd->object.lock();
     const Object *armObj = armOb.get();
     if (armObj == nullptr || !armObj->data ||
-            (armObj->data->dna_type != nullptr && std::strcmp(armObj->data->dna_type, "bArmature") != 0)) {
+            !BlendElemConvertedHullIs(*armObj->data, "bArmature")) {
+        BlendSetMeshSkinningBindingStatus(out, conv_data, "armature_target_unresolved");
+        conv_data.skippedCategories.push_back(
+                std::string("BLEND_skinning_armature_target_unresolved:") + (obj.id.name + 2));
+        return;
+    }
+    if (mesh.dvert.empty()) {
+        BlendSetMeshSkinningBindingStatus(out, conv_data, "source_weights_unavailable");
+        return;
+    }
+    if (outToSrcVert.empty()) {
+        BlendSetMeshSkinningBindingStatus(out, conv_data, "vertex_mapping_unavailable");
         return;
     }
     const bArmature *arm = static_cast<const bArmature *>(armObj->data.get());
     const std::vector<std::string> vgroups = BlendCollectVGroupNames(obj, mesh);
     if (vgroups.empty()) {
+        BlendSetMeshSkinningBindingStatus(out, conv_data, "vertex_groups_unavailable");
         return;
     }
 
@@ -1051,15 +1294,18 @@ void Assimp::Blender::BlendAttachMeshBones(aiMesh *out, const Object &obj, const
                 obj.id.name + 2, "'; omitting bones rather than guessing inverse-bind matrices");
         conv_data.skippedCategories.push_back(
                 std::string("BLEND_skinning_bind_matrix_unresolved:") + (obj.id.name + 2));
+        BlendSetMeshSkinningBindingStatus(out, conv_data, "bind_matrices_unresolved");
         return;
     }
 
     std::vector<std::vector<aiVertexWeight>> weights(vgroups.size());
     bool invalidGroupIndex = false;
     bool invalidWeight = false;
+    bool invalidVertexMapping = outToSrcVert.size() < out->mNumVertices;
     for (unsigned outVi = 0; outVi < outToSrcVert.size() && outVi < out->mNumVertices; ++outVi) {
         const int src = outToSrcVert[outVi];
         if (src < 0 || static_cast<size_t>(src) >= mesh.dvert.size()) {
+            invalidVertexMapping = true;
             continue;
         }
         const MDeformVert &dv = mesh.dvert[static_cast<size_t>(src)];
@@ -1083,7 +1329,19 @@ void Assimp::Blender::BlendAttachMeshBones(aiMesh *out, const Object &obj, const
         conv_data.skippedCategories.push_back(
                 std::string("BLEND_skinning_invalid_weight:") + (obj.id.name + 2));
     }
+    if (invalidVertexMapping) {
+        conv_data.skippedCategories.push_back(
+                std::string("BLEND_skinning_vertex_mapping_unresolved:") + (obj.id.name + 2));
+    }
 
+    struct BindMatrixReport {
+        std::string bone;
+        std::string status;
+        double residual = 0.0;
+        double bottomRow[4] = {};
+        bool invertible = true;
+    };
+    std::vector<BindMatrixReport> bindReports;
     std::vector<aiBone *> boneList;
     for (size_t gi = 0; gi < vgroups.size(); ++gi) {
         if (weights[gi].empty()) {
@@ -1091,8 +1349,6 @@ void Assimp::Blender::BlendAttachMeshBones(aiMesh *out, const Object &obj, const
         }
         const auto bit = bones.find(vgroups[gi]);
         if (bit == bones.end()) {
-            conv_data.skippedCategories.push_back(
-                    std::string("BLEND_skinning_vgroup_without_bone:") + (obj.id.name + 2) + ":" + vgroups[gi]);
             continue;
         }
         aiBone *bone = new aiBone();
@@ -1115,16 +1371,99 @@ void Assimp::Blender::BlendAttachMeshBones(aiMesh *out, const Object &obj, const
         // aiBone maps mesh-local vertices into the bone's rest-local space.
         aiMatrix4x4 armMat;
         BlendCopyMat4ToAi(armMat, bit->second->arm_mat);
-        bone->mOffsetMatrix = (armatureWorld * armMat).Inverse() * meshWorld;
+        // Affine product in double precision; float inversion alone leaves ~1 ulp in the bottom row.
+        BlendMat4d bind{};
+        BlendMat4d inverse{};
+        const bool invertible = BlendInvertMat4d(BlendMulMat4d(BlendToMat4d(armatureWorld), BlendToMat4d(armMat)), inverse);
+        if (invertible) {
+            bind = BlendMulMat4d(inverse, BlendToMat4d(meshWorld));
+        } else {
+            bind = BlendToMat4d((armatureWorld * armMat).Inverse() * meshWorld);
+        }
+        const double residual = BlendAffineResidual(bind);
+        BindMatrixReport report;
+        report.bone = bone->mName.C_Str();
+        report.residual = residual;
+        report.invertible = invertible;
+        for (int c = 0; c < 4; ++c) {
+            report.bottomRow[c] = bind[12 + c];
+        }
+        if (residual == 0.0) {
+            report.status = "affine_exact";
+        } else {
+            report.status = "non_affine_authored";
+        }
+        bindReports.push_back(report);
+        bone->mOffsetMatrix = aiMatrix4x4(
+                static_cast<ai_real>(bind[0]), static_cast<ai_real>(bind[1]), static_cast<ai_real>(bind[2]), static_cast<ai_real>(bind[3]),
+                static_cast<ai_real>(bind[4]), static_cast<ai_real>(bind[5]), static_cast<ai_real>(bind[6]), static_cast<ai_real>(bind[7]),
+                static_cast<ai_real>(bind[8]), static_cast<ai_real>(bind[9]), static_cast<ai_real>(bind[10]), static_cast<ai_real>(bind[11]),
+                static_cast<ai_real>(bind[12]), static_cast<ai_real>(bind[13]), static_cast<ai_real>(bind[14]), static_cast<ai_real>(bind[15]));
         boneList.push_back(bone);
     }
     if (boneList.empty()) {
+        BlendSetMeshSkinningBindingStatus(out, conv_data, "no_matching_weighted_bones");
         return;
     }
 
     out->mNumBones = static_cast<unsigned int>(boneList.size());
     out->mBones = new aiBone *[out->mNumBones];
     std::copy(boneList.begin(), boneList.end(), out->mBones);
+    const bool unresolvedWeights = invalidGroupIndex || invalidWeight || invalidVertexMapping;
+    {
+        rapidjson::Document *bdoc = nullptr;
+        if (rapidjson::Value *binding = BlendFindSkinningBinding(out, conv_data, &bdoc)) {
+            auto &ba = bdoc->GetAllocator();
+            unsigned exact = 0, nonAffine = 0;
+            double maxResidual = 0.0;
+            rapidjson::Value nonAffineBones(rapidjson::kArrayType);
+            for (const BindMatrixReport &r : bindReports) {
+                maxResidual = std::max(maxResidual, r.residual);
+                if (r.status == "affine_exact") {
+                    ++exact;
+                } else {
+                    ++nonAffine;
+                    rapidjson::Value e(rapidjson::kObjectType);
+                    e.AddMember("bone", rapidjson::Value(r.bone.c_str(), ba), ba);
+                    e.AddMember("invertible", r.invertible, ba);
+                    e.AddMember("residual", r.residual, ba);
+                    rapidjson::Value row(rapidjson::kArrayType);
+                    for (double v : r.bottomRow) {
+                        row.PushBack(v, ba);
+                    }
+                    e.AddMember("bottomRow", row, ba);
+                    nonAffineBones.PushBack(e, ba);
+                }
+            }
+            rapidjson::Value bm(rapidjson::kObjectType);
+            bm.AddMember("space", "inverse(armatureWorld*bone.arm_mat)*meshWorld", ba);
+            bm.AddMember("computedIn", "double", ba);
+            bm.AddMember("boneCount", static_cast<unsigned>(bindReports.size()), ba);
+            bm.AddMember("affineExact", exact, ba);
+            bm.AddMember("nonAffine", nonAffine, ba);
+            bm.AddMember("maxBottomRowResidual", maxResidual, ba);
+            bm.AddMember("nonAffineBones", nonAffineBones, ba);
+            if (binding->HasMember("bindMatrices")) {
+                binding->RemoveMember("bindMatrices");
+            }
+            binding->AddMember("bindMatrices", bm, ba);
+        }
+    }
+    BlendSetMeshSkinningBindingStatus(out, conv_data,
+            unresolvedWeights ? "bound_with_unresolved_weights" : "bound");
+    const auto &meshes = conv_data.meshes.get();
+    const auto meshIt = std::find(meshes.begin(), meshes.end(), out);
+    if (meshIt != meshes.end()) {
+        const size_t meshIndex = static_cast<size_t>(std::distance(meshes.begin(), meshIt));
+        if (meshIndex < conv_data.meshSidecarJson.size()) {
+            rapidjson::Document &doc = conv_data.meshSidecarJson[meshIndex];
+            if (doc.IsObject() && doc.HasMember("BLEND_skinningBinding")) {
+                doc["BLEND_skinningBinding"]["finalWeightsStatus"].SetString(
+                        unresolvedWeights ? "unresolved_source_weights" : "source_weights",
+                        doc.GetAllocator());
+            }
+        }
+    }
 }
 
 void Assimp::Blender::BlendAttachShapeKeyTargets(aiMesh *out, const Object *obj, const Mesh &mesh,
