@@ -3735,12 +3735,17 @@ void Structure::Convert<Mesh>(
     } else {
         ReadField<ErrorPolicy_Igno>(dest.smoothresh, "smoothresh_legacy", db);
     }
-    if (Get("smoothresh")) {
-        ReadField<ErrorPolicy_Igno>(dest.smoothreshF, "smoothresh", db);
-        dest.hasSmoothresh = true;
-    } else if (Get("smoothresh_legacy")) {
-        ReadField<ErrorPolicy_Igno>(dest.smoothreshF, "smoothresh_legacy", db);
-        dest.hasSmoothresh = true;
+    {
+        // Old files store a short (degrees), 2.7x+ a float (radians); never convert across types.
+        const Field *sf = Get("smoothresh") ? Get("smoothresh") : Get("smoothresh_legacy");
+        if (sf != nullptr) {
+            if (sf->type == "short") {
+                dest.smoothreshF = static_cast<float>(dest.smoothresh);
+            } else {
+                ReadField<ErrorPolicy_Igno>(dest.smoothreshF, sf->name.c_str(), db);
+            }
+            dest.hasSmoothresh = true;
+        }
     }
     if (Get("flag")) {
         ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);

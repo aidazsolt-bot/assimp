@@ -14039,6 +14039,56 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
         }
     }
 
+    // Legacy MFace meshes (pre-2.8): faceSmooth (MFace.flag ME_SMOOTH), cornerEdge (MEdge matching the
+    // corner's v[k]->v[k+1] pair) and sharpEdge (MEdge.flag ME_SHARP) in aiFace / aiMesh vertex order.
+    if (mesh->totface > 0 && static_cast<size_t>(mesh->totface) <= mesh->mface.size()) {
+        const bool haveEdges = mesh->totedge > 0 && static_cast<size_t>(mesh->totedge) <= mesh->medge.size();
+        std::unordered_map<uint64_t, uint32_t> edgeOf;
+        const auto edgeKey = [](int a, int b) {
+            const uint32_t lo = static_cast<uint32_t>(std::min(a, b)), hi = static_cast<uint32_t>(std::max(a, b));
+            return (static_cast<uint64_t>(lo) << 32) | hi;
+        };
+        if (haveEdges) {
+            for (int e = 0; e < mesh->totedge; ++e) {
+                edgeOf.emplace(edgeKey(mesh->medge[static_cast<size_t>(e)].v1, mesh->medge[static_cast<size_t>(e)].v2), static_cast<uint32_t>(e));
+            }
+        }
+        std::map<aiMesh *, std::vector<uint8_t>> fsBuf, seBuf;
+        std::map<aiMesh *, std::vector<uint32_t>> ceBuf;
+        for (int i = 0; i < mesh->totface; ++i) {
+            const MFace &mf = mesh->mface[static_cast<size_t>(i)];
+            aiMesh *const out = temp[mat_num_to_mesh_idx[mf.mat_nr]];
+            fsBuf[out].push_back((mf.flag & 1) ? 1 : 0);
+            const int vs[4] = { mf.v1, mf.v2, mf.v3, mf.v4 };
+            const int n = mf.v4 ? 4 : 3;
+            for (int k = 0; haveEdges && k < n; ++k) {
+                const auto it = edgeOf.find(edgeKey(vs[k], vs[(k + 1) % n]));
+                const bool found = it != edgeOf.end();
+                ceBuf[out].push_back(found ? it->second : 0xFFFFFFFFu);
+                seBuf[out].push_back(found && (mesh->medge[it->second].flag & (1 << 9)) ? 1 : 0);
+            }
+        }
+        const auto pushBuf = [&](aiMesh *m, const char *name, aiSidecarComponentType ct, const void *data, size_t bytes, size_t elems) {
+            ConversionData::MeshExtraBuffer buf;
+            buf.name = name;
+            buf.numComponents = 1;
+            buf.componentType = static_cast<unsigned>(ct);
+            buf.bytes.resize(bytes);
+            std::memcpy(buf.bytes.data(), data, bytes);
+            buf.numElements = static_cast<unsigned>(elems);
+            conv_data.meshExtraBuffers[m].push_back(std::move(buf));
+        };
+        for (auto &kv : fsBuf) {
+            pushBuf(kv.first, "faceSmooth", aiSidecarComponentType_UnsignedByte, kv.second.data(), kv.second.size(), kv.second.size());
+        }
+        for (auto &kv : ceBuf) {
+            pushBuf(kv.first, "cornerEdge", aiSidecarComponentType_UnsignedInt, kv.second.data(), kv.second.size() * sizeof(uint32_t), kv.second.size());
+        }
+        for (auto &kv : seBuf) {
+            pushBuf(kv.first, "sharpEdge", aiSidecarComponentType_UnsignedByte, kv.second.data(), kv.second.size(), kv.second.size());
+        }
+    }
+
     // Authored sharp_edge / custom loop normals as raw per-corner sidecar buffers (aiMesh vertex order = DNA loop order).
     // Not evaluated: custom normals stay Blender's short2 corner-space data.
     if (mesh->totface == 0 && mesh->totpoly > 0 && !mesh->mloop.empty()) {

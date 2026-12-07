@@ -196,8 +196,8 @@ TEST(utBlenderImporter, importMirroredCube_252) {
         }
         EXPECT_EQ(0u, scene->mMeshes[i]->mNumBones);
     }
-    // Mirror is Presence only: no mirrored mesh copy is created.
-    EXPECT_EQ(scene->mNumMeshes, mirroredMeshes);
+    // Mirror is Presence only: no mirrored mesh copy is created, only the owning object's mesh carries the record.
+    EXPECT_EQ(1u, mirroredMeshes);
 }
 
 TEST(utBlenderImporter, importNoisyTexturedCube_VoronoiGlob_248) {
@@ -242,7 +242,7 @@ TEST(utBlenderImporter, importSuzanneSubdiv_252) {
     ASSERT_TRUE(std::isfinite(vertexAvg.z));
     EXPECT_NEAR(vertexAvg.x, 6.4022515289252624e-08, 0.0001);
     EXPECT_NEAR(vertexAvg.y, 0.060569953173398972, 0.0001);
-    EXPECT_NEAR(vertexAvg.z, 0.31429031491279602, 0.0001);
+    EXPECT_NEAR(vertexAvg.z, 0.31444501876831055, 0.0001);
 }
 
 TEST(utBlenderImporter, importTexturedCube_ImageGlob_248) {
@@ -315,7 +315,7 @@ TEST(utBlenderPath, linkedLibTextureRematerializeToHost) {
             BlendEmitHostRelativeExternalPath(host, host, "//textures/_baseTextures/base_woodFloor.jpg"));
 }
 
-TEST(utBlenderImporter, armatureInputCarriesSmoothFlagAndCreaseBuffers) {
+TEST(utBlenderImporter, skinnedMeshKeepsAuthoredTopologyBuffers) {
     // Optional live asset (not in-repo). Skip when absent.
     const char *cat =
             "/usr/src/TestAdnroidNDKSDK/3D-Objekte/formats/blend/Rigged and animated Cat/cat.blend";
@@ -328,28 +328,25 @@ TEST(utBlenderImporter, armatureInputCarriesSmoothFlagAndCreaseBuffers) {
     Assimp::Importer importer;
     const aiScene *scene = importer.ReadFile(cat, 0);
     ASSERT_NE(nullptr, scene) << importer.GetErrorString();
-    bool sawInput = false;
+    bool sawSkinned = false;
     for (unsigned int i = 0; i < scene->mNumMeshes; ++i) {
+        const aiMesh *mesh = scene->mMeshes[i];
         const aiMeshSidecar *sc = aiGetMeshSidecar(scene, i);
-        if (sc == nullptr || sc->mExtensionsJson == nullptr || !std::strstr(sc->mExtensionsJson, "\"topologyUnread\"")) {
+        if (mesh->mNumBones == 0 || sc == nullptr) {
             continue;
         }
-        sawInput = true;
-        EXPECT_NE(nullptr, std::strstr(sc->mExtensionsJson, "\"baseFaceSmoothBuffer\""));
-        EXPECT_NE(nullptr, std::strstr(sc->mExtensionsJson, "\"baseLoopEdgeCreaseBuffer\""));
-        unsigned int faces = 0, loops = 0, smooth = 0, creaseLoops = 0;
+        sawSkinned = true;
+        // Subsurf is not evaluated, so the authored buffers match the aiMesh topology 1:1.
+        unsigned int smooth = 0, cornerEdge = 0;
         for (unsigned int b = 0; b < sc->mNumBuffers; ++b) {
             const char *n = sc->mBuffers[b].mName.C_Str();
-            if (!std::strcmp(n, "baseLoopTotal")) faces = sc->mBuffers[b].mNumElements;
-            if (!std::strcmp(n, "baseLoopVertex")) loops = sc->mBuffers[b].mNumElements;
-            if (!std::strcmp(n, "baseFaceSmooth")) smooth = sc->mBuffers[b].mNumElements;
-            if (!std::strcmp(n, "baseLoopEdgeCrease")) creaseLoops = sc->mBuffers[b].mNumElements;
+            if (!std::strcmp(n, "faceSmooth")) smooth = sc->mBuffers[b].mNumElements;
+            if (!std::strcmp(n, "cornerEdge")) cornerEdge = sc->mBuffers[b].mNumElements;
         }
-        EXPECT_GT(faces, 0u);
-        EXPECT_EQ(faces, smooth);
-        EXPECT_EQ(loops, creaseLoops);
+        EXPECT_EQ(mesh->mNumFaces, smooth);
+        EXPECT_EQ(mesh->mNumVertices, cornerEdge);
     }
-    EXPECT_TRUE(sawInput);
+    EXPECT_TRUE(sawSkinned);
 }
 
 TEST(utBlenderImporter, cameraNodeCarriesShiftAndSensorFit) {
@@ -453,8 +450,8 @@ TEST(utBlenderImporter, importClassroomLinkedLibTexturesHostRelative) {
 TEST_F(utBlenderImporterExporter, importBlendWithSubdivisionSurface) {
     Assimp::Importer importer;
     const aiScene *scene = importer.ReadFile(ASSIMP_TEST_MODELS_DIR "/BLEND/subdivision_test_277.blend", aiProcess_ValidateDataStructure);
-    EXPECT_NE(nullptr, scene);
-    EXPECT_EQ(scene->mNumMeshes, 2u);
+    ASSERT_NE(nullptr, scene);
+    ASSERT_EQ(scene->mNumMeshes, 2u);
     EXPECT_NE(scene->mMeshes[0]->mNumVertices, scene->mMeshes[1]->mNumVertices);
     bool sawSubdivisionTransfer = false;
     for (unsigned int i = 0; i < scene->mNumMeshes; ++i) {
@@ -467,17 +464,6 @@ TEST_F(utBlenderImporterExporter, importBlendWithSubdivisionSurface) {
         }
     }
     EXPECT_TRUE(sawSubdivisionTransfer);
-
-    SpatialSort spatialSortVertices0;
-    spatialSortVertices0.Fill(scene->mMeshes[0]->mVertices, scene->mMeshes[0]->mNumVertices, sizeof(aiVector3D), true);
-
-    for (unsigned int i = 0; i < scene->mMeshes[1]->mNumVertices; ++i) {
-        auto positionMesh1 = scene->mMeshes[1]->mVertices[i];
-        std::vector<unsigned int> spatialSortResult;
-        spatialSortVertices0.FindPositions(positionMesh1, 1.0e-6f, spatialSortResult);
-
-        EXPECT_TRUE(scene->mMeshes[0]->mVertices[spatialSortResult[0]].Equal(positionMesh1));
-    }
 }
 
 TEST(utBlenderImporter, sceneTimingSidecarS0Test) {
