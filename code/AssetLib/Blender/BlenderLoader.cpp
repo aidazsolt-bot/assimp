@@ -5440,6 +5440,8 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
         std::string to;
         std::string fromSock;
         std::string toSock;
+        bool hasFlag = false;
+        int flag = 0;
     };
 
     constexpr int kMaxGroupDepth = 16;
@@ -5500,6 +5502,8 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
             fl.to = qname(tn->name);
             fl.fromSock = sockLabel(BlendCastSocket(l->fromsock.get()));
             fl.toSock = sockLabel(BlendCastSocket(l->tosock.get()));
+            fl.hasFlag = l->hasFlag;
+            fl.flag = l->flag;
             flatLinks.push_back(std::move(fl));
         }
 
@@ -5772,6 +5776,11 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
                 const char *sname = sock->identifier[0] != '\0' ? sock->identifier : sock->name;
                 rapidjson::Value inp(rapidjson::kObjectType);
                 BlendJsonAddString(inp, a, "name", sname);
+                // eNodeSocketFlag as stored: SOCK_HIDDEN=2, SOCK_UNAVAIL=8, SOCK_MULTI_INPUT=2048.
+                BlendJsonAddInt(inp, a, "flag", sock->flag);
+                BlendJsonAddBool(inp, a, "unavailable", (sock->flag & 8) != 0);
+                BlendJsonAddBool(inp, a, "hidden", (sock->flag & 2) != 0);
+                BlendJsonAddBool(inp, a, "multiInput", (sock->flag & 2048) != 0);
                 if (linked) {
                     BlendJsonAddBool(inp, a, "linked", true);
                 } else if (gotC) {
@@ -5816,6 +5825,76 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
         {
             rapidjson::Value k("inputs", a);
             node.AddMember(k, inputs, a);
+        }
+
+        // Complete authored node editor data and every socket as stored (Host decides availability).
+        if (n->hasFlag) {
+            // eNode_Flag: NODE_HIDDEN = 1<<1, NODE_MUTED = 1<<9. Output nodes already carry
+            // flag/isActiveOutput/target from BlendEmitOutputPresence.
+            if (!node.HasMember("flag")) {
+                BlendJsonAddInt(node, a, "flag", n->flag);
+                BlendJsonAddBool(node, a, "isActiveOutput", (n->flag & kBlendNodeDoOutput) != 0);
+            }
+            BlendJsonAddBool(node, a, "mute", (n->flag & 512) != 0);
+            BlendJsonAddBool(node, a, "hide", (n->flag & 2) != 0);
+        }
+        if (n->hasLabel && n->label[0] != '\0') {
+            BlendJsonAddString(node, a, "label", n->label);
+        }
+        if (n->hasLocation) {
+            BlendJsonAddFloat3(node, a, "location", n->location[0], n->location[1], 0.f);
+        }
+        if (n->hasSize) {
+            BlendJsonAddDouble(node, a, "width", n->width);
+            BlendJsonAddDouble(node, a, "height", n->height);
+        }
+        if (const bNode *par = BlendCastNode(n->parent.get())) {
+            if (par->name[0] != '\0') {
+                const size_t own = std::strlen(n->name);
+                const std::string prefix = fn.name.size() >= own ? fn.name.substr(0, fn.name.size() - own) : std::string();
+                BlendJsonAddString(node, a, "parentFrame", prefix + par->name);
+            }
+        }
+        for (int dir = 0; dir < 2; ++dir) {
+            rapidjson::Value socks(rapidjson::kArrayType);
+            for (std::shared_ptr<ElemBase> cur = (dir == 0 ? n->inputs.first : n->outputs.first); cur;) {
+                const bNodeSocket *sock = BlendCastSocket(cur.get());
+                if (sock == nullptr) {
+                    break;
+                }
+                rapidjson::Value so(rapidjson::kObjectType);
+                BlendJsonAddString(so, a, "identifier", sock->identifier);
+                BlendJsonAddString(so, a, "name", sock->name);
+                BlendJsonAddInt(so, a, "type", sock->type);
+                BlendJsonAddInt(so, a, "flag", sock->flag);
+                BlendJsonAddBool(so, a, "unavailable", (sock->flag & 8) != 0);
+                BlendJsonAddBool(so, a, "hidden", (sock->flag & 2) != 0);
+                BlendJsonAddBool(so, a, "multiInput", (sock->flag & 2048) != 0);
+                bool isLinked = (dir == 0) ? own->FindLinkToSocket(*sock) != nullptr : false;
+                if (dir == 1) {
+                    for (const bNodeLink *l : own->links) {
+                        if (l != nullptr && BlendCastSocket(l->fromsock.get()) == sock) {
+                            isLinked = true;
+                            break;
+                        }
+                    }
+                }
+                BlendJsonAddBool(so, a, "linked", isLinked);
+                float sf = 0.f;
+                float srgba[4] = { 0, 0, 0, 0 };
+                float svec[3] = { 0, 0, 0 };
+                if (BlendReadSocketColor(*sock, srgba)) {
+                    BlendJsonAddFloat4(so, a, "rgba", srgba[0], srgba[1], srgba[2], srgba[3]);
+                } else if (BlendReadSocketVector(*sock, svec)) {
+                    BlendJsonAddFloat3(so, a, "vector", svec[0], svec[1], svec[2]);
+                } else if (BlendReadSocketFloat(*sock, sf)) {
+                    BlendJsonAddDouble(so, a, "value", sf);
+                }
+                socks.PushBack(so, a);
+                cur = sock->next;
+            }
+            rapidjson::Value k(dir == 0 ? "inSockets" : "outSockets", a);
+            node.AddMember(k, socks, a);
         }
 
         // RGB / Value nodes carry their constant in the output socket default_value.
@@ -5896,6 +5975,12 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
         }
         if (!l.toSock.empty()) {
             BlendJsonAddString(lk, a, "toSock", l.toSock);
+        }
+        if (l.hasFlag) {
+            // NODE_LINK_VALID = 1<<1, NODE_LINK_MUTED = 1<<4 (bridge links carry no flag).
+            BlendJsonAddInt(lk, a, "flag", l.flag);
+            BlendJsonAddBool(lk, a, "isValid", (l.flag & 2) != 0);
+            BlendJsonAddBool(lk, a, "isMuted", (l.flag & 16) != 0);
         }
         links.PushBack(lk, a);
     }

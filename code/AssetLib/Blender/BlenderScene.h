@@ -879,11 +879,13 @@ struct bNodeSocket final : ElemBase {
     char identifier[64];
     char idname[64];
     short type;
+    short flag; // eNodeSocketFlag (SOCK_HIDDEN, SOCK_UNAVAIL, SOCK_MULTI_INPUT, ...)
     std::shared_ptr<ElemBase> default_value; // runtime-typed (Float/RGBA/...)
     bNodeStack ns;
 
     bNodeSocket() :
             type(0),
+            flag(0),
             ns() {
         memset(name, 0, sizeof name);
         memset(identifier, 0, sizeof identifier);
@@ -908,6 +910,15 @@ struct bNode final : ElemBase {
     bool hasCustom1;
     bool hasFlag;
     std::shared_ptr<ElemBase> id; // e.g. Image* for ShaderNodeTexImage
+    /** Editor data as stored (Presence flags: DNA field existed). */
+    char label[64];
+    std::shared_ptr<ElemBase> parent; // frame node
+    float location[2];
+    float width;
+    float height;
+    bool hasLabel;
+    bool hasLocation;
+    bool hasSize;
     /** DNA bNode.id raw pointer was non-zero (ID referenced even if it did not resolve to a hull). */
     bool idPtrSet = false;
     std::shared_ptr<ElemBase> storage; // e.g. NodeShaderUVMap for ShaderNodeUVMap
@@ -926,6 +937,10 @@ struct bNode final : ElemBase {
         flag = 0;
         hasCustom1 = false;
         hasFlag = false;
+        memset(label, 0, sizeof label);
+        location[0] = location[1] = 0.f;
+        width = height = 0.f;
+        hasLabel = hasLocation = hasSize = false;
     }
 };
 
@@ -936,6 +951,8 @@ struct bNodeLink final : ElemBase {
     std::shared_ptr<ElemBase> tonode;
     std::shared_ptr<ElemBase> fromsock;
     std::shared_ptr<ElemBase> tosock;
+    int flag = 0; // eNodeLinkFlag: NODE_LINK_VALID=2, NODE_LINK_MUTED=16
+    bool hasFlag = false;
 };
 
 /** Subset of DNA bNodeTree (Material.nodetree / NodesModifierData.node_group). */

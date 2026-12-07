@@ -3260,6 +3260,7 @@ void Structure::Convert<bNodeSocket>(
     ReadFieldArray<ErrorPolicy_Igno>(dest.identifier, "identifier", db);
     ReadFieldArray<ErrorPolicy_Igno>(dest.idname, "idname", db);
     ReadField<ErrorPolicy_Igno>(dest.type, "type", db);
+    ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
 
     // default_value is void* in DNA. Many .blend writers store the pointee DATA
     // block with SDNAnr 0 (appears as "Link"), so typed ResolvePointer fails.
@@ -3346,6 +3347,24 @@ void Structure::Convert<bNode>(
     dest.hasFlag = (Get("flag") != nullptr);
     if (dest.hasFlag) {
         ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    }
+    dest.hasLabel = (Get("label") != nullptr);
+    if (dest.hasLabel) {
+        ReadFieldArray<ErrorPolicy_Igno>(dest.label, "label", db);
+    }
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.parent, "*parent", db);
+    if (Get("location") != nullptr) {
+        dest.hasLocation = true;
+        ReadFieldArray<ErrorPolicy_Igno>(dest.location, "location", db);
+    } else if (Get("locx") != nullptr && Get("locy") != nullptr) {
+        dest.hasLocation = true;
+        ReadField<ErrorPolicy_Igno>(dest.location[0], "locx", db);
+        ReadField<ErrorPolicy_Igno>(dest.location[1], "locy", db);
+    }
+    if (Get("width") != nullptr && Get("height") != nullptr) {
+        dest.hasSize = true;
+        ReadField<ErrorPolicy_Igno>(dest.width, "width", db);
+        ReadField<ErrorPolicy_Igno>(dest.height, "height", db);
     }
     ReadFieldPtr<ErrorPolicy_Igno>(dest.id, "*id", db);
     dest.idPtrSet = false;
@@ -3502,6 +3521,10 @@ void Structure::Convert<bNodeLink>(
     ReadFieldPtr<ErrorPolicy_Igno>(dest.tonode, "*tonode", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.fromsock, "*fromsock", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.tosock, "*tosock", db);
+    dest.hasFlag = (Get("flag") != nullptr);
+    if (dest.hasFlag) {
+        ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    }
     db.reader->IncPtr(size);
 }
 
