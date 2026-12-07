@@ -133,6 +133,22 @@ unsigned CollectMeshUVLayers(const Mesh &mesh, const FileDatabase &db,
         std::vector<BlendUVLayer> &out,
         unsigned maxLayers = AI_MAX_NUMBER_OF_TEXTURECOORDS);
 
+/** One authored color attribute (Blender 3.2+ generic colors or legacy MLOOPCOL). */
+struct BlendColorLayer {
+    std::string name;
+    /** true = per corner (totloop entries), false = per point (totvert entries). */
+    bool corner = true;
+    /** RGBA, 4 floats per entry (byte colors scaled to 0..1, stored values as authored). */
+    std::vector<float> rgba;
+};
+
+/**
+ * Collect color attributes (CD_PROP_BYTE_COLOR / CD_PROP_COLOR on corner and point domain, plus
+ * AttributeStorage ColorByte/ColorFloat). Caps at maxLayers (AI_MAX_NUMBER_OF_COLOR_SETS).
+ */
+unsigned CollectMeshColorLayers(const Mesh &mesh, const FileDatabase &db,
+        std::vector<BlendColorLayer> &out, unsigned maxLayers = AI_MAX_NUMBER_OF_COLOR_SETS);
+
 /** Authored Subsurf inputs of a mesh; each `*Known` flag is set only when the file carries (or by Blender semantics implies) the data. */
 struct BlendMeshSubdivAttrs {
     bool faceSmoothKnown = false;

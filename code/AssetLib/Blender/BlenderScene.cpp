@@ -3717,6 +3717,11 @@ void Structure::Convert<RenderData>(
     if (dest.hasHairType) {
         ReadField<ErrorPolicy_Igno>(dest.hair_type, "hair_type", db);
     }
+    dest.hasResolution = (Get("xsch") != nullptr && Get("ysch") != nullptr);
+    if (dest.hasResolution) {
+        ReadField<ErrorPolicy_Igno>(dest.xsch, "xsch", db);
+        ReadField<ErrorPolicy_Igno>(dest.ysch, "ysch", db);
+    }
     BLEND_OPT(dest, cfra);
     BLEND_OPT(dest, subframe);
     BLEND_OPT(dest, framelen);

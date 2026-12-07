@@ -1032,6 +1032,130 @@ unsigned CollectMeshUVLayers(const Mesh &mesh, const FileDatabase &db, std::vect
     return static_cast<unsigned>(out.size());
 }
 
+
+unsigned CollectMeshColorLayers(const Mesh &mesh, const FileDatabase &db, std::vector<BlendColorLayer> &out,
+        unsigned maxLayers) {
+    out.clear();
+    if (maxLayers > AI_MAX_NUMBER_OF_COLOR_SETS) {
+        maxLayers = AI_MAX_NUMBER_OF_COLOR_SETS;
+    }
+    if (maxLayers == 0 || mesh.totvert <= 0) {
+        return 0;
+    }
+    ActiveIdScopeGuard scope_guard(db, mesh.blend_id_address);
+    const auto haveName = [&](const std::string &n) {
+        for (const BlendColorLayer &L : out) {
+            if (L.name == n) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    // CustomData: CD_PROP_BYTE_COLOR (decoded as MLoopCol[]) and CD_PROP_COLOR (float4 raw).
+    const auto fromCustomData = [&](const CustomData &cd, bool corner, size_t count) {
+        if (count == 0) {
+            return;
+        }
+        for (const auto &layerPtr : cd.layers) {
+            if (!layerPtr || out.size() >= maxLayers) {
+                continue;
+            }
+            const CustomDataLayer &layer = *layerPtr;
+            if (layer.type != CD_PROP_BYTE_COLOR && layer.type != CD_PROP_COLOR) {
+                continue;
+            }
+            const std::string lname = layer.name;
+            if (haveName(lname)) {
+                continue;
+            }
+            BlendColorLayer L;
+            L.name = lname;
+            L.corner = corner;
+            L.rgba.resize(count * 4);
+            if (layer.type == CD_PROP_BYTE_COLOR) {
+                const MLoopCol *arr = layer.data ? static_cast<const MLoopCol *>(layer.data.get()) : nullptr;
+                if (arr == nullptr) {
+                    continue;
+                }
+                for (size_t i = 0; i < count; ++i) {
+                    L.rgba[i * 4 + 0] = arr[i].r / 255.f;
+                    L.rgba[i * 4 + 1] = arr[i].g / 255.f;
+                    L.rgba[i * 4 + 2] = arr[i].b / 255.f;
+                    L.rgba[i * 4 + 3] = arr[i].a / 255.f;
+                }
+            } else {
+                std::vector<uint8_t> bytes;
+                if (!LoadRawLayerBytes(layer, count, 16, db, bytes)) {
+                    continue;
+                }
+                for (size_t i = 0; i < count * 4; ++i) {
+                    float f;
+                    std::memcpy(&f, bytes.data() + i * 4, 4);
+                    if (!db.little) {
+                        ByteSwap::Swap4(&f);
+                    }
+                    L.rgba[i] = f;
+                }
+            }
+            out.push_back(std::move(L));
+        }
+    };
+    fromCustomData(mesh.ldata, true, static_cast<size_t>(std::max(mesh.totloop, 0)));
+    fromCustomData(mesh.vdata, false, static_cast<size_t>(mesh.totvert));
+
+    // AttributeStorage (Blender ~4.5+ / 5.x).
+    if (mesh.attribute_dna_num > 0 && mesh.attribute_dna_ptr.val) {
+        std::vector<RawAttr> attrs;
+        if (LoadAttributesFromStorage(mesh, db, attrs)) {
+            for (const RawAttr &a : attrs) {
+                if (out.size() >= maxLayers) {
+                    break;
+                }
+                const bool isByte = a.data_type == BlendAttrType::ColorByte;
+                if ((!isByte && a.data_type != BlendAttrType::ColorFloat) || haveName(a.name)) {
+                    continue;
+                }
+                bool corner;
+                size_t count;
+                if (a.domain == BlendAttrDomain::Corner) {
+                    corner = true;
+                    count = static_cast<size_t>(std::max(mesh.totloop, 0));
+                } else if (a.domain == BlendAttrDomain::Point) {
+                    corner = false;
+                    count = static_cast<size_t>(mesh.totvert);
+                } else {
+                    continue;
+                }
+                const size_t stride = isByte ? 4 : 16;
+                if (count == 0 || a.data.size() < count * stride) {
+                    continue;
+                }
+                BlendColorLayer L;
+                L.name = a.name;
+                L.corner = corner;
+                L.rgba.resize(count * 4);
+                for (size_t i = 0; i < count; ++i) {
+                    for (size_t c = 0; c < 4; ++c) {
+                        if (isByte) {
+                            L.rgba[i * 4 + c] = a.data[i * 4 + c] / 255.f;
+                        } else {
+                            float f;
+                            std::memcpy(&f, a.data.data() + (i * 4 + c) * 4, 4);
+                            if (!db.little) {
+                                ByteSwap::Swap4(&f);
+                            }
+                            L.rgba[i * 4 + c] = f;
+                        }
+                    }
+                }
+                out.push_back(std::move(L));
+            }
+        }
+    }
+    return static_cast<unsigned>(out.size());
+}
+
 namespace {
 
 float BlendReadF32(const uint8_t *p, bool little) {

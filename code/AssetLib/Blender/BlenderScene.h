@@ -2889,6 +2889,10 @@ struct RenderData final : ElemBase {
     int pefra = 0;
     int flag = 0;
     short actlay = 0;
+    /** Output resolution (xsch/ysch; short in old files, int in new). */
+    int xsch = 0;
+    int ysch = 0;
+    bool hasResolution = false;
     ListBase layers; // SceneRenderLayer (pre-2.8)
     BlendFieldSet present;
 

@@ -1519,6 +1519,7 @@ void Assimp::Blender::BlendAttachShapeKeyTargets(aiMesh *out, const Object *obj,
     out->mNumAnimMeshes = static_cast<unsigned int>(targets.size());
     out->mAnimMeshes = new aiAnimMesh *[out->mNumAnimMeshes];
     std::copy(targets.begin(), targets.end(), out->mAnimMeshes);
+    out->mMethod = aiMorphingMethod_MORPH_RELATIVE;
 
     ConversionData::ShapeKeyMeshRef ref;
     ref.meshName = out->mName.C_Str();

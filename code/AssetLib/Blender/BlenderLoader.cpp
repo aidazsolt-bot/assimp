@@ -6036,6 +6036,15 @@ void BlendApplyFlatToMaterial(aiMaterial *mout, const BlendShaderFlat &flat,
     if (flat.hasAlpha) {
         mout->AddProperty(&flat.alpha, 1, AI_MATKEY_OPACITY);
     }
+    if (flat.hasCoatWeight) {
+        mout->AddProperty(&flat.coatWeight, 1, AI_MATKEY_CLEARCOAT_FACTOR);
+    }
+    if (flat.hasCoatRoughness) {
+        mout->AddProperty(&flat.coatRoughness, 1, AI_MATKEY_CLEARCOAT_ROUGHNESS_FACTOR);
+    }
+    if (flat.hasEmissionStrength) {
+        mout->AddProperty(&flat.emissionStrength, 1, AI_MATKEY_EMISSIVE_INTENSITY);
+    }
     const bool hasEmit = flat.mapEmission ||
                          (flat.hasEmissionColor &&
                                  (flat.emissionColor[0] + flat.emissionColor[1] + flat.emissionColor[2]) > 1e-4f &&
@@ -11702,6 +11711,36 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         out->mMetaData = new aiMetadata();
     }
 
+    // aiMesh::mNormals is specified as unit length; modifier emulation (Mirror/Subsurf) can leave averaged normals shorter.
+    for (unsigned int mi = 0; mi < out->mNumMeshes; ++mi) {
+        aiMesh *am = out->mMeshes[mi];
+        if (am == nullptr || am->mNormals == nullptr) {
+            continue;
+        }
+        for (unsigned int v = 0; v < am->mNumVertices; ++v) {
+            const ai_real len = am->mNormals[v].Length();
+            if (len > ai_real(1e-8) && std::abs(len - ai_real(1)) > ai_real(1e-5)) {
+                am->mNormals[v] /= len;
+            }
+        }
+    }
+
+    // Typed bounding box over the final (post-modifier) geometry.
+    for (unsigned int mi = 0; mi < out->mNumMeshes; ++mi) {
+        aiMesh *am = out->mMeshes[mi];
+        if (am == nullptr || am->mNumVertices == 0 || am->mVertices == nullptr) {
+            continue;
+        }
+        aiVector3D lo = am->mVertices[0], hi = am->mVertices[0];
+        for (unsigned int v = 1; v < am->mNumVertices; ++v) {
+            const aiVector3D &p = am->mVertices[v];
+            lo = aiVector3D(std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z));
+            hi = aiVector3D(std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z));
+        }
+        am->mAABB.mMin = lo;
+        am->mAABB.mMax = hi;
+    }
+
     // S1 mesh CustomData layers + DNA srcVert buffer (MDD / Mesh Cache bind).
     for (unsigned int mi = 0; mi < out->mNumMeshes; ++mi) {
         // A1: Armature input. Without modifiers after the Armature modifier the emitted mesh is the input.
@@ -13683,76 +13722,14 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
         }
     }
 
-    // Blender 3.6+ stores no MVert.no (and hydrated meshes none either): MVert.no is a placeholder. Derive what Blender
-    // derives from the stored data: flat face normal for flat polys, angle-weighted vertex normal over
-    // the smooth polys. Without readable smooth flags HasNormals is dropped instead of a stale default.
-    // Not covered: sharp_edge splitting and CD_CUSTOMLOOPNORMAL.
+    // Blender 3.6+ stores no MVert.no (hydrated meshes none either; MVert.no is only a placeholder). No authored
+    // normals -> no aiMesh::mNormals; the Host can run Assimp's GenNormals post-process.
     const Structure *mvertDna = conv_data.db.dna.Get("MVert");
     const bool mvertHasNormals = mvertDna != nullptr && mvertDna->Get("no") != nullptr;
     if ((hydratedGeometry || !mvertHasNormals) && mesh->totface == 0 && mesh->totpoly > 0) {
-        BlendMeshSubdivAttrs smoothAttrs;
-        const bool smoothKnown = ReadMeshSubdivAttrs(*mesh, conv_data.db, smoothAttrs) &&
-                                 smoothAttrs.faceSmoothKnown &&
-                                 smoothAttrs.faceSmooth.size() >= static_cast<size_t>(mesh->totpoly);
-        if (!smoothKnown) {
-            for (size_t mi = old; mi < temp->size(); ++mi) {
-                delete[] temp[mi]->mNormals;
-                temp[mi]->mNormals = nullptr;
-            }
-        } else {
-            std::vector<aiVector3D> faceN(static_cast<size_t>(mesh->totpoly));
-            std::vector<aiVector3D> vertN(static_cast<size_t>(mesh->totvert));
-            auto pos = [&](int loopIdx) {
-                const MVert &mv = mesh->mvert[static_cast<size_t>(mesh->mloop[static_cast<size_t>(loopIdx)].v)];
-                return aiVector3D(mv.co[0], mv.co[1], mv.co[2]);
-            };
-            for (int i = 0; i < mesh->totpoly; ++i) {
-                const MPoly &mp = mesh->mpoly[static_cast<size_t>(i)];
-                aiVector3D n(0.f, 0.f, 0.f);
-                for (int j = 0; j < mp.totloop; ++j) {
-                    const aiVector3D a = pos(mp.loopstart + j);
-                    const aiVector3D b = pos(mp.loopstart + (j + 1) % mp.totloop);
-                    n.x += (a.y - b.y) * (a.z + b.z);
-                    n.y += (a.z - b.z) * (a.x + b.x);
-                    n.z += (a.x - b.x) * (a.y + b.y);
-                }
-                if (n.SquareLength() > 0.f) {
-                    n.Normalize();
-                }
-                faceN[static_cast<size_t>(i)] = n;
-                if (!smoothAttrs.faceSmooth[static_cast<size_t>(i)]) {
-                    continue;
-                }
-                for (int j = 0; j < mp.totloop; ++j) {
-                    const aiVector3D prev = pos(mp.loopstart + (j + mp.totloop - 1) % mp.totloop);
-                    const aiVector3D cur = pos(mp.loopstart + j);
-                    const aiVector3D next = pos(mp.loopstart + (j + 1) % mp.totloop);
-                    aiVector3D e0 = prev - cur;
-                    aiVector3D e1 = next - cur;
-                    if (e0.SquareLength() == 0.f || e1.SquareLength() == 0.f) {
-                        continue;
-                    }
-                    e0.Normalize();
-                    e1.Normalize();
-                    const float c = std::max(-1.f, std::min(1.f, e0 * e1));
-                    vertN[static_cast<size_t>(mesh->mloop[static_cast<size_t>(mp.loopstart + j)].v)] += n * std::acos(c);
-                }
-            }
-            std::map<aiMesh *, unsigned int> cursor;
-            for (int i = 0; i < mesh->totpoly; ++i) {
-                const MPoly &mp = mesh->mpoly[static_cast<size_t>(i)];
-                aiMesh *const out = temp[mat_num_to_mesh_idx[mp.mat_nr]];
-                for (int j = 0; j < mp.totloop; ++j) {
-                    aiVector3D n = faceN[static_cast<size_t>(i)];
-                    if (smoothAttrs.faceSmooth[static_cast<size_t>(i)]) {
-                        aiVector3D vn = vertN[static_cast<size_t>(mesh->mloop[static_cast<size_t>(mp.loopstart + j)].v)];
-                        if (vn.SquareLength() > 0.f) {
-                            n = vn.Normalize();
-                        }
-                    }
-                    out->mNormals[cursor[out]++] = n;
-                }
-            }
+        for (size_t mi = old; mi < temp->size(); ++mi) {
+            delete[] temp[mi]->mNormals;
+            temp[mi]->mNormals = nullptr;
         }
     }
 
@@ -13899,6 +13876,34 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
                 vo->g = ai_real(col.g) * scaleZeroToOne;
                 vo->b = ai_real(col.b) * scaleZeroToOne;
                 vo->a = ai_real(col.a) * scaleZeroToOne;
+            }
+        }
+    }
+
+    // Generic color attributes (Blender 3.2+): typed aiMesh::mColors sets, corner or point domain.
+    if (!(mesh->mcol || mesh->mloopcol) && mesh->totface == 0 && mesh->totpoly > 0) {
+        std::vector<BlendColorLayer> colorLayers;
+        CollectMeshColorLayers(*mesh, conv_data.db, colorLayers);
+        if (!colorLayers.empty()) {
+            std::map<aiMesh *, unsigned int> colorCursor;
+            for (size_t mi = old; mi < temp->size(); ++mi) {
+                for (size_t c = 0; c < colorLayers.size(); ++c) {
+                    temp[mi]->mColors[c] = new aiColor4D[temp[mi]->mNumVertices];
+                }
+            }
+            for (int i = 0; i < mesh->totpoly; ++i) {
+                const MPoly &mp = mesh->mpoly[static_cast<size_t>(i)];
+                aiMesh *const out = temp[mat_num_to_mesh_idx[mp.mat_nr]];
+                for (int j = 0; j < mp.totloop; ++j) {
+                    const size_t li = static_cast<size_t>(mp.loopstart + j);
+                    const size_t vi = static_cast<size_t>(mesh->mloop[li].v);
+                    const unsigned int oi = colorCursor[out]++;
+                    for (size_t c = 0; c < colorLayers.size(); ++c) {
+                        const BlendColorLayer &L = colorLayers[c];
+                        const float *p = &L.rgba[(L.corner ? li : vi) * 4];
+                        out->mColors[c][oi] = aiColor4D(p[0], p[1], p[2], p[3]);
+                    }
+                }
             }
         }
     }
@@ -14059,6 +14064,18 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
     // aiCamera ctor defaults stay unless DNA has a matching value (no Assimp
     // formulas). Film DNA (lens/sensor/ortho) has no aiCamera field -> Presence
     // on the Camera aiNode as mMetaData ($cam.blend.*), see ConvertNode.
+    // Typed projection only where the authored DNA maps exactly: HORIZONTAL sensor fit makes lens/sensor_x
+    // and ortho_scale independent of the render aspect. Other fits depend on the output aspect -> Presence only.
+    if (cam->hasSensorFit && cam->sensor_fit == 1) {
+        if (cam->type == Camera::Type_ORTHO) {
+            if (cam->ortho_scale > 0.f) {
+                out->mOrthographicWidth = cam->ortho_scale * 0.5f;
+                out->mHorizontalFOV = 0.f;
+            }
+        } else if (cam->lens > 0.f && cam->sensor_x > 0.f) {
+            out->mHorizontalFOV = 2.f * std::atan(cam->sensor_x / (2.f * cam->lens));
+        }
+    }
     if (cam->clipsta > 0.f) {
         out->mClipPlaneNear = cam->clipsta;
     }
