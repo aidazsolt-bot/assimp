@@ -13389,6 +13389,7 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
 
     // Classic *mvert/*mloop may be empty depending on Blender file version:
     // CustomData generic attrs (~2.90-4.x) or AttributeStorage (~4.5+/5.x).
+    bool hydratedGeometry = false;
     if (static_cast<size_t>(mesh->totvert) > mesh->mvert.size() ||
             (mesh->totloop > 0 && static_cast<size_t>(mesh->totloop) > mesh->mloop.size()) ||
             (mesh->totpoly > 0 && static_cast<size_t>(mesh->totpoly) > mesh->mpoly.size())) {
@@ -13402,6 +13403,7 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
                     " totloop=", mesh->totloop, " mloop=", mesh->mloop.size(), ")");
             return;
         }
+        hydratedGeometry = true;
         LogInfo("hydrated mesh '", mesh->id.name + 2,
                 "' (file_version=", conv_data.db.blender_file_version,
                 " verts=", mesh->mvert.size(),
@@ -13678,6 +13680,79 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
             out->mPrimitiveTypes |= aiPrimitiveType_TRIANGLE;
         } else {
             out->mPrimitiveTypes |= aiPrimitiveType_POLYGON;
+        }
+    }
+
+    // Blender 3.6+ stores no MVert.no (and hydrated meshes none either): MVert.no is a placeholder. Derive what Blender
+    // derives from the stored data: flat face normal for flat polys, angle-weighted vertex normal over
+    // the smooth polys. Without readable smooth flags HasNormals is dropped instead of a stale default.
+    // Not covered: sharp_edge splitting and CD_CUSTOMLOOPNORMAL.
+    const Structure *mvertDna = conv_data.db.dna.Get("MVert");
+    const bool mvertHasNormals = mvertDna != nullptr && mvertDna->Get("no") != nullptr;
+    if ((hydratedGeometry || !mvertHasNormals) && mesh->totface == 0 && mesh->totpoly > 0) {
+        BlendMeshSubdivAttrs smoothAttrs;
+        const bool smoothKnown = ReadMeshSubdivAttrs(*mesh, conv_data.db, smoothAttrs) &&
+                                 smoothAttrs.faceSmoothKnown &&
+                                 smoothAttrs.faceSmooth.size() >= static_cast<size_t>(mesh->totpoly);
+        if (!smoothKnown) {
+            for (size_t mi = old; mi < temp->size(); ++mi) {
+                delete[] temp[mi]->mNormals;
+                temp[mi]->mNormals = nullptr;
+            }
+        } else {
+            std::vector<aiVector3D> faceN(static_cast<size_t>(mesh->totpoly));
+            std::vector<aiVector3D> vertN(static_cast<size_t>(mesh->totvert));
+            auto pos = [&](int loopIdx) {
+                const MVert &mv = mesh->mvert[static_cast<size_t>(mesh->mloop[static_cast<size_t>(loopIdx)].v)];
+                return aiVector3D(mv.co[0], mv.co[1], mv.co[2]);
+            };
+            for (int i = 0; i < mesh->totpoly; ++i) {
+                const MPoly &mp = mesh->mpoly[static_cast<size_t>(i)];
+                aiVector3D n(0.f, 0.f, 0.f);
+                for (int j = 0; j < mp.totloop; ++j) {
+                    const aiVector3D a = pos(mp.loopstart + j);
+                    const aiVector3D b = pos(mp.loopstart + (j + 1) % mp.totloop);
+                    n.x += (a.y - b.y) * (a.z + b.z);
+                    n.y += (a.z - b.z) * (a.x + b.x);
+                    n.z += (a.x - b.x) * (a.y + b.y);
+                }
+                if (n.SquareLength() > 0.f) {
+                    n.Normalize();
+                }
+                faceN[static_cast<size_t>(i)] = n;
+                if (!smoothAttrs.faceSmooth[static_cast<size_t>(i)]) {
+                    continue;
+                }
+                for (int j = 0; j < mp.totloop; ++j) {
+                    const aiVector3D prev = pos(mp.loopstart + (j + mp.totloop - 1) % mp.totloop);
+                    const aiVector3D cur = pos(mp.loopstart + j);
+                    const aiVector3D next = pos(mp.loopstart + (j + 1) % mp.totloop);
+                    aiVector3D e0 = prev - cur;
+                    aiVector3D e1 = next - cur;
+                    if (e0.SquareLength() == 0.f || e1.SquareLength() == 0.f) {
+                        continue;
+                    }
+                    e0.Normalize();
+                    e1.Normalize();
+                    const float c = std::max(-1.f, std::min(1.f, e0 * e1));
+                    vertN[static_cast<size_t>(mesh->mloop[static_cast<size_t>(mp.loopstart + j)].v)] += n * std::acos(c);
+                }
+            }
+            std::map<aiMesh *, unsigned int> cursor;
+            for (int i = 0; i < mesh->totpoly; ++i) {
+                const MPoly &mp = mesh->mpoly[static_cast<size_t>(i)];
+                aiMesh *const out = temp[mat_num_to_mesh_idx[mp.mat_nr]];
+                for (int j = 0; j < mp.totloop; ++j) {
+                    aiVector3D n = faceN[static_cast<size_t>(i)];
+                    if (smoothAttrs.faceSmooth[static_cast<size_t>(i)]) {
+                        aiVector3D vn = vertN[static_cast<size_t>(mesh->mloop[static_cast<size_t>(mp.loopstart + j)].v)];
+                        if (vn.SquareLength() > 0.f) {
+                            n = vn.Normalize();
+                        }
+                    }
+                    out->mNormals[cursor[out]++] = n;
+                }
+            }
         }
     }
 
