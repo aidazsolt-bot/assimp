@@ -4195,6 +4195,17 @@ void Structure::Convert<Camera>(
     ReadField<ErrorPolicy_Warn>(dest.sensor_x, "sensor_x", db);
     ReadField<ErrorPolicy_Warn>(dest.sensor_y, "sensor_y", db);
     ReadField<ErrorPolicy_Warn>(dest.ortho_scale, "ortho_scale", db);
+    if ((*this).Get("shiftx") != nullptr && (*this).Get("shifty") != nullptr) {
+        ReadField<ErrorPolicy_Igno>(dest.shiftx, "shiftx", db);
+        ReadField<ErrorPolicy_Igno>(dest.shifty, "shifty", db);
+        dest.hasShift = true;
+    }
+    if ((*this).Get("sensor_fit") != nullptr) {
+        int fit = 0;
+        ReadField<ErrorPolicy_Igno>(fit, "sensor_fit", db);
+        dest.sensor_fit = fit;
+        dest.hasSensorFit = true;
+    }
     ReadField<ErrorPolicy_Igno>(dest.clipsta, "clipsta", db);
     ReadField<ErrorPolicy_Igno>(dest.clipend, "clipend", db);
     // Legacy tiger-era DOF: *dof_ob + gpu_dof. Modern: embedded dof (CameraDOFSettings).

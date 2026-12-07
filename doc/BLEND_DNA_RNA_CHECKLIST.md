@@ -391,9 +391,9 @@ DNA members in `DNA_camera_types.h`: **41**. Arris Convert `Camera`: **yes**.
 | `clip_start` | — |  |  |  |  |  |  |  |  |  |
 | `lens` | read |  |  |  |  |  |  |  |  |  |
 | `sensor_x` | read |  |  |  |  |  |  |  |  |  |
-| `shiftx` | — |  |  |  |  |  |  |  |  |  |
+| `shiftx` | read (`$cam.blend.shift_x`, with `shifty` → `shift_y`) |  |  |  |  |  |  |  |  |  |
 | `dof_distance` | — |  |  |  |  |  |  |  |  |  |
-| `sensor_fit` | — |  |  |  |  |  |  |  |  |  |
+| `sensor_fit` | read (`$cam.blend.sensor_fit` AUTO/HORIZONTAL/VERTICAL) |  |  |  |  |  |  |  |  |  |
 | `panorama_type` | — |  |  |  |  |  |  |  |  |  |
 | `_pad2` | — |  |  |  |  |  |  |  |  |  |
 | `fisheye_fov` | — |  |  |  |  |  |  |  |  |  |

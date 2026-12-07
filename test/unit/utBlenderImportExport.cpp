@@ -52,6 +52,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <assimp/Importer.hpp>
 #include <cstring>
 #include <fstream>
+#include <functional>
 
 using namespace Assimp;
 
@@ -348,6 +349,40 @@ TEST(utBlenderImporter, armatureInputCarriesSmoothFlagAndCreaseBuffers) {
         EXPECT_EQ(loops, creaseLoops);
     }
     EXPECT_TRUE(sawInput);
+}
+
+TEST(utBlenderImporter, cameraNodeCarriesShiftAndSensorFit) {
+    // Optional live asset (not in-repo). Skip when absent.
+    const char *file =
+            "/usr/src/TestAdnroidNDKSDK/3D-Objekte/formats/blend/3.x/Water Caustics.blend";
+    {
+        std::ifstream in(file, std::ios::binary);
+        if (!in) {
+            GTEST_SKIP() << "Water Caustics.blend not present";
+        }
+    }
+    Assimp::Importer importer;
+    const aiScene *scene = importer.ReadFile(file, 0);
+    ASSERT_NE(nullptr, scene) << importer.GetErrorString();
+    std::function<const aiNode *(const aiNode *)> find = [&](const aiNode *n) -> const aiNode * {
+        if (n->mMetaData != nullptr && n->mMetaData->HasKey("$cam.blend.shift_y")) {
+            return n;
+        }
+        for (unsigned int i = 0; i < n->mNumChildren; ++i) {
+            if (const aiNode *r = find(n->mChildren[i])) {
+                return r;
+            }
+        }
+        return nullptr;
+    };
+    const aiNode *cam = find(scene->mRootNode);
+    ASSERT_NE(nullptr, cam);
+    float shiftY = 0.f;
+    ASSERT_TRUE(cam->mMetaData->Get("$cam.blend.shift_y", shiftY));
+    EXPECT_NEAR(-0.701f, shiftY, 1e-3f);
+    aiString fit;
+    ASSERT_TRUE(cam->mMetaData->Get("$cam.blend.sensor_fit", fit));
+    EXPECT_STREQ("AUTO", fit.C_Str());
 }
 
 TEST(utBlenderImporter, importClassroomLinkedLibTexturesHostRelative) {

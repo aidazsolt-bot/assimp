@@ -13842,7 +13842,7 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
 
 /**
  * Film DNA Presence on the Camera Object's aiNode (aiCamera has no lens/sensor fields).
- * Keys: $cam.blend.type|lens|sensor_x|sensor_y|ortho_scale - emit only when DNA > 0 / typed.
+ * Keys: $cam.blend.type|lens|sensor_x|sensor_y|ortho_scale|shift_x|shift_y|sensor_fit - emit only when DNA > 0 / typed.
  */
 static void BlendEmitCameraFilmNodeMetadata(aiNode *node, const Assimp::Blender::Camera *cam) {
     using namespace Assimp::Blender;
@@ -13876,6 +13876,16 @@ static void BlendEmitCameraFilmNodeMetadata(aiNode *node, const Assimp::Blender:
     if (cam->ortho_scale > 0.f) {
         ensure();
         node->mMetaData->Add("$cam.blend.ortho_scale", cam->ortho_scale);
+    }
+    if (cam->hasShift) {
+        ensure();
+        node->mMetaData->Add("$cam.blend.shift_x", cam->shiftx);
+        node->mMetaData->Add("$cam.blend.shift_y", cam->shifty);
+    }
+    if (cam->hasSensorFit) {
+        ensure();
+        const char *fit = cam->sensor_fit == 1 ? "HORIZONTAL" : cam->sensor_fit == 2 ? "VERTICAL" : "AUTO";
+        node->mMetaData->Add("$cam.blend.sensor_fit", aiString(fit));
     }
 }
 

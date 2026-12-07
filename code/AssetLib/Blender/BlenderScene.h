@@ -1098,6 +1098,9 @@ struct Camera : ElemBase {
     float sensor_x WARN; // film width (mm) - not screen aspect
     float sensor_y WARN; // film height (mm) - not screen aspect
     float ortho_scale WARN; // Blender full ortho scale (Presence; not typed half-width)
+    float shiftx WARN, shifty WARN; // lens shift (fraction of the larger film dimension)
+    int sensor_fit WARN; // eCamera_SensorFit: 0 AUTO, 1 HORIZONTAL, 2 VERTICAL
+    bool hasShift = false, hasSensorFit = false; // set only when the file's SDNA carries the field
     float clipsta, clipend;
     /** Legacy pre-2.8 DOF focus Object (*dof_ob). Tiger-era files. */
     std::shared_ptr<Object> dof_ob WARN;
@@ -1105,7 +1108,7 @@ struct Camera : ElemBase {
     CameraDOFSettings dof WARN;
 
     Camera() :
-            type(Type_PERSP), flag(Type_PERSP), lens(0.f), sensor_x(0.f), sensor_y(0.f), ortho_scale(0.f), clipsta(0.f), clipend(0.f) {}
+            type(Type_PERSP), flag(Type_PERSP), lens(0.f), sensor_x(0.f), sensor_y(0.f), ortho_scale(0.f), shiftx(0.f), shifty(0.f), sensor_fit(0), clipsta(0.f), clipend(0.f) {}
 };
 
 // -------------------------------------------------------------------------------
