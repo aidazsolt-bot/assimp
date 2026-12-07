@@ -190,6 +190,8 @@ TEST(utBlenderImporter, importMirroredCube_252) {
         ASSERT_NE(nullptr, sidecar);
         ASSERT_NE(nullptr, sidecar->mExtensionsJson);
         EXPECT_NE(nullptr, std::strstr(sidecar->mExtensionsJson, "\"bindingStatus\":\"no_armature_modifier\""));
+        // 2.5x stores smoothresh as short (degrees).
+        EXPECT_NE(nullptr, std::strstr(sidecar->mExtensionsJson, "\"smoothreshUnit\":\"deg\""));
         if (std::strstr(sidecar->mExtensionsJson, "\"modifierName\":\"Mirror\"")) {
             ++mirroredMeshes;
             EXPECT_NE(nullptr, std::strstr(sidecar->mExtensionsJson, "\"status\":\"not_evaluated\""));

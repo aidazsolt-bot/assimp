@@ -1060,6 +1060,8 @@ struct Mesh final : ElemBase {
     /** Authored auto-smooth angle as stored (radians since 2.7x, degrees in older files). */
     float smoothreshF = 0.f;
     bool hasSmoothresh = false;
+    /** True when the DNA field is a short (degrees), false for float (radians). */
+    bool smoothreshIsDegrees = false;
     /** DNA Mesh.flag (ME_AUTOSMOOTH_LEGACY = 1 << 5). */
     int flag = 0;
     bool hasFlag = false;

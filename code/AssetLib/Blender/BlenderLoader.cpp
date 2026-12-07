@@ -14197,6 +14197,7 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
                 }
                 if (mesh->hasSmoothresh) {
                     BlendJsonAddDouble(nrm, a, "smoothresh", mesh->smoothreshF);
+                    BlendJsonAddString(nrm, a, "smoothreshUnit", mesh->smoothreshIsDegrees ? "deg" : "rad");
                 }
                 BlendJsonAddMember(json, a, "BLEND_normals", std::move(nrm));
             }

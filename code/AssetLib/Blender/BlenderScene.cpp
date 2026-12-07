@@ -3739,7 +3739,8 @@ void Structure::Convert<Mesh>(
         // Old files store a short (degrees), 2.7x+ a float (radians); never convert across types.
         const Field *sf = Get("smoothresh") ? Get("smoothresh") : Get("smoothresh_legacy");
         if (sf != nullptr) {
-            if (sf->type == "short") {
+            dest.smoothreshIsDegrees = sf->type == "short";
+            if (dest.smoothreshIsDegrees) {
                 dest.smoothreshF = static_cast<float>(dest.smoothresh);
             } else {
                 ReadField<ErrorPolicy_Igno>(dest.smoothreshF, sf->name.c_str(), db);
