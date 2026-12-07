@@ -706,9 +706,12 @@ void BlenderModifier_Subdivision::DoIt(aiNode &out, ConversionData &conv_data, c
         break;
 
     case SubsurfModifierData::TYPE_Simple:
-        ASSIMP_LOG_WARN("BlendModifier: The `SIMPLE` subdivision algorithm is not currently implemented, using Catmull-Clarke");
-        algo = Subdivider::CATMULL_CLARKE;
-        break;
+        // Not implemented by Assimp: leave the mesh as authored instead of substituting Catmull-Clarke.
+        ASSIMP_LOG_WARN("BlendModifier: The `SIMPLE` subdivision algorithm is not implemented, mesh left unsubdivided");
+        for (unsigned int i = 0; i < out.mNumMeshes; ++i) {
+            BlendRecordWeightTransfer(conv_data, out.mMeshes[i], orig_object, mir.modifier, "not_evaluated");
+        }
+        return;
 
     default:
         ASSIMP_LOG_WARN("BlendModifier: Unrecognized subdivision algorithm: ", mir.subdivType);
@@ -934,6 +937,15 @@ void BlenderModifier_Subdivision::DoIt(aiNode &out, ConversionData &conv_data, c
         }
         if (mir.boundary_smooth >= 0) {
             sub.AddMember("boundarySmooth", static_cast<int>(mir.boundary_smooth), al);
+        }
+        if (mir.present.count("adaptive_space") != 0) {
+            sub.AddMember("adaptiveSpace", static_cast<int>(mir.adaptive_space), al);
+        }
+        if (mir.present.count("adaptive_pixel_size") != 0) {
+            sub.AddMember("adaptivePixelSize", static_cast<double>(mir.adaptive_pixel_size), al);
+        }
+        if (mir.present.count("adaptive_object_edge_length") != 0) {
+            sub.AddMember("adaptiveObjectEdgeLength", static_cast<double>(mir.adaptive_object_edge_length), al);
         }
         // The emitted vertices come from Assimp's own Catmull-Clark Subdivider, not Blender's CCG/OpenSubdiv.
         sub.AddMember("vertexOrderSource", "assimp_subdivider", al);

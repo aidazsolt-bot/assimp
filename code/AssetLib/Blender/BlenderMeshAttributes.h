@@ -149,6 +149,19 @@ struct BlendColorLayer {
 unsigned CollectMeshColorLayers(const Mesh &mesh, const FileDatabase &db,
         std::vector<BlendColorLayer> &out, unsigned maxLayers = AI_MAX_NUMBER_OF_COLOR_SETS);
 
+/** Authored normal-related mesh data (raw, not evaluated). */
+struct BlendMeshNormalAttrs {
+    bool sharpEdgeKnown = false;
+    /** Per DNA edge, 1 = sharp ("sharp_edge" attribute or legacy MEdge.flag ME_SHARP). */
+    std::vector<uint8_t> sharpEdge;
+    bool customNormalKnown = false;
+    /** Per DNA loop, Blender's short2 custom normal data (corner-space encoded, "custom_normal" / CD_CUSTOMLOOPNORMAL): x,y pairs. */
+    std::vector<int16_t> customNormal;
+};
+
+/** Read "sharp_edge" and "custom_normal" from AttributeStorage, CustomData or classic DNA. Returns true if either exists. */
+bool ReadMeshNormalAttrs(const Mesh &mesh, const FileDatabase &db, BlendMeshNormalAttrs &out);
+
 /** Authored Subsurf inputs of a mesh; each `*Known` flag is set only when the file carries (or by Blender semantics implies) the data. */
 struct BlendMeshSubdivAttrs {
     bool faceSmoothKnown = false;

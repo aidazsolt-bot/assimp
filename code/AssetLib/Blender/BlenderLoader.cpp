@@ -4917,6 +4917,68 @@ static void BlendEmitImageUser(rapidjson::Value &st, rapidjson::Document::Alloca
 }
 
 /** Emits the full DNA Curve (also Surface / Font data): scalars, object refs and every Nurb spline. */
+static std::string BlendBuildVolumeJson(const Assimp::Blender::Volume &vo) {
+    using namespace Assimp::Blender;
+    rapidjson::Document doc;
+    doc.SetObject();
+    auto &a = doc.GetAllocator();
+    BlendJsonAddString(doc, a, "dna", "Volume");
+    BlendJsonAddString(doc, a, "name", vo.id.name + 2);
+    const auto &p = vo.present;
+    if (p.count("filepath") != 0) {
+        BlendJsonAddString(doc, a, "filepath", vo.filepath);
+    }
+    if (p.count("packedfile") != 0) {
+        BlendJsonAddBool(doc, a, "packed", vo.hasPackedFile);
+    }
+    const auto addI = [&](const char *k, int v) { if (p.count(k) != 0) BlendJsonAddInt(doc, a, k, v); };
+    addI("is_sequence", vo.is_sequence);
+    addI("sequence_mode", vo.sequence_mode);
+    addI("frame_start", vo.frame_start);
+    addI("frame_duration", vo.frame_duration);
+    addI("frame_offset", vo.frame_offset);
+    addI("flag", vo.flag);
+    addI("active_grid", vo.active_grid);
+    addI("totcol", vo.totcol);
+    if (p.count("velocity_grid") != 0) {
+        BlendJsonAddString(doc, a, "velocity_grid", vo.velocity_grid);
+    }
+    addI("velocity_unit", vo.velocity_unit);
+    if (p.count("velocity_scale") != 0) {
+        BlendJsonAddDouble(doc, a, "velocity_scale", vo.velocity_scale);
+    }
+    if (!vo.mat.empty()) {
+        rapidjson::Value mats(rapidjson::kArrayType);
+        for (const auto &m : vo.mat) {
+            rapidjson::Value mv(m ? m->id.name + 2 : "", a);
+            mats.PushBack(mv, a);
+        }
+        doc.AddMember(rapidjson::Value("materials", a), mats, a);
+    }
+    if (p.count("render") != 0) {
+        rapidjson::Value r(rapidjson::kObjectType);
+        const auto &rp = vo.render.present;
+        if (rp.count("precision") != 0) BlendJsonAddInt(r, a, "precision", vo.render.precision);
+        if (rp.count("space") != 0) BlendJsonAddInt(r, a, "space", vo.render.space);
+        if (rp.count("step_size") != 0) BlendJsonAddDouble(r, a, "step_size", vo.render.step_size);
+        if (rp.count("clipping") != 0) BlendJsonAddDouble(r, a, "clipping", vo.render.clipping);
+        doc.AddMember(rapidjson::Value("render", a), r, a);
+    }
+    if (p.count("display") != 0) {
+        rapidjson::Value d(rapidjson::kObjectType);
+        const auto &dp = vo.display.present;
+        if (dp.count("density") != 0) BlendJsonAddDouble(d, a, "density", vo.display.density);
+        if (dp.count("wireframe_type") != 0) BlendJsonAddInt(d, a, "wireframe_type", vo.display.wireframe_type);
+        if (dp.count("wireframe_detail") != 0) BlendJsonAddInt(d, a, "wireframe_detail", vo.display.wireframe_detail);
+        if (dp.count("interpolation_method") != 0) BlendJsonAddInt(d, a, "interpolation_method", vo.display.interpolation_method);
+        if (dp.count("axis_slice_method") != 0) BlendJsonAddInt(d, a, "axis_slice_method", vo.display.axis_slice_method);
+        if (dp.count("slice_axis") != 0) BlendJsonAddInt(d, a, "slice_axis", vo.display.slice_axis);
+        if (dp.count("slice_depth") != 0) BlendJsonAddDouble(d, a, "slice_depth", vo.display.slice_depth);
+        doc.AddMember(rapidjson::Value("display", a), d, a);
+    }
+    return BlendJsonSerialize(doc);
+}
+
 static std::string BlendBuildCurveJson(const Assimp::Blender::Curve &cu, const char *objType) {
     using namespace Assimp::Blender;
     rapidjson::Document doc;
@@ -9913,13 +9975,35 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
             if (ocean->hasCachepath && ocean->cachepath[0] != '\0') {
                 BlendJsonAddString(settings, na, "cachepath", ocean->cachepath);
             }
+            const auto &op = ocean->present;
+            const auto addF = [&](const char *k, float v) { if (op.count(k) != 0) BlendJsonAddDouble(settings, na, k, v); };
+            const auto addI = [&](const char *k, int v) { if (op.count(k) != 0) BlendJsonAddInt(settings, na, k, v); };
+            addF("wave_alignment", ocean->wave_alignment);
+            addF("wave_direction", ocean->wave_direction);
+            addF("fetch_jonswap", ocean->fetch_jonswap);
+            addF("sharpen_peak_jonswap", ocean->sharpen_peak_jonswap);
+            addF("foam_fade", ocean->foam_fade);
+            addI("spectrum", ocean->spectrum);
+            addI("bakestart", ocean->bakestart);
+            addI("bakeend", ocean->bakeend);
+            addI("repeat_x", ocean->repeat_x);
+            addI("repeat_y", ocean->repeat_y);
+            if (op.count("foamlayername") != 0) {
+                BlendJsonAddString(settings, na, "foamlayername", ocean->foamlayername);
+            }
+            if (op.count("spraylayername") != 0) {
+                BlendJsonAddString(settings, na, "spraylayername", ocean->spraylayername);
+            }
         }
         if (dat.type == ModifierData::eModifierType_DynamicPaint &&
                 cur->dna_type != nullptr &&
                 BlendElemConvertedHullIs(*(cur), "DynamicPaintModifierData")) {
             const auto *dp = static_cast<const DynamicPaintModifierData *>(cur);
             BlendJsonAddString(settings, na, "source", "DynamicPaintModifierData");
+            BlendJsonAddBool(settings, na, "hasCanvas", dp->hasCanvas);
+            BlendJsonAddBool(settings, na, "hasBrush", dp->hasBrush);
             if (dp->hasType) {
+                BlendJsonAddInt(settings, na, "type", dp->type);
                 const char *ui = "unknown";
                 if (dp->type & DynamicPaintModifierData::Type_Brush) {
                     ui = "brush";
@@ -9937,6 +10021,27 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
             if (sol->hasOffset) {
                 BlendJsonAddDouble(settings, na, "thickness", sol->offset);
             }
+            const auto &sp = sol->present;
+            const auto addF = [&](const char *k, float v) { if (sp.count(k) != 0) BlendJsonAddDouble(settings, na, k, v); };
+            const auto addI = [&](const char *k, int v) { if (sp.count(k) != 0) BlendJsonAddInt(settings, na, k, v); };
+            const auto addS = [&](const char *k, const char *v) { if (sp.count(k) != 0) BlendJsonAddString(settings, na, k, v); };
+            addS("defgrp_name", sol->defgrp_name);
+            addS("shell_defgrp_name", sol->shell_defgrp_name);
+            addS("rim_defgrp_name", sol->rim_defgrp_name);
+            addF("offset_fac", sol->offset_fac);
+            addF("offset_fac_vg", sol->offset_fac_vg);
+            addF("offset_clamp", sol->offset_clamp);
+            addF("crease_inner", sol->crease_inner);
+            addF("crease_outer", sol->crease_outer);
+            addF("crease_rim", sol->crease_rim);
+            addF("merge_tolerance", sol->merge_tolerance);
+            addF("bevel_convex", sol->bevel_convex);
+            addI("mode", sol->mode);
+            addI("nonmanifold_offset_mode", sol->nonmanifold_offset_mode);
+            addI("nonmanifold_boundary_mode", sol->nonmanifold_boundary_mode);
+            addI("flag", sol->flag);
+            addI("mat_ofs", sol->mat_ofs);
+            addI("mat_ofs_rim", sol->mat_ofs_rim);
         }
         // 0al: Mesh Cache (MDD/PC2) / Mesh Sequence Cache (Alembic/USD) - paths only.
         if (dat.type == ModifierData::eModifierType_MeshCache &&
@@ -11790,7 +11895,18 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         }
         const bool emitSrcVert = hasSrcVert && out->mMeshes[mi] != nullptr &&
                                  conv.meshSrcVertDna[mi].size() == static_cast<size_t>(out->mMeshes[mi]->mNumVertices);
-        const size_t numBuffers = (emitSrcVert ? 1 : 0) + (hasExtra ? extraIt->second.size() : 0);
+        // Per-corner buffers are only valid while modifier emulation kept the vertex count.
+        const auto extraValid = [&](const ConversionData::MeshExtraBuffer &eb) {
+            const bool perCorner = eb.name == "customLoopNormal" || eb.name == "sharpEdge";
+            return !perCorner || (out->mMeshes[mi] != nullptr && eb.numElements == out->mMeshes[mi]->mNumVertices);
+        };
+        size_t validExtra = 0;
+        if (hasExtra) {
+            for (const auto &eb : extraIt->second) {
+                validExtra += extraValid(eb) ? 1 : 0;
+            }
+        }
+        const size_t numBuffers = (emitSrcVert ? 1 : 0) + validExtra;
         if (numBuffers > 0) {
             sc->mNumBuffers = static_cast<unsigned>(numBuffers);
             sc->mBuffers = new aiSidecarBuffer[numBuffers];
@@ -11811,6 +11927,9 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
             }
             if (hasExtra) {
                 for (const auto &eb : extraIt->second) {
+                    if (!extraValid(eb)) {
+                        continue;
+                    }
                     aiSidecarBuffer &buf = sc->mBuffers[bi++];
                     buf.mName.Set(eb.name);
                     buf.mNumElements = eb.numElements;
@@ -13151,6 +13270,12 @@ void BlenderImporter::BuildMaterials(ConversionData &conv_data) {
         aiString name = aiString(mat->id.name + 2); // skip over the name prefix 'MA'
         mout->AddProperty(&name, AI_MATKEY_NAME);
 
+        // MA_BL_CULL_BACKFACE (1 << 2) authored in Material::blend_flag: culling on = single sided.
+        if (mat->hasBlendFlag) {
+            const int twoSided = (mat->blend_flag & (1 << 2)) ? 0 : 1;
+            mout->AddProperty(&twoSided, 1, AI_MATKEY_TWOSIDED);
+        }
+
         // Assimp DefaultMaterial policy (ScenePreprocessor): name + diffuse 0.6 only.
         // Do not invent $mat.blend.* / Ka / Ks / procedural $tex.file for this placeholder.
         if (std::strcmp(mat->id.name + 2, AI_DEFAULT_MATERIAL_NAME) == 0) {
@@ -13904,6 +14029,47 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
                         out->mColors[c][oi] = aiColor4D(p[0], p[1], p[2], p[3]);
                     }
                 }
+            }
+        }
+    }
+
+    // Authored sharp_edge / custom loop normals as raw per-corner sidecar buffers (aiMesh vertex order = DNA loop order).
+    // Not evaluated: custom normals stay Blender's short2 corner-space data.
+    if (mesh->totface == 0 && mesh->totpoly > 0 && !mesh->mloop.empty()) {
+        BlendMeshNormalAttrs na;
+        if (ReadMeshNormalAttrs(*mesh, conv_data.db, na)) {
+            std::map<aiMesh *, std::vector<int16_t>> cnBuf;
+            std::map<aiMesh *, std::vector<uint8_t>> seBuf;
+            for (int i = 0; i < mesh->totpoly; ++i) {
+                const MPoly &mp = mesh->mpoly[static_cast<size_t>(i)];
+                aiMesh *const out = temp[mat_num_to_mesh_idx[mp.mat_nr]];
+                for (int j = 0; j < mp.totloop; ++j) {
+                    const size_t li = static_cast<size_t>(mp.loopstart + j);
+                    if (na.customNormalKnown) {
+                        cnBuf[out].push_back(na.customNormal[li * 2]);
+                        cnBuf[out].push_back(na.customNormal[li * 2 + 1]);
+                    }
+                    if (na.sharpEdgeKnown) {
+                        const int e = mesh->mloop[li].e;
+                        seBuf[out].push_back(e >= 0 && e < mesh->totedge ? na.sharpEdge[static_cast<size_t>(e)] : 0);
+                    }
+                }
+            }
+            auto push = [&](aiMesh *m, const char *name, unsigned comps, aiSidecarComponentType ct, const void *data, size_t bytes) {
+                ConversionData::MeshExtraBuffer buf;
+                buf.name = name;
+                buf.numComponents = comps;
+                buf.componentType = static_cast<unsigned>(ct);
+                buf.bytes.resize(bytes);
+                std::memcpy(buf.bytes.data(), data, bytes);
+                buf.numElements = static_cast<unsigned>(m->mNumVertices);
+                conv_data.meshExtraBuffers[m].push_back(std::move(buf));
+            };
+            for (auto &kv : cnBuf) {
+                push(kv.first, "customLoopNormal", 2, aiSidecarComponentType_Short, kv.second.data(), kv.second.size() * sizeof(int16_t));
+            }
+            for (auto &kv : seBuf) {
+                push(kv.first, "sharpEdge", 1, aiSidecarComponentType_UnsignedByte, kv.second.data(), kv.second.size());
             }
         }
     }
@@ -14959,6 +15125,24 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
                 node->mMetaData->Add("$node.blend.curve", aiString(BlendBuildCurveJson(*cu, label)));
             }
             NotSupportedObjectType(obj, label);
+        } break;
+        // Volume object: no aiMesh; DNA fields as node metadata, materials registered like Grease Pencil.
+        case Object::Type_VOLUME: {
+            CheckActualType(obj->data.get(), "Volume");
+            const Volume *vo = static_cast<const Volume *>(obj->data.get());
+            for (const std::shared_ptr<Material> &mat : vo->mat) {
+                if (!mat) {
+                    continue;
+                }
+                const auto has = std::find(conv_data.materials_raw.begin(), conv_data.materials_raw.end(), mat);
+                if (has == conv_data.materials_raw.end()) {
+                    conv_data.materials_raw.push_back(mat);
+                }
+            }
+            if (node->mMetaData == nullptr) {
+                node->mMetaData = new aiMetadata();
+            }
+            node->mMetaData->Add("$node.blend.volume", aiString(BlendBuildVolumeJson(*vo)));
         } break;
         case Object::Type_MBALL:
             NotSupportedObjectType(obj, "MetaBall");

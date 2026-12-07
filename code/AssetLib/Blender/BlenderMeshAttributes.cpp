@@ -1196,6 +1196,69 @@ std::shared_ptr<CustomDataLayer> BlendFindCdLayer(const CustomData &cd, CustomDa
 
 } // namespace
 
+bool ReadMeshNormalAttrs(const Mesh &mesh, const FileDatabase &db, BlendMeshNormalAttrs &out) {
+    ActiveIdScopeGuard scope_guard(db, mesh.blend_id_address);
+    const size_t nEdge = static_cast<size_t>(std::max(mesh.totedge, 0));
+    const size_t nLoop = static_cast<size_t>(std::max(mesh.totloop, 0));
+    auto readShort2 = [&](const uint8_t *b) {
+        out.customNormal.resize(nLoop * 2);
+        for (size_t i = 0; i < nLoop * 2; ++i) {
+            int16_t v;
+            std::memcpy(&v, b + i * 2, 2);
+            if (!db.little) {
+                ByteSwap::Swap2(&v);
+            }
+            out.customNormal[i] = v;
+        }
+        out.customNormalKnown = true;
+    };
+
+    const bool tryAttrStorage = db.blender_file_version >= kBlendVer_AttributeStorage || mesh.attribute_dna_num > 0;
+    std::vector<RawAttr> attrs;
+    if (tryAttrStorage && LoadAttributesFromStorage(mesh, db, attrs)) {
+        if (const RawAttr *a = FindAttr(attrs, "sharp_edge", BlendAttrDomain::Edge, BlendAttrType::Bool)) {
+            out.sharpEdge.assign(nEdge, 0);
+            for (size_t i = 0; i < nEdge; ++i) {
+                if (const uint8_t *p = BlendAttrElem(*a, static_cast<int64_t>(i), 1)) {
+                    out.sharpEdge[i] = *p ? 1 : 0;
+                }
+            }
+            out.sharpEdgeKnown = true;
+        }
+        if (const RawAttr *a = FindAttr(attrs, "custom_normal", BlendAttrDomain::Corner, BlendAttrType::Int16_2D)) {
+            if (a->data.size() >= nLoop * 4) {
+                readShort2(a->data.data());
+            }
+        }
+        return out.sharpEdgeKnown || out.customNormalKnown;
+    }
+
+    std::vector<uint8_t> b;
+    if (std::shared_ptr<CustomDataLayer> l = getCustomDataLayerByName(mesh.edata, "sharp_edge")) {
+        if (nEdge > 0 && LoadRawLayerBytes(*l, nEdge, 1, db, b)) {
+            out.sharpEdge.resize(nEdge);
+            for (size_t i = 0; i < nEdge; ++i) {
+                out.sharpEdge[i] = b[i] ? 1 : 0;
+            }
+            out.sharpEdgeKnown = true;
+        }
+    } else if (static_cast<int>(mesh.medge.size()) >= mesh.totedge && mesh.totedge > 0 &&
+               db.blender_file_version < 305) {
+        // Classic DNA (before 3.5): MEdge.flag ME_SHARP (1 << 9).
+        out.sharpEdge.resize(nEdge);
+        for (size_t i = 0; i < nEdge; ++i) {
+            out.sharpEdge[i] = (mesh.medge[i].flag & (1 << 9)) ? 1 : 0;
+        }
+        out.sharpEdgeKnown = true;
+    }
+    if (std::shared_ptr<CustomDataLayer> l = BlendFindCdLayer(mesh.ldata, CD_CUSTOMLOOPNORMAL, "custom_normal")) {
+        if (nLoop > 0 && LoadRawLayerBytes(*l, nLoop, 4, db, b)) {
+            readShort2(b.data());
+        }
+    }
+    return out.sharpEdgeKnown || out.customNormalKnown;
+}
+
 bool ReadMeshSubdivAttrs(const Mesh &mesh, const FileDatabase &db, BlendMeshSubdivAttrs &out) {
     const bool little = db.little;
     bool any = false;

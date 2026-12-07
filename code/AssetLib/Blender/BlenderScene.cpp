@@ -1348,6 +1348,9 @@ void Structure::Convert<SubsurfModifierData>(
     if (Get("boundary_smooth") != nullptr) {
         ReadField<ErrorPolicy_Igno>(dest.boundary_smooth, "boundary_smooth", db);
     }
+    BLEND_OPT(dest, adaptive_space);
+    BLEND_OPT(dest, adaptive_pixel_size);
+    BLEND_OPT(dest, adaptive_object_edge_length);
 
     db.reader->IncPtr(size);
 }
@@ -1689,6 +1692,18 @@ void Structure::Convert<OceanModifierData>(
         }
     }
     readChar(dest.cached, dest.hasCached, "cached");
+    BLEND_OPT(dest, wave_alignment);
+    BLEND_OPT(dest, wave_direction);
+    BLEND_OPT(dest, fetch_jonswap);
+    BLEND_OPT(dest, sharpen_peak_jonswap);
+    BLEND_OPT(dest, foam_fade);
+    BLEND_OPT(dest, spectrum);
+    BLEND_OPT(dest, bakestart);
+    BLEND_OPT(dest, bakeend);
+    BLEND_OPT(dest, repeat_x);
+    BLEND_OPT(dest, repeat_y);
+    BLEND_OPT_ARR(dest, foamlayername);
+    BLEND_OPT_ARR(dest, spraylayername);
     db.reader->IncPtr(size);
 }
 
@@ -1704,6 +1719,20 @@ void Structure::Convert<DynamicPaintModifierData>(
         if (f != nullptr && f->type == "int") {
             ReadField<ErrorPolicy_Igno>(dest.type, "type", db);
             dest.hasType = true;
+        }
+    }
+    {
+        const Field *fc = Get("*canvas");
+        const Field *fb = Get("*brush");
+        if (fc != nullptr) {
+            Pointer p;
+            ReadField<ErrorPolicy_Igno>(p, "*canvas", db);
+            dest.hasCanvas = p.val != 0;
+        }
+        if (fb != nullptr) {
+            Pointer p;
+            ReadField<ErrorPolicy_Igno>(p, "*brush", db);
+            dest.hasBrush = p.val != 0;
         }
     }
     db.reader->IncPtr(size);
@@ -1723,6 +1752,23 @@ void Structure::Convert<SolidifyModifierData>(
             dest.hasOffset = true;
         }
     }
+    BLEND_OPT_ARR(dest, defgrp_name);
+    BLEND_OPT_ARR(dest, shell_defgrp_name);
+    BLEND_OPT_ARR(dest, rim_defgrp_name);
+    BLEND_OPT(dest, offset_fac);
+    BLEND_OPT(dest, offset_fac_vg);
+    BLEND_OPT(dest, offset_clamp);
+    BLEND_OPT(dest, crease_inner);
+    BLEND_OPT(dest, crease_outer);
+    BLEND_OPT(dest, crease_rim);
+    BLEND_OPT(dest, merge_tolerance);
+    BLEND_OPT(dest, bevel_convex);
+    BLEND_OPT(dest, mode);
+    BLEND_OPT(dest, nonmanifold_offset_mode);
+    BLEND_OPT(dest, nonmanifold_boundary_mode);
+    BLEND_OPT(dest, flag);
+    BLEND_OPT(dest, mat_ofs);
+    BLEND_OPT(dest, mat_ofs_rim);
     db.reader->IncPtr(size);
 }
 
@@ -2711,6 +2757,10 @@ void Structure::Convert<Material>(
     ReadField<ErrorPolicy_Igno>(dest.ref, "ref", db);
     ReadField<ErrorPolicy_Igno>(dest.translucency, "translucency", db);
     ReadField<ErrorPolicy_Igno>(dest.mode, "mode", db);
+    dest.hasBlendFlag = (Get("blend_flag") != nullptr);
+    if (dest.hasBlendFlag) {
+        ReadField<ErrorPolicy_Igno>(dest.blend_flag, "blend_flag", db);
+    }
     ReadField<ErrorPolicy_Igno>(dest.roughness, "roughness", db);
     ReadField<ErrorPolicy_Igno>(dest.darkness, "darkness", db);
     ReadField<ErrorPolicy_Igno>(dest.refrac, "refrac", db);
@@ -2840,6 +2890,85 @@ void Structure::Convert<GreasePencil>(
     // DNA: Material **material_array - same ResolvePointer(vector) path as Mesh::mat.
     ReadFieldPtr<ErrorPolicy_Igno>(dest.material_array, "**material_array", db);
     ReadField<ErrorPolicy_Igno>(dest.material_array_size, "material_array_size", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<VolumeRender>(
+        VolumeRender &dest,
+        const FileDatabase &db) const {
+    BLEND_OPT(dest, precision);
+    BLEND_OPT(dest, space);
+    BLEND_OPT(dest, step_size);
+    BLEND_OPT(dest, clipping);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<VolumeDisplay>(
+        VolumeDisplay &dest,
+        const FileDatabase &db) const {
+    BLEND_OPT(dest, density);
+    BLEND_OPT(dest, wireframe_type);
+    BLEND_OPT(dest, wireframe_detail);
+    BLEND_OPT(dest, interpolation_method);
+    BLEND_OPT(dest, axis_slice_method);
+    BLEND_OPT(dest, slice_axis);
+    BLEND_OPT(dest, slice_depth);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<Volume>(
+        Volume &dest,
+        const FileDatabase &db) const {
+    ReadField<ErrorPolicy_Fail>(dest.id, "id", db);
+    BLEND_OPT_ARR(dest, filepath);
+    if (const Field *pf = Get("*packedfile")) {
+        const StreamReaderAny::pos old = db.reader->GetCurrentPos();
+        db.reader->IncPtr(pf->offset);
+        Pointer ptrval;
+        Convert(ptrval, db);
+        db.reader->SetCurrentPos(old);
+        dest.hasPackedFile = ptrval.val != 0;
+        dest.present.insert("packedfile");
+    }
+    BLEND_OPT(dest, is_sequence);
+    BLEND_OPT(dest, sequence_mode);
+    BLEND_OPT(dest, frame_start);
+    BLEND_OPT(dest, frame_duration);
+    BLEND_OPT(dest, frame_offset);
+    BLEND_OPT(dest, flag);
+    BLEND_OPT(dest, active_grid);
+    BLEND_OPT(dest, totcol);
+    BLEND_OPT_ARR(dest, velocity_grid);
+    BLEND_OPT(dest, velocity_unit);
+    BLEND_OPT(dest, velocity_scale);
+    if (Get("**mat") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.mat, "**mat", db);
+    }
+    for (const char *nm : { "render", "display" }) {
+        const Field *f = Get(nm);
+        if (f == nullptr) {
+            continue;
+        }
+        const Structure *cs = db.dna.Get(f->type);
+        if (cs == nullptr) {
+            continue;
+        }
+        const StreamReaderAny::pos old = db.reader->GetCurrentPos();
+        db.reader->IncPtr(f->offset);
+        if (nm[0] == 'r') {
+            cs->Convert(dest.render, db);
+        } else {
+            cs->Convert(dest.display, db);
+        }
+        db.reader->SetCurrentPos(old);
+        dest.present.insert(nm);
+    }
     db.reader->IncPtr(size);
 }
 
@@ -4479,6 +4608,9 @@ void DNA::RegisterConverters() {
     converters["Material"] = DNA::FactoryPair(&Structure::Allocate<Material>, &Structure::Convert<Material>);
     converters["MaterialGPencilStyle"] = DNA::FactoryPair(&Structure::Allocate<MaterialGPencilStyle>, &Structure::Convert<MaterialGPencilStyle>);
     converters["GreasePencil"] = DNA::FactoryPair(&Structure::Allocate<GreasePencil>, &Structure::Convert<GreasePencil>);
+    converters["Volume"] = DNA::FactoryPair(&Structure::Allocate<Volume>, &Structure::Convert<Volume>);
+    converters["VolumeRender"] = DNA::FactoryPair(&Structure::Allocate<VolumeRender>, &Structure::Convert<VolumeRender>);
+    converters["VolumeDisplay"] = DNA::FactoryPair(&Structure::Allocate<VolumeDisplay>, &Structure::Convert<VolumeDisplay>);
     converters["bNodeStack"] = DNA::FactoryPair(&Structure::Allocate<bNodeStack>, &Structure::Convert<bNodeStack>);
     converters["bNodeSocketValueFloat"] = DNA::FactoryPair(&Structure::Allocate<bNodeSocketValueFloat>, &Structure::Convert<bNodeSocketValueFloat>);
     converters["bNodeSocketValueRGBA"] = DNA::FactoryPair(&Structure::Allocate<bNodeSocketValueRGBA>, &Structure::Convert<bNodeSocketValueRGBA>);

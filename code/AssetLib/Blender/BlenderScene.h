@@ -407,6 +407,9 @@ struct Material final : ElemBase {
     float ref;
     float translucency;
     int mode;
+    /** Material::blend_flag (eMaterial_BlendFlag, Blender 2.8+); only valid when hasBlendFlag. */
+    char blend_flag = 0;
+    bool hasBlendFlag = false;
     float roughness;
     float darkness;
     float refrac;
@@ -531,6 +534,39 @@ struct GreasePencil final : ElemBase {
 
     GreasePencil() :
             material_array_size(0) {}
+};
+
+// -------------------------------------------------------------------------------
+/** DNA VolumeRender (embedded in Volume). */
+struct VolumeRender final : ElemBase {
+    int precision = 0, space = 0;
+    float step_size = 0.f, clipping = 0.f;
+    BlendFieldSet present;
+};
+
+/** DNA VolumeDisplay (embedded in Volume). */
+struct VolumeDisplay final : ElemBase {
+    float density = 0.f, slice_depth = 0.f;
+    int wireframe_type = 0, wireframe_detail = 0, interpolation_method = 0, axis_slice_method = 0, slice_axis = 0;
+    BlendFieldSet present;
+};
+
+/** DNA Volume (OB_VOLUME object data): every authored field; runtime/cache pointers are skipped. */
+struct Volume final : ElemBase {
+    ID id FAIL;
+    char filepath[1024] = {};
+    bool hasPackedFile = false;
+    char is_sequence = 0, sequence_mode = 0;
+    int frame_start = 0, frame_duration = 0, frame_offset = 0, flag = 0, active_grid = 0;
+    /** DNA Material **mat (same double-pointer pattern as Mesh::mat). */
+    vector<std::shared_ptr<Material>> mat;
+    short totcol = 0;
+    VolumeRender render;
+    VolumeDisplay display;
+    char velocity_grid[64] = {};
+    char velocity_unit = 0;
+    float velocity_scale = 0.f;
+    BlendFieldSet present;
 };
 
 // -------------------------------------------------------------------------------
@@ -1547,6 +1583,13 @@ struct OceanModifierData final : SharedModifierData {
     bool hasFlag WARN;
     bool hasCachepath WARN;
     bool hasCached WARN;
+    // Remaining DNA fields (see BlendFieldSet present for which exist in the file's SDNA).
+    float wave_alignment = 0.f, wave_direction = 0.f, fetch_jonswap = 0.f, sharpen_peak_jonswap = 0.f, foam_fade = 0.f;
+    int spectrum = 0, bakestart = 0, bakeend = 0;
+    short repeat_x = 0, repeat_y = 0;
+    char foamlayername[68] = {};
+    char spraylayername[68] = {};
+    BlendFieldSet present;
 
     OceanModifierData() :
             resolution(0), viewport_resolution(0), spatial_size(0), depth(0.f), wave_scale(0.f), time(0.f), chop_amount(0.f), wind_velocity(0.f), damp(0.f), smallest_wave(0.f), size(0.f), foam_coverage(0.f), seed(0), geometry_mode(0), flag(0), cached(0), hasResolution(false), hasViewportResolution(false), hasSpatialSize(false), hasDepth(false), hasWaveScale(false), hasTime(false), hasChopAmount(false), hasWindVelocity(false), hasDamp(false), hasSmallestWave(false), hasSize(false), hasFoamCoverage(false), hasSeed(false), hasGeometryMode(false), hasFlag(false), hasCachepath(false), hasCached(false) {
@@ -1562,6 +1605,8 @@ struct DynamicPaintModifierData final : SharedModifierData {
     };
     int type WARN; // canvas / brush UI
     bool hasType WARN;
+    // canvas/brush are pointers to DynamicPaintCanvasSettings/BrushSettings: presence of the pointer only.
+    bool hasCanvas = false, hasBrush = false;
 
     DynamicPaintModifierData() :
             type(0), hasType(false) {}
@@ -1571,6 +1616,16 @@ struct DynamicPaintModifierData final : SharedModifierData {
 struct SolidifyModifierData final : SharedModifierData {
     float offset WARN; // thickness (DNA name "offset")
     bool hasOffset WARN;
+    // Remaining DNA fields (see BlendFieldSet present for which exist in the file's SDNA).
+    char defgrp_name[64] = {};
+    char shell_defgrp_name[64] = {};
+    char rim_defgrp_name[64] = {};
+    float offset_fac = 0.f, offset_fac_vg = 0.f, offset_clamp = 0.f;
+    float crease_inner = 0.f, crease_outer = 0.f, crease_rim = 0.f;
+    float merge_tolerance = 0.f, bevel_convex = 0.f;
+    int mode = 0, nonmanifold_offset_mode = 0, nonmanifold_boundary_mode = 0, flag = 0;
+    short mat_ofs = 0, mat_ofs_rim = 0;
+    BlendFieldSet present;
 
     SolidifyModifierData() :
             offset(0.f), hasOffset(false) {}
@@ -2518,6 +2573,10 @@ struct SubsurfModifierData final : SharedModifierData {
     short uv_smooth = -1;
     short quality = -1;
     short boundary_smooth = -1;
+    short adaptive_space = 0;
+    float adaptive_pixel_size = 0.f;
+    float adaptive_object_edge_length = 0.f;
+    BlendFieldSet present;
 };
 
 // -------------------------------------------------------------------------------
@@ -2557,6 +2616,9 @@ struct Object final : ElemBase {
         ,
         Type_WAVE = 21,
         Type_LATTICE = 22
+        // DNA_object_types.h OB_VOLUME
+        ,
+        Type_VOLUME = 29
 
         // DNA_object_types.h / bpy.types.Object.type:
         ,
