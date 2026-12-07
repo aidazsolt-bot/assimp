@@ -294,6 +294,12 @@ struct ConversionData {
         std::vector<uint8_t> bytes;
     };
     std::unordered_map<const aiMesh *, std::vector<MeshExtraBuffer>> meshExtraBuffers;
+    /** Source DNA polygons of each converted aiMesh face, in face order (polygon meshes only). */
+    struct MeshPolySource {
+        const Mesh *mesh = nullptr;
+        std::vector<int32_t> polys;
+    };
+    std::unordered_map<const aiMesh *, MeshPolySource> meshPolySources;
     /** Parallel to meshes[]: Assimp-vert -> DNA totvert index (C14/MDD bind). Empty if unresolved. */
     std::vector<std::vector<int32_t>> meshSrcVertDna;
 

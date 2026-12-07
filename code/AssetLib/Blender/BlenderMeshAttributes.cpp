@@ -14,6 +14,7 @@ Copyright (c) 2006-2026, assimp team
 #include <assimp/ByteSwapper.h>
 #include <assimp/LogAux.h>
 #include <assimp/mesh.h>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <sstream>
@@ -1029,6 +1030,183 @@ unsigned CollectMeshUVLayers(const Mesh &mesh, const FileDatabase &db, std::vect
 
     out = std::move(found);
     return static_cast<unsigned>(out.size());
+}
+
+namespace {
+
+float BlendReadF32(const uint8_t *p, bool little) {
+    float v;
+    std::memcpy(&v, p, 4);
+    if (!little) {
+        ByteSwap::Swap4(&v);
+    }
+    return v;
+}
+
+int BlendReadI32(const uint8_t *p, bool little) {
+    int v;
+    std::memcpy(&v, p, 4);
+    if (!little) {
+        ByteSwap::Swap4(&v);
+    }
+    return v;
+}
+
+/** Element @p i of an attribute, broadcasting AttrStorageType::Single. */
+const uint8_t *BlendAttrElem(const RawAttr &a, int64_t i, size_t stride) {
+    const size_t idx = a.storage == BlendAttrStorageType::Single ? 0u : static_cast<size_t>(i);
+    return (idx + 1) * stride <= a.data.size() ? a.data.data() + idx * stride : nullptr;
+}
+
+std::shared_ptr<CustomDataLayer> BlendFindCdLayer(const CustomData &cd, CustomDataType cdtype, const char *name) {
+    std::shared_ptr<CustomDataLayer> l = getCustomDataLayerByName(cd, name);
+    if (!l && cdtype != CD_AUTO_FROM_NAME) {
+        for (const auto &L : cd.layers) {
+            if (L && L->type == cdtype) {
+                return L;
+            }
+        }
+    }
+    return l;
+}
+
+} // namespace
+
+bool ReadMeshSubdivAttrs(const Mesh &mesh, const FileDatabase &db, BlendMeshSubdivAttrs &out) {
+    const bool little = db.little;
+    bool any = false;
+    ActiveIdScopeGuard scope_guard(db, mesh.blend_id_address);
+
+    const bool tryAttrStorage = db.blender_file_version >= kBlendVer_AttributeStorage || mesh.attribute_dna_num > 0;
+    std::vector<RawAttr> attrs;
+    if (tryAttrStorage && LoadAttributesFromStorage(mesh, db, attrs)) {
+        // No sharp_face attribute means every face is smooth in Blender 3.6+.
+        out.faceSmoothKnown = mesh.totpoly > 0;
+        out.faceSmooth.assign(static_cast<size_t>(std::max(mesh.totpoly, 0)), 1);
+        if (const RawAttr *a = FindAttr(attrs, "sharp_face", BlendAttrDomain::Face, BlendAttrType::Bool)) {
+            for (int i = 0; i < mesh.totpoly; ++i) {
+                if (const uint8_t *p = BlendAttrElem(*a, i, 1)) {
+                    out.faceSmooth[static_cast<size_t>(i)] = *p ? 0 : 1;
+                }
+            }
+        }
+        if (const RawAttr *a = FindAttr(attrs, "crease_edge", BlendAttrDomain::Edge, BlendAttrType::Float)) {
+            out.edgeCrease.assign(static_cast<size_t>(std::max(mesh.totedge, 0)), 0.f);
+            for (int i = 0; i < mesh.totedge; ++i) {
+                if (const uint8_t *p = BlendAttrElem(*a, i, 4)) {
+                    out.edgeCrease[static_cast<size_t>(i)] = BlendReadF32(p, little);
+                }
+            }
+            out.edgeCreaseKnown = true;
+        }
+        if (const RawAttr *a = FindAttr(attrs, "crease_vert", BlendAttrDomain::Point, BlendAttrType::Float)) {
+            out.vertCrease.assign(static_cast<size_t>(std::max(mesh.totvert, 0)), 0.f);
+            for (int i = 0; i < mesh.totvert; ++i) {
+                if (const uint8_t *p = BlendAttrElem(*a, i, 4)) {
+                    out.vertCrease[static_cast<size_t>(i)] = BlendReadF32(p, little);
+                }
+            }
+            out.vertCreaseKnown = true;
+        }
+        if (const RawAttr *a = FindAttr(attrs, ".corner_edge", BlendAttrDomain::Corner, BlendAttrType::Int32)) {
+            out.cornerEdge.assign(static_cast<size_t>(std::max(mesh.totloop, 0)), -1);
+            for (int i = 0; i < mesh.totloop; ++i) {
+                if (const uint8_t *p = BlendAttrElem(*a, i, 4)) {
+                    out.cornerEdge[static_cast<size_t>(i)] = BlendReadI32(p, little);
+                }
+            }
+            out.cornerEdgeKnown = true;
+        }
+        return out.faceSmoothKnown || out.edgeCreaseKnown || out.vertCreaseKnown || out.cornerEdgeKnown;
+    }
+
+    auto loadBytes = [&](const std::shared_ptr<CustomDataLayer> &l, size_t count, size_t stride, std::vector<uint8_t> &b) {
+        return l && count > 0 && LoadRawLayerBytes(*l, count, stride, db, b);
+    };
+
+    // CustomData era (generic attributes, ~2.9 - 4.4): Blender 3.6+ names, CD_CREASE for 3.0 - 3.5.
+    const bool customDataEra = db.blender_file_version >= kBlendVer_CustomDataGenericAttrs;
+    if (customDataEra) {
+        std::vector<uint8_t> b;
+        if (std::shared_ptr<CustomDataLayer> l = getCustomDataLayerByName(mesh.pdata, "sharp_face")) {
+            if (loadBytes(l, static_cast<size_t>(mesh.totpoly), 1, b)) {
+                out.faceSmooth.resize(b.size());
+                for (size_t i = 0; i < b.size(); ++i) {
+                    out.faceSmooth[i] = b[i] ? 0 : 1;
+                }
+                out.faceSmoothKnown = true;
+            }
+        } else if (db.blender_file_version >= 306 && mesh.totpoly > 0) {
+            out.faceSmooth.assign(static_cast<size_t>(mesh.totpoly), 1);
+            out.faceSmoothKnown = true;
+        }
+        if (std::shared_ptr<CustomDataLayer> l = BlendFindCdLayer(mesh.edata, CD_CREASE, "crease_edge")) {
+            if (loadBytes(l, static_cast<size_t>(mesh.totedge), 4, b)) {
+                out.edgeCrease.resize(static_cast<size_t>(mesh.totedge));
+                for (int i = 0; i < mesh.totedge; ++i) {
+                    out.edgeCrease[static_cast<size_t>(i)] = BlendReadF32(b.data() + static_cast<size_t>(i) * 4, little);
+                }
+                out.edgeCreaseKnown = true;
+            }
+        }
+        if (std::shared_ptr<CustomDataLayer> l = BlendFindCdLayer(mesh.vdata, CD_CREASE, "crease_vert")) {
+            if (loadBytes(l, static_cast<size_t>(mesh.totvert), 4, b)) {
+                out.vertCrease.resize(static_cast<size_t>(mesh.totvert));
+                for (int i = 0; i < mesh.totvert; ++i) {
+                    out.vertCrease[static_cast<size_t>(i)] = BlendReadF32(b.data() + static_cast<size_t>(i) * 4, little);
+                }
+                out.vertCreaseKnown = true;
+            }
+        }
+        if (std::shared_ptr<CustomDataLayer> l = getCustomDataLayerByName(mesh.ldata, ".corner_edge")) {
+            if (loadBytes(l, static_cast<size_t>(mesh.totloop), 4, b)) {
+                out.cornerEdge.resize(static_cast<size_t>(mesh.totloop));
+                for (int i = 0; i < mesh.totloop; ++i) {
+                    out.cornerEdge[static_cast<size_t>(i)] = BlendReadI32(b.data() + static_cast<size_t>(i) * 4, little);
+                }
+                out.cornerEdgeKnown = true;
+            }
+        }
+        any = out.faceSmoothKnown || out.edgeCreaseKnown || out.vertCreaseKnown || out.cornerEdgeKnown;
+    }
+
+    // Classic DNA (before 3.0): MPoly.flag ME_SMOOTH, MEdge.crease (char, /255), MLoop.e.
+    if (db.blender_file_version < 300 && !any) {
+        if (static_cast<int>(mesh.mpoly.size()) >= mesh.totpoly && mesh.totpoly > 0) {
+            out.faceSmooth.resize(static_cast<size_t>(mesh.totpoly));
+            for (int i = 0; i < mesh.totpoly; ++i) {
+                out.faceSmooth[static_cast<size_t>(i)] = (mesh.mpoly[static_cast<size_t>(i)].flag & 1) ? 1 : 0;
+            }
+            out.faceSmoothKnown = true;
+        }
+        if (static_cast<int>(mesh.medge.size()) >= mesh.totedge && mesh.totedge > 0) {
+            out.edgeCrease.resize(static_cast<size_t>(mesh.totedge));
+            for (int i = 0; i < mesh.totedge; ++i) {
+                out.edgeCrease[static_cast<size_t>(i)] =
+                        static_cast<float>(static_cast<unsigned char>(mesh.medge[static_cast<size_t>(i)].crease)) / 255.f;
+            }
+            out.edgeCreaseKnown = true;
+        }
+        if (static_cast<int>(mesh.mloop.size()) >= mesh.totloop && mesh.totloop > 0 && out.edgeCreaseKnown) {
+            out.cornerEdge.resize(static_cast<size_t>(mesh.totloop));
+            for (int i = 0; i < mesh.totloop; ++i) {
+                out.cornerEdge[static_cast<size_t>(i)] = mesh.mloop[static_cast<size_t>(i)].e;
+            }
+            out.cornerEdgeKnown = true;
+        }
+        if (std::shared_ptr<CustomDataLayer> l = BlendFindCdLayer(mesh.vdata, CD_CREASE, "crease_vert")) {
+            std::vector<uint8_t> b;
+            if (loadBytes(l, static_cast<size_t>(mesh.totvert), 4, b)) {
+                out.vertCrease.resize(static_cast<size_t>(mesh.totvert));
+                for (int i = 0; i < mesh.totvert; ++i) {
+                    out.vertCrease[static_cast<size_t>(i)] = BlendReadF32(b.data() + static_cast<size_t>(i) * 4, little);
+                }
+                out.vertCreaseKnown = true;
+            }
+        }
+        any = out.faceSmoothKnown || out.edgeCreaseKnown || out.vertCreaseKnown;
+    }
+    return any;
 }
 
 } // namespace Blender

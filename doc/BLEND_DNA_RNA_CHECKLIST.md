@@ -1307,7 +1307,7 @@ Specialized Convert fills extra sidecar/typed. Generic = marker + DNA type name 
 | # | eModifierType | Arris | U | SC | BN | Fil | Slim | WB | EEVEE | Cyc | UCyc |
 |---|---------------|-------|---|---|---|---|---|---|---|---|---|
 | 0 | `None` | marker (generic hull) |  |  |  |  |  |  |  |  |  |
-| 1 | `Subsurf` | partial tessellate + marker |  |  |  |  |  |  |  |  |  |
+| 1 | `Subsurf` | partial tessellate + marker; armatureInput base topology (0al36): loops, material, smooth flag, edge/vertex creases; `uv_smooth`/`quality`/`boundary_smooth` when in SDNA |  |  |  |  |  |  |  |  |  |
 | 2 | `Lattice` | marker (generic hull) |  |  |  |  |  |  |  |  |  |
 | 3 | `Curve` | sidecar curveObject + marker |  |  |  |  |  |  |  |  |  |
 | 4 | `Build` | marker (generic hull) |  |  |  |  |  |  |  |  |  |

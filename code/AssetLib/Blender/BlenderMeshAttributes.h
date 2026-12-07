@@ -133,5 +133,28 @@ unsigned CollectMeshUVLayers(const Mesh &mesh, const FileDatabase &db,
         std::vector<BlendUVLayer> &out,
         unsigned maxLayers = AI_MAX_NUMBER_OF_TEXTURECOORDS);
 
+/** Authored Subsurf inputs of a mesh; each `*Known` flag is set only when the file carries (or by Blender semantics implies) the data. */
+struct BlendMeshSubdivAttrs {
+    bool faceSmoothKnown = false;
+    /** Per DNA polygon, 1 = smooth shaded. */
+    std::vector<uint8_t> faceSmooth;
+    bool edgeCreaseKnown = false;
+    /** Per DNA edge, 0..1. */
+    std::vector<float> edgeCrease;
+    bool cornerEdgeKnown = false;
+    /** Per DNA loop, index of its edge. */
+    std::vector<int> cornerEdge;
+    bool vertCreaseKnown = false;
+    /** Per DNA vertex, 0..1. */
+    std::vector<float> vertCrease;
+};
+
+/**
+ * Read polygon smooth flag, edge/vertex creases and the corner->edge map from
+ * classic DNA (MPoly.flag, MEdge.crease), CustomData (sharp_face, crease_edge, crease_vert, CD_CREASE)
+ * or AttributeStorage, depending on the file. Returns true if anything was read.
+ */
+bool ReadMeshSubdivAttrs(const Mesh &mesh, const FileDatabase &db, BlendMeshSubdivAttrs &out);
+
 } // namespace Blender
 } // namespace Assimp

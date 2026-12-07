@@ -313,6 +313,43 @@ TEST(utBlenderPath, linkedLibTextureRematerializeToHost) {
             BlendEmitHostRelativeExternalPath(host, host, "//textures/_baseTextures/base_woodFloor.jpg"));
 }
 
+TEST(utBlenderImporter, armatureInputCarriesSmoothFlagAndCreaseBuffers) {
+    // Optional live asset (not in-repo). Skip when absent.
+    const char *cat =
+            "/usr/src/TestAdnroidNDKSDK/3D-Objekte/formats/blend/Rigged and animated Cat/cat.blend";
+    {
+        std::ifstream in(cat, std::ios::binary);
+        if (!in) {
+            GTEST_SKIP() << "cat.blend not present";
+        }
+    }
+    Assimp::Importer importer;
+    const aiScene *scene = importer.ReadFile(cat, 0);
+    ASSERT_NE(nullptr, scene) << importer.GetErrorString();
+    bool sawInput = false;
+    for (unsigned int i = 0; i < scene->mNumMeshes; ++i) {
+        const aiMeshSidecar *sc = aiGetMeshSidecar(scene, i);
+        if (sc == nullptr || sc->mExtensionsJson == nullptr || !std::strstr(sc->mExtensionsJson, "\"topologyUnread\"")) {
+            continue;
+        }
+        sawInput = true;
+        EXPECT_NE(nullptr, std::strstr(sc->mExtensionsJson, "\"baseFaceSmoothBuffer\""));
+        EXPECT_NE(nullptr, std::strstr(sc->mExtensionsJson, "\"baseLoopEdgeCreaseBuffer\""));
+        unsigned int faces = 0, loops = 0, smooth = 0, creaseLoops = 0;
+        for (unsigned int b = 0; b < sc->mNumBuffers; ++b) {
+            const char *n = sc->mBuffers[b].mName.C_Str();
+            if (!std::strcmp(n, "baseLoopTotal")) faces = sc->mBuffers[b].mNumElements;
+            if (!std::strcmp(n, "baseLoopVertex")) loops = sc->mBuffers[b].mNumElements;
+            if (!std::strcmp(n, "baseFaceSmooth")) smooth = sc->mBuffers[b].mNumElements;
+            if (!std::strcmp(n, "baseLoopEdgeCrease")) creaseLoops = sc->mBuffers[b].mNumElements;
+        }
+        EXPECT_GT(faces, 0u);
+        EXPECT_EQ(faces, smooth);
+        EXPECT_EQ(loops, creaseLoops);
+    }
+    EXPECT_TRUE(sawInput);
+}
+
 TEST(utBlenderImporter, importClassroomLinkedLibTexturesHostRelative) {
     // Optional live asset (not in-repo). Skip when absent.
     const char *classroom =

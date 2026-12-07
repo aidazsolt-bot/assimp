@@ -46,6 +46,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef ASSIMP_BUILD_NO_BLEND_IMPORTER
 
 #include "BlenderModifier.h"
+#include "BlenderIntermediate.h"
+#include "BlenderMeshAttributes.h"
 #include <assimp/SceneCombiner.h>
 #include <assimp/Subdivision.h>
 #include <assimp/scene.h>
@@ -594,7 +596,59 @@ struct BlendArmatureInput {
     std::vector<uint32_t> loopTotal;
     std::vector<uint32_t> loopVertex;
     unsigned int materialIndex = 0;
+    BlendMeshSubdivAttrs subdiv;
+    std::vector<uint8_t> faceSmooth;
+    std::vector<float> loopEdgeCrease;
+    std::vector<float> vertexCrease;
+    bool hasFaceSmooth = false;
+    bool hasLoopEdgeCrease = false;
+    bool hasVertexCrease = false;
 };
+
+/** Polygon smooth flag, edge and vertex creases of @p base, read from the source DNA mesh (not derived). */
+void BlendResolveBaseSubdivAttrs(const ConversionData &conv, const aiMesh *base, BlendArmatureInput &input) {
+    const auto it = conv.meshPolySources.find(base);
+    if (it == conv.meshPolySources.end() || it->second.mesh == nullptr ||
+            it->second.polys.size() != base->mNumFaces) {
+        return;
+    }
+    const Mesh &mesh = *it->second.mesh;
+    BlendMeshSubdivAttrs attrs;
+    if (!ReadMeshSubdivAttrs(mesh, conv.db, attrs)) {
+        return;
+    }
+    const std::vector<int32_t> &polys = it->second.polys;
+    auto polyOk = [&](int32_t p) { return p >= 0 && static_cast<size_t>(p) < mesh.mpoly.size(); };
+    if (attrs.faceSmoothKnown) {
+        input.hasFaceSmooth = true;
+        for (int32_t p : polys) {
+            input.faceSmooth.push_back(static_cast<size_t>(p) < attrs.faceSmooth.size() ? attrs.faceSmooth[static_cast<size_t>(p)] : 0);
+        }
+    }
+    const bool edgeCreases = attrs.edgeCreaseKnown && attrs.cornerEdgeKnown;
+    if (!edgeCreases && !attrs.vertCreaseKnown) {
+        return;
+    }
+    for (int32_t p : polys) {
+        if (!polyOk(p)) {
+            continue;
+        }
+        const MPoly &mp = mesh.mpoly[static_cast<size_t>(p)];
+        for (int j = 0; j < mp.totloop; ++j) {
+            const size_t loop = static_cast<size_t>(mp.loopstart + j);
+            if (edgeCreases) {
+                const int e = loop < attrs.cornerEdge.size() ? attrs.cornerEdge[loop] : -1;
+                input.loopEdgeCrease.push_back(e >= 0 && static_cast<size_t>(e) < attrs.edgeCrease.size() ? attrs.edgeCrease[static_cast<size_t>(e)] : 0.f);
+            }
+            if (attrs.vertCreaseKnown) {
+                const int v = loop < mesh.mloop.size() ? mesh.mloop[loop].v : -1;
+                input.vertexCrease.push_back(v >= 0 && static_cast<size_t>(v) < attrs.vertCrease.size() ? attrs.vertCrease[static_cast<size_t>(v)] : 0.f);
+            }
+        }
+    }
+    input.hasLoopEdgeCrease = edgeCreases;
+    input.hasVertexCrease = attrs.vertCreaseKnown;
+}
 
 /** Index of @p modifier in @p object's stack, or -1. */
 int BlendModifierStackIndex(const Object &object, const ModifierData &modifier) {
@@ -707,6 +761,7 @@ void BlenderModifier_Subdivision::DoIt(aiNode &out, ConversionData &conv_data, c
         postArmature[i] = true;
         armatureInputs[i].positions = basePositions[i];
         armatureInputs[i].materialIndex = base->mMaterialIndex;
+        BlendResolveBaseSubdivAttrs(conv_data, base, armatureInputs[i]);
         for (unsigned int f = 0; f < base->mNumFaces; ++f) {
             const aiFace &face = base->mFaces[f];
             armatureInputs[i].loopStart.push_back(static_cast<uint32_t>(armatureInputs[i].loopVertex.size()));
@@ -804,13 +859,30 @@ void BlenderModifier_Subdivision::DoIt(aiNode &out, ConversionData &conv_data, c
         armIn.AddMember("baseLoopVertexBuffer", "baseLoopVertex", al);
         armIn.AddMember("baseMaterialIndex", input.materialIndex, al);
         rapidjson::Value topoUnread(rapidjson::kArrayType);
-        for (const char *field : { "polygonSmoothFlag", "edgeCrease", "vertexCrease" }) {
+        const std::pair<const char *, bool> topoFields[] = {
+            { "polygonSmoothFlag", input.hasFaceSmooth },
+            { "edgeCrease", input.hasLoopEdgeCrease },
+            { "vertexCrease", input.hasVertexCrease },
+        };
+        for (const auto &field : topoFields) {
+            if (field.second) {
+                continue;
+            }
             rapidjson::Value u(rapidjson::kObjectType);
-            u.AddMember("field", rapidjson::Value(field, al), al);
-            u.AddMember("reason", "not_carried_through_aimesh_conversion", al);
+            u.AddMember("field", rapidjson::Value(field.first, al), al);
+            u.AddMember("reason", "not_authored_or_unreadable_in_file", al);
             topoUnread.PushBack(u, al);
         }
         armIn.AddMember("topologyUnread", topoUnread, al);
+        if (input.hasFaceSmooth) {
+            armIn.AddMember("baseFaceSmoothBuffer", "baseFaceSmooth", al);
+        }
+        if (input.hasLoopEdgeCrease) {
+            armIn.AddMember("baseLoopEdgeCreaseBuffer", "baseLoopEdgeCrease", al);
+        }
+        if (input.hasVertexCrease) {
+            armIn.AddMember("baseLoopVertexCreaseBuffer", "baseLoopVertexCrease", al);
+        }
         armIn.AddMember("bones", boneArray, al);
         if (binding->HasMember("armatureInput")) {
             binding->RemoveMember("armatureInput");
@@ -828,6 +900,19 @@ void BlenderModifier_Subdivision::DoIt(aiNode &out, ConversionData &conv_data, c
                 static_cast<unsigned>(aiSidecarComponentType_UnsignedInt), input.loopTotal);
         BlendPushExtraBuffer(conv_data, finalMesh, "baseLoopVertex", 1,
                 static_cast<unsigned>(aiSidecarComponentType_UnsignedInt), input.loopVertex);
+        if (input.hasFaceSmooth) {
+            std::vector<uint32_t> smooth(input.faceSmooth.begin(), input.faceSmooth.end());
+            BlendPushExtraBuffer(conv_data, finalMesh, "baseFaceSmooth", 1,
+                    static_cast<unsigned>(aiSidecarComponentType_UnsignedInt), smooth);
+        }
+        if (input.hasLoopEdgeCrease) {
+            BlendPushExtraBuffer(conv_data, finalMesh, "baseLoopEdgeCrease", 1,
+                    static_cast<unsigned>(aiSidecarComponentType_Float), input.loopEdgeCrease);
+        }
+        if (input.hasVertexCrease) {
+            BlendPushExtraBuffer(conv_data, finalMesh, "baseLoopVertexCrease", 1,
+                    static_cast<unsigned>(aiSidecarComponentType_Float), input.vertexCrease);
+        }
 
         // Subdivision settings as authored (DNA); the emitted mesh is Assimp's own subdivision.
         rapidjson::Value sub(rapidjson::kObjectType);

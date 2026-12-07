@@ -13548,6 +13548,9 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
         const MPoly &mf = mesh->mpoly[i];
 
         aiMesh *const out = temp[mat_num_to_mesh_idx[mf.mat_nr]];
+        ConversionData::MeshPolySource &polySource = conv_data.meshPolySources[out];
+        polySource.mesh = mesh;
+        polySource.polys.push_back(i);
         aiFace &f = out->mFaces[out->mNumFaces++];
 
         f.mIndices = new unsigned int[f.mNumIndices = mf.totloop];
