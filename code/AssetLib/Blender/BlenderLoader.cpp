@@ -8073,7 +8073,8 @@ static void BlendClassifyModifierEmit(int type, const char *modName, const char 
     bagKey = nullptr;
     gnBlastUnreadable = false;
     if (type == ModifierData::eModifierType_Mirror || type == ModifierData::eModifierType_Subsurf) {
-        emitClass = "applied";
+        // Topology-changing: not baked, the Host evaluates from the emitted modifier payload.
+        emitClass = "deferred";
         return;
     }
     switch (type) {
@@ -11438,7 +11439,8 @@ static void BlendBuildDnaDump(ConversionData &conv, const Scene &scene) {
         "ClothModifierData", "SoftbodyModifierData", "FluidModifierData", "CollisionModifierData",
         "ParticleSystemModifierData", "DynamicPaintModifierData", "SmokeModifierData",
         "FluidsimModifierData", "SubsurfModifierData", "MirrorModifierData", "ExplodeModifierData",
-        "MeshCacheModifierData", "MeshSeqCacheModifierData" };
+        "MeshCacheModifierData", "MeshSeqCacheModifierData", "WeightedNormalModifierData",
+        "NormalEditModifierData" };
     static const std::set<std::string> kSceneFields = { "adt", "r", "physics_settings", "rigidbody_world" };
     static const std::set<std::string> kAdtOnly = { "adt" };
 
@@ -11897,8 +11899,12 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
                                  conv.meshSrcVertDna[mi].size() == static_cast<size_t>(out->mMeshes[mi]->mNumVertices);
         // Per-corner buffers are only valid while modifier emulation kept the vertex count.
         const auto extraValid = [&](const ConversionData::MeshExtraBuffer &eb) {
-            const bool perCorner = eb.name == "customLoopNormal" || eb.name == "sharpEdge";
-            return !perCorner || (out->mMeshes[mi] != nullptr && eb.numElements == out->mMeshes[mi]->mNumVertices);
+            const aiMesh *m = out->mMeshes[mi];
+            if (eb.name == "faceSmooth") {
+                return m != nullptr && eb.numElements == m->mNumFaces;
+            }
+            const bool perCorner = eb.name == "customLoopNormal" || eb.name == "sharpEdge" || eb.name == "cornerEdge";
+            return !perCorner || (m != nullptr && eb.numElements == m->mNumVertices);
         };
         size_t validExtra = 0;
         if (hasExtra) {
@@ -14036,6 +14042,42 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
     // Authored sharp_edge / custom loop normals as raw per-corner sidecar buffers (aiMesh vertex order = DNA loop order).
     // Not evaluated: custom normals stay Blender's short2 corner-space data.
     if (mesh->totface == 0 && mesh->totpoly > 0 && !mesh->mloop.empty()) {
+        // Authored per-face smooth flag (aiFace order = DNA polygon order per material split) and corner->edge map.
+        BlendMeshSubdivAttrs sa;
+        if (ReadMeshSubdivAttrs(*mesh, conv_data.db, sa)) {
+            std::map<aiMesh *, std::vector<uint8_t>> fsBuf;
+            std::map<aiMesh *, std::vector<uint32_t>> ceBuf;
+            for (int i = 0; i < mesh->totpoly; ++i) {
+                const MPoly &mp = mesh->mpoly[static_cast<size_t>(i)];
+                aiMesh *const out = temp[mat_num_to_mesh_idx[mp.mat_nr]];
+                if (sa.faceSmoothKnown && static_cast<size_t>(i) < sa.faceSmooth.size()) {
+                    fsBuf[out].push_back(sa.faceSmooth[static_cast<size_t>(i)] ? 1 : 0);
+                }
+                for (int j = 0; j < mp.totloop && sa.cornerEdgeKnown; ++j) {
+                    const size_t li = static_cast<size_t>(mp.loopstart + j);
+                    ceBuf[out].push_back(li < sa.cornerEdge.size() ? static_cast<uint32_t>(sa.cornerEdge[li]) : 0u);
+                }
+            }
+            for (auto &kv : fsBuf) {
+                ConversionData::MeshExtraBuffer buf;
+                buf.name = "faceSmooth";
+                buf.numComponents = 1;
+                buf.componentType = static_cast<unsigned>(aiSidecarComponentType_UnsignedByte);
+                buf.bytes.assign(kv.second.begin(), kv.second.end());
+                buf.numElements = static_cast<unsigned>(kv.second.size());
+                conv_data.meshExtraBuffers[kv.first].push_back(std::move(buf));
+            }
+            for (auto &kv : ceBuf) {
+                ConversionData::MeshExtraBuffer buf;
+                buf.name = "cornerEdge";
+                buf.numComponents = 1;
+                buf.componentType = static_cast<unsigned>(aiSidecarComponentType_UnsignedInt);
+                buf.bytes.resize(kv.second.size() * sizeof(uint32_t));
+                std::memcpy(buf.bytes.data(), kv.second.data(), buf.bytes.size());
+                buf.numElements = static_cast<unsigned>(kv.second.size());
+                conv_data.meshExtraBuffers[kv.first].push_back(std::move(buf));
+            }
+        }
         BlendMeshNormalAttrs na;
         if (ReadMeshNormalAttrs(*mesh, conv_data.db, na)) {
             std::map<aiMesh *, std::vector<int16_t>> cnBuf;
@@ -14095,6 +14137,18 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
                 rapidjson::Value source(rapidjson::kObjectType);
                 BlendJsonAddString(source, a, "format", "blend");
                 BlendJsonAddMember(json, a, "source", std::move(source));
+            }
+            if (mesh->hasFlag || mesh->hasSmoothresh) {
+                // Authored legacy auto-smooth inputs (pre-4.1 normal engine); Presence only.
+                rapidjson::Value nrm(rapidjson::kObjectType);
+                if (mesh->hasFlag) {
+                    BlendJsonAddInt(nrm, a, "meshFlag", mesh->flag);
+                    BlendJsonAddBool(nrm, a, "autoSmoothLegacy", (mesh->flag & (1 << 5)) != 0);
+                }
+                if (mesh->hasSmoothresh) {
+                    BlendJsonAddDouble(nrm, a, "smoothresh", mesh->smoothreshF);
+                }
+                BlendJsonAddMember(json, a, "BLEND_normals", std::move(nrm));
             }
             if (!sv.empty() && am != nullptr && sv.size() == static_cast<size_t>(am->mNumVertices)) {
                 rapidjson::Value srcVert(rapidjson::kObjectType);

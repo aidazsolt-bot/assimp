@@ -1057,6 +1057,12 @@ struct Mesh final : ElemBase {
     short subdivr;
     short subsurftype;
     short smoothresh;
+    /** Authored auto-smooth angle as stored (radians since 2.7x, degrees in older files). */
+    float smoothreshF = 0.f;
+    bool hasSmoothresh = false;
+    /** DNA Mesh.flag (ME_AUTOSMOOTH_LEGACY = 1 << 5). */
+    int flag = 0;
+    bool hasFlag = false;
 
     vector<MFace> mface FAIL;
     vector<MTFace> mtface;

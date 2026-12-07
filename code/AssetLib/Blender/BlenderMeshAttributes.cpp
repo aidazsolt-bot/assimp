@@ -1242,9 +1242,8 @@ bool ReadMeshNormalAttrs(const Mesh &mesh, const FileDatabase &db, BlendMeshNorm
             }
             out.sharpEdgeKnown = true;
         }
-    } else if (static_cast<int>(mesh.medge.size()) >= mesh.totedge && mesh.totedge > 0 &&
-               db.blender_file_version < 305) {
-        // Classic DNA (before 3.5): MEdge.flag ME_SHARP (1 << 9).
+    } else if (static_cast<int>(mesh.medge.size()) >= mesh.totedge && mesh.totedge > 0) {
+        // Classic DNA (MEdge array still present, before the 3.6 attribute conversion): MEdge.flag ME_SHARP (1 << 9).
         out.sharpEdge.resize(nEdge);
         for (size_t i = 0; i < nEdge; ++i) {
             out.sharpEdge[i] = (mesh.medge[i].flag & (1 << 9)) ? 1 : 0;
@@ -1323,7 +1322,7 @@ bool ReadMeshSubdivAttrs(const Mesh &mesh, const FileDatabase &db, BlendMeshSubd
                 }
                 out.faceSmoothKnown = true;
             }
-        } else if (db.blender_file_version >= 306 && mesh.totpoly > 0) {
+        } else if (db.blender_file_version >= 306 && mesh.totpoly > 0 && mesh.mpoly.empty()) {
             out.faceSmooth.assign(static_cast<size_t>(mesh.totpoly), 1);
             out.faceSmoothKnown = true;
         }
@@ -1357,7 +1356,24 @@ bool ReadMeshSubdivAttrs(const Mesh &mesh, const FileDatabase &db, BlendMeshSubd
         any = out.faceSmoothKnown || out.edgeCreaseKnown || out.vertCreaseKnown || out.cornerEdgeKnown;
     }
 
-    // Classic DNA (before 3.0): MPoly.flag ME_SMOOTH, MEdge.crease (char, /255), MLoop.e.
+    // Classic DNA (before 3.6 for flags/loops): MPoly.flag ME_SMOOTH, MLoop.e; before 3.0 also MEdge.crease (char, /255).
+    if (db.blender_file_version >= 300) {
+        if (!out.faceSmoothKnown && mesh.totpoly > 0 && static_cast<int>(mesh.mpoly.size()) >= mesh.totpoly) {
+            out.faceSmooth.resize(static_cast<size_t>(mesh.totpoly));
+            for (int i = 0; i < mesh.totpoly; ++i) {
+                out.faceSmooth[static_cast<size_t>(i)] = (mesh.mpoly[static_cast<size_t>(i)].flag & 1) ? 1 : 0;
+            }
+            out.faceSmoothKnown = true;
+        }
+        if (!out.cornerEdgeKnown && mesh.totloop > 0 && static_cast<int>(mesh.mloop.size()) >= mesh.totloop) {
+            out.cornerEdge.resize(static_cast<size_t>(mesh.totloop));
+            for (int i = 0; i < mesh.totloop; ++i) {
+                out.cornerEdge[static_cast<size_t>(i)] = mesh.mloop[static_cast<size_t>(i)].e;
+            }
+            out.cornerEdgeKnown = true;
+        }
+        any = any || out.faceSmoothKnown || out.cornerEdgeKnown;
+    }
     if (db.blender_file_version < 300 && !any) {
         if (static_cast<int>(mesh.mpoly.size()) >= mesh.totpoly && mesh.totpoly > 0) {
             out.faceSmooth.resize(static_cast<size_t>(mesh.totpoly));
@@ -1374,7 +1390,7 @@ bool ReadMeshSubdivAttrs(const Mesh &mesh, const FileDatabase &db, BlendMeshSubd
             }
             out.edgeCreaseKnown = true;
         }
-        if (static_cast<int>(mesh.mloop.size()) >= mesh.totloop && mesh.totloop > 0 && out.edgeCreaseKnown) {
+        if (static_cast<int>(mesh.mloop.size()) >= mesh.totloop && mesh.totloop > 0) {
             out.cornerEdge.resize(static_cast<size_t>(mesh.totloop));
             for (int i = 0; i < mesh.totloop; ++i) {
                 out.cornerEdge[static_cast<size_t>(i)] = mesh.mloop[static_cast<size_t>(i)].e;
@@ -1391,7 +1407,7 @@ bool ReadMeshSubdivAttrs(const Mesh &mesh, const FileDatabase &db, BlendMeshSubd
                 out.vertCreaseKnown = true;
             }
         }
-        any = out.faceSmoothKnown || out.edgeCreaseKnown || out.vertCreaseKnown;
+        any = out.faceSmoothKnown || out.edgeCreaseKnown || out.vertCreaseKnown || out.cornerEdgeKnown;
     }
     return any;
 }

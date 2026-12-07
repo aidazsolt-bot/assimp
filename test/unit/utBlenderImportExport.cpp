@@ -183,7 +183,7 @@ TEST(utBlenderImporter, importMirroredCube_252) {
     ASSERT_NE(nullptr, scene);
     // DNA Mirror modifier -> empty Modifier:* inventory child on the owning object.
     ASSERT_TRUE(BlendNodeTreeHasNamePrefix(scene->mRootNode, "Modifier:"));
-    ASSERT_GE(scene->mNumMeshes, 2u);
+    ASSERT_GE(scene->mNumMeshes, 1u);
     unsigned mirroredMeshes = 0;
     for (unsigned int i = 0; i < scene->mNumMeshes; ++i) {
         const aiMeshSidecar *sidecar = aiGetMeshSidecar(scene, i);
@@ -192,11 +192,12 @@ TEST(utBlenderImporter, importMirroredCube_252) {
         EXPECT_NE(nullptr, std::strstr(sidecar->mExtensionsJson, "\"bindingStatus\":\"no_armature_modifier\""));
         if (std::strstr(sidecar->mExtensionsJson, "\"modifierName\":\"Mirror\"")) {
             ++mirroredMeshes;
-            EXPECT_NE(nullptr, std::strstr(sidecar->mExtensionsJson, "\"status\":\"not_applicable\""));
+            EXPECT_NE(nullptr, std::strstr(sidecar->mExtensionsJson, "\"status\":\"not_evaluated\""));
         }
         EXPECT_EQ(0u, scene->mMeshes[i]->mNumBones);
     }
-    EXPECT_EQ(2u, mirroredMeshes);
+    // Mirror is Presence only: no mirrored mesh copy is created.
+    EXPECT_EQ(scene->mNumMeshes, mirroredMeshes);
 }
 
 TEST(utBlenderImporter, importNoisyTexturedCube_VoronoiGlob_248) {
@@ -448,20 +449,21 @@ TEST(utBlenderImporter, importClassroomLinkedLibTexturesHostRelative) {
 }
 
 /// This test contains a default cube with subdivision surface modifier and a default cube with subdivision surface applied.
-/// Vertices should be identical.
+/// The modifier is Presence only: the modifier cube keeps its authored (base) topology, the applied cube is the evaluated one.
 TEST_F(utBlenderImporterExporter, importBlendWithSubdivisionSurface) {
     Assimp::Importer importer;
     const aiScene *scene = importer.ReadFile(ASSIMP_TEST_MODELS_DIR "/BLEND/subdivision_test_277.blend", aiProcess_ValidateDataStructure);
     EXPECT_NE(nullptr, scene);
     EXPECT_EQ(scene->mNumMeshes, 2u);
-    EXPECT_EQ(scene->mMeshes[0]->mNumVertices, scene->mMeshes[1]->mNumVertices);
+    EXPECT_NE(scene->mMeshes[0]->mNumVertices, scene->mMeshes[1]->mNumVertices);
     bool sawSubdivisionTransfer = false;
     for (unsigned int i = 0; i < scene->mNumMeshes; ++i) {
         const aiMeshSidecar *sidecar = aiGetMeshSidecar(scene, i);
         if (sidecar != nullptr && sidecar->mExtensionsJson != nullptr &&
                 std::strstr(sidecar->mExtensionsJson, "\"modifierName\":\"Subsurf\"")) {
             sawSubdivisionTransfer = true;
-            EXPECT_NE(nullptr, std::strstr(sidecar->mExtensionsJson, "\"status\":\"not_applicable\""));
+            EXPECT_EQ(24u, scene->mMeshes[i]->mNumVertices);
+            EXPECT_NE(nullptr, std::strstr(sidecar->mExtensionsJson, "\"status\":\"not_evaluated\""));
         }
     }
     EXPECT_TRUE(sawSubdivisionTransfer);

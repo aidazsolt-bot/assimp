@@ -3735,6 +3735,17 @@ void Structure::Convert<Mesh>(
     } else {
         ReadField<ErrorPolicy_Igno>(dest.smoothresh, "smoothresh_legacy", db);
     }
+    if (Get("smoothresh")) {
+        ReadField<ErrorPolicy_Igno>(dest.smoothreshF, "smoothresh", db);
+        dest.hasSmoothresh = true;
+    } else if (Get("smoothresh_legacy")) {
+        ReadField<ErrorPolicy_Igno>(dest.smoothreshF, "smoothresh_legacy", db);
+        dest.hasSmoothresh = true;
+    }
+    if (Get("flag")) {
+        ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+        dest.hasFlag = true;
+    }
     ReadFieldPtr<ErrorPolicy_Igno>(dest.mface, "*mface", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.mtface, "*mtface", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.tface, "*tface", db);
