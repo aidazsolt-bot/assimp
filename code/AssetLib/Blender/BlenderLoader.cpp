@@ -15385,6 +15385,7 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
             constexpr int kHideVolumeScatter = 1 << 7;
             constexpr int kHideShadow = 1 << 8;
             const int vf = obj->visibility_flag;
+            BlendJsonAddInt(vis, a, "visibility_flag", vf); // raw DNA word (bits >= 11 are version dependent)
             BlendJsonAddBool(vis, a, "hide_render", (vf & kHideRender) != 0);
             BlendJsonAddBool(vis, a, "hide_viewport", (vf & kHideViewport) != 0);
             BlendJsonAddBool(vis, a, "hide_select", (vf & kHideSelect) != 0);
@@ -15396,6 +15397,8 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
                 BlendJsonAddBool(vis, a, "visible_transmission", (vf & kHideTransmission) == 0);
                 BlendJsonAddBool(vis, a, "visible_volume_scatter", (vf & kHideVolumeScatter) == 0);
                 BlendJsonAddBool(vis, a, "visible_shadow", (vf & kHideShadow) == 0);
+                BlendJsonAddBool(vis, a, "is_holdout", (vf & (1 << 9)) != 0); // OB_HOLDOUT (3.0+)
+                BlendJsonAddBool(vis, a, "is_shadow_catcher", (vf & (1 << 10)) != 0); // OB_SHADOW_CATCHER (3.0+)
             } else {
                 // Legacy restrictflag: map Present cycles_visibility IDProp → visible_* (Presence only).
                 const IDProperty *cv = BlendIdPropNamedGroup(obj->id.properties.get(), "cycles_visibility");
