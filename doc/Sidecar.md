@@ -275,7 +275,10 @@ Fluid / smoke nodes additionally bind the visual mesh:
 | `settings.show_dead` / `show_unborn` | DNA `ParticleSettings.flag` `PART_DIED` / `PART_UNBORN` — true-only Presence (Host default off) |
 | `hairPaths.evalFrame` | MeshCache `eval_frame` on same object when Present (**0al3**) |
 | `settings.seed` | DNA `ParticleSystem.seed` when Present (`psys_frand`) |
+| `hairPaths.weights` / `editflags` | Per-key `HairKey.weight` / `editflag` when present in file SDNA, parallel to `times` |
+| `hairPaths.particleIndices` / `sizes` | Source `ParticleData` index and, when present in file SDNA, `size` per emitted strand; used to associate hair keys with particle data |
 | `childHairPaths.fuv` / `birthFace` / `parent` / `foffset` | DNA `ChildParticle` meta when Present (**0al12**: meta ≠ path bake) |
+| `childHairPaths.pa` / `w` | Flattened groups of four `ChildParticle.pa` parent indices and `w` interpolation weights, when present in file SDNA |
 | `childHairPaths.arraysResolved` / `pathsResolved` | **`true` only with path keys** (`keyCount>0` + `keyCounts[]` + `positions`/`worldPositions`). Meta-only ChildParticle → `arraysResolved:false`, `pathsResolved:false`, `arraysKind:"childParticleMeta"` (+ optional `skipped[]` `BLEND_C14_child_paths_unresolved:…`) |
 
 **Typed Particle MTex (0al4 — Sidecar `textures[]` decommissioned):** when Image resolves, Assimp emits an `aiMaterial` named after `ParticleSettings` with `$mat.blend.particleSettings=1` and per-slot (`aiTextureType_UNKNOWN`):
@@ -294,14 +297,16 @@ Omit keys when DNA missing — no invent. Host filters palate/cavity strands fro
 
 **C14 hair paths:** when DNA `ParticleData.hair[]` / `HairKey` resolves, `settings.hairPaths` with
 `arraysResolved:true`, `strandCount`/`keyCount`/`keyCounts[]`, flattened `positions[]`
-(`positionsSpace=emitterLocal`), optional `times[]` and `worldPositions[]`. When
+(`positionsSpace=hair` normally, or `world` for `PSYS_GLOBAL_HAIR`; omitted when the system
+flag is absent), optional `times[]`, `weights[]`, `editflags[]` and `worldPositions[]`.
+`worldPositions` is stored `world_co`, not guaranteed to match the current frame. When
 `part_kind=hair` but no keys in file: `hairPathsResolved:false` + scene `skipped[]`
 `BLEND_C14_hair_paths_unresolved:…` (no invent; no Depsgraph). OB_CURVE mesh still
 typed NotSupported (separate Curve DNA).
 
 **C14 child hair (`childHairPaths`, 0al12):** `arraysResolved` means **Assimp shipped path key
 arrays**, same honesty as parent `hairPaths` / C13 — not “any DNA `child[]` field resolved”.
-DNA `ChildParticle` currently yields dens/parent meta only (`fuv`/`parent`/`birthFace`/`foffset`);
+DNA `ChildParticle` yields metadata (`fuv`/`parent`/`birthFace`/`foffset`/`pa`/`w`);
 emit those with `arraysResolved:false` + `pathsResolved:false` + `arraysKind:childParticleMeta`.
 Host expands SIMPLE/INTERP from `childtype`+`child_nbr` when no path bake.
 
@@ -350,8 +355,8 @@ Missing path → no `cachePath` + optional scene `skipped[]` `BLEND_mesh_cache_n
 
 | Arrays | When |
 |---|---|
-| `arraysResolved:true` + `arraysSource=dna_particles` | DNA `ParticleSystem.particles[]` written in the `.blend` |
-| `arraysResolved:false` + `hostEval{}` | Empty `particles[]` — **Host** builds arrays (recipe below) |
+| `arraysResolved:true` + `arraysSource=dna_particles` | Non-hair `ParticleSystem.particles[]` state in world space; `scales[]` is raw particle size, not a complete instance transform |
+| `arraysResolved:false` + `hostEval{}` | No resolved instance transforms, including hair object/collection instances — **Host** builds arrays (recipe below) |
 
 | Host-eval DNA Presence (always when PI node emitted) | |
 |---|---|
@@ -360,7 +365,7 @@ Missing path → no `cachePath` + optional scene `skipped[]` `BLEND_mesh_cache_n
 | `normfac` `hair_length` (`normfac*4`) `hair_step` `ren_step` `randlength` | hair length Presence |
 | `emitterObjectScale[3]` `emitterMeshIndex` (+ `emitterMeshIndices` if multi) | FACE mesh + area-weight space |
 | `prototypes[]` (`name` `count` `nodeIndex` `meshIndex`) | collection/object instances |
-| `hostEval` (when arrays unresolved) | `arraysOwner=host`, `recipe=face_area_seed_v1`, scale/orient proxy vs Blender notes |
+| `hostEval` (when arrays unresolved) | `arraysOwner=host`; `hair_path_v1` requests hair-path evaluation when stored particles exist; `face_area_seed_v1` is the documented proxy when they do not |
 
 | PointCache Presence (`pointCache{}`) | When DNA `ParticleSystem.pointcache` / `ptcaches` resolves |
 |---|---|
@@ -503,16 +508,37 @@ SDNA-reflective dump (`BlenderDnaDump.h`): every field present in the file's SDN
 the ID it points to) + `dataType` (that ID's code: `ME`/`MB`/`CU`/`LA`/`CA`/`AR`/…; both absent for
 empties), `defbase` (vertex-group names/flags), `adt`, `pose` (`chanbase` with full `bPoseChannel`: loc/quat/eul/size/chan_mat/pose_mat/
 pose_head/tail…), `rigidbody_object`, `rigidbody_constraint`, `soft`, `pd`, `particlesystem`,
-`modifiers` (Armature/Hook/Cloth/Softbody/Fluid/Collision/ParticleSystem/DynamicPaint/Subsurf/Mirror);
+`modifiers` (Armature/Hook/Cloth/Softbody/Fluid/Collision/ParticleSystem/DynamicPaint/Subsurf/Mirror,
+Displace and LaplacianSmooth, among others);
 `SC` → `adt`, `r` (RenderData incl. `sfra/efra/cfra`), `physics_settings`, `rigidbody_world`;
-`AC`, `AR` (`bonebase`: head/tail/roll/bone_mat/arm_*), `KE` → complete; `PA` (`ParticleSettings`
-complete: schedule, lifetime, `effector_weights`, `fluid` = `SPHFluidSettings`, boids, `mtex[]`),
+`AC`, `AR` (`bonebase`: head/tail/roll/bone_mat/arm_*), `KE`; `PA` (`ParticleSettings`
+including schedule, lifetime, `effector_weights`, `fluid` = `SPHFluidSettings`, boids, `mtex[]`),
 `MB` (`MetaBall` + `elems[]` `MetaElem`), `MA` (legacy `Material` incl. `vol` = `VolumeSettings`,
-halo/strand/SSS fields, `mtex[]` slots with `tex`), `TE` (`Tex`) → complete; other IDs → `adt`.
+halo/strand/SSS fields, `mtex[]` slots with `tex`), `TE` (`Tex`); other IDs → `adt`.
 `OB.modifiers[]` additionally carries legacy `SmokeModifierData` (`domain` = `SmokeDomainSettings`,
 `flow` = `SmokeFlowSettings`, `coll`) and `FluidsimModifierData`. `OB.particlesystem[]` includes the
 particle array (`ParticleData`: state/velocity/birth/death, `hair[]` `HairKey` with `weight`)
 and `clmd` cloth settings. `mtex[18]` is emitted as an array with `null` for empty slots.
+`ParticleSystem.clmdStatus` distinguishes null, resolved and unresolved pointers when that field
+is visited. The generic dump has traversal and array limits: `_truncated:true` on the dumped ID
+or root struct reports a limit reached; its absence is not a completeness guarantee (some fields
+and pointers are intentionally skipped). The separate C14 arrays are not subject to that budget.
+When reached, `ParticleSystem.particles` and its saved `HairKey` arrays are not cut at the
+generic array or scalar budget. `ParticleData.boid` denotes one `BoidParticle`, not the rest of
+its shared block.
+
+**Review required:** The dumper's limits are Assimp limits, not Blender format limits:
+600,000 scalar values per root, 65,536 entries for limited arrays, depth 24, and 200,000
+elements per linked list. Review their necessity and impact on saved-data completeness,
+including the scoped ParticleData and IDProperty exceptions, and how to handle malformed
+inputs and cycles without silently omitting valid stored data.
+
+Stored `IDProperty` pointers named `properties` or `system_properties` are traversed. Their raw
+SDNA fields are retained and `value` additionally contains the typed stored payload: numeric
+scalars and arrays, strings, byte-string arrays, ID names, or embedded/property-pointer arrays.
+Groups are in `data.group`; `valueStatus` reports unsupported or unresolved payloads.
+The specialized Node/engine IDProperty paths also retain stored string lengths and double-array
+precision. These additions do not make the generic DNA dump a complete archive.
 Node trees (`nodetree`), caches and GPU data are skipped. `source.framesPerSecond` /
 `timeCodesPerSecond` and `aiAnimation::mTicksPerSecond` come from `Scene.r.frs_sec`
 (DNA `short`) / `frs_sec_base`.
@@ -787,10 +813,10 @@ Test: `utUSDImport.sceneTimingSidecarS0Test` (requires `ASSIMP_BUILD_USD_IMPORTE
 | S4 | `aiSceneSidecar` | `cameras[]`, `lights[]` (RenderScene + stage walk) |
 | S5 | `aiPhysicsSidecar` | `USD_physics_rigid.nodes[]` + optional `mass` from `physics:mass` |
 | S6 | (same physics bag) | Soft/cloth USD schemas recorded when present; else listed under `skipped` |
-| S7 | `aiSceneSidecar` + Physics bag | `volumes[]` / mat `BLEND_shader_volume` … `pointInstancers[]` stub. **BLEND C13** Physics `BLEND_point_instancers.nodes[]`: DNA bind + `arraysResolved` **only** when DNA `particles[]` (`arraysSource=dna_particles`); optional `pointCache{}` with MDD-like `cachePath` when DNA path non-empty (Host loads `.bphys`; no Assimp invent / no mesh_face_eval). Typed empty `Modifier:*` / `ParticleSystem:*` children under the owning object (DNA list order; after nested object kids). Scene bag heap. |
+| S7 | `aiSceneSidecar` + Physics bag | `volumes[]` / mat `BLEND_shader_volume` … `pointInstancers[]` stub. **BLEND C13** Physics `BLEND_point_instancers.nodes[]`: DNA bind and non-hair particle states when present; hair instance transforms remain unresolved. Optional `pointCache{}` with MDD-like `cachePath` when DNA path non-empty (Host loads `.bphys`; no Assimp invent / no mesh_face_eval). Typed empty `Modifier:*` / `ParticleSystem:*` children under the owning object (DNA list order; after nested object kids). Scene bag heap. |
 | S8 | `aiSceneSidecar` | `composition.defaultPrim/doc`, `skipped[]` (curves, MaterialX, Hydra, payload/reference, USDA sanitize notes) |
 
-**BLEND Host read (2026-11-30):** Scene-Cam = `BLEND_scene.camera`/`cameraIndex` + `cameras[].sceneCamera`. C13 = `BLEND_point_instancers`. DNA TRS when `arraysSource=dna_particles`; else `arraysResolved:false` + `hostEval` (`recipe=face_area_seed_v1`) - **Host** builds arrays from `emitterMeshIndex` + seed/size/`emitterObjectScale`/…. Proxy scales = `size*(1-randsize*r)*hair_length`; Blender Dupli = `size*pathcache_len`. Optional `pointCache.cachePath` like MDD. Do **not** double emitter Object.scale on scales when parenting. Full guide: RenderAssimp `docs/ASSIMP_REQUEST_sidecars_blend_usd.md` + skill `assimp-c13-host-array-eval`.
+**BLEND Host read:** Scene-Cam = `BLEND_scene.camera`/`cameraIndex` + `cameras[].sceneCamera`. C13 = `BLEND_point_instancers`. For non-hair `arraysSource=dna_particles`, `positions[]` and `orients[]` are stored particle state in Blender world space (`positionsSpace` and `orientsSpace` are `world`); `scales[]` is raw `ParticleData.size` (`scalesMeaning=particle_size`), not a complete instance transform. The state is stored data, not necessarily evaluated for the current frame. The Host must convert world state before parenting and handle the prototype transform. Hair object/collection instances need evaluated hair-path transforms; their arrays are unresolved even when `ParticleData` exists. Raw state and hair keys remain in the DNA and particle sidecars. For those systems `hostEval.recipe=hair_path_v1` requests Host hair-path evaluation; if unsupported, it must not be silently treated as a different recipe. Otherwise `hostEval.recipe=face_area_seed_v1` describes a Host proxy, not Blender's exact evaluated result. Optional `pointCache.cachePath` is like MDD. Full guide: RenderAssimp `docs/ASSIMP_REQUEST_sidecars_blend_usd.md` + skill `assimp-c13-host-array-eval`.
 
 **BLEND JSON emit (0al21):** Scene / material / mesh / volume / physics / C13 / C14 / KHR / anim-pointer / driver bags are RapidJSON `Document`s (CopyFrom / MergeObject). Serialize to UTF-8 only at sidecar attach. Do **not** splice nested bags with string `substr` / hand commas. **Not JSON bags:** `$mod.blend.stack` (semicolon metadata), `$mod.blend.meshes` (comma indices), console logs, DNA binary `Parse()`. Track remainder in Host `BUGS.md` **SC11**.
 
@@ -804,7 +830,7 @@ Test: `utUSDImport.sceneTimingSidecarS0Test` (requires `ASSIMP_BUILD_USD_IMPORTE
 
 **BLEND armature binding (2026-12-04):** Mesh sidecar `BLEND_skinningBinding` records `sourceObject`, `meshData`, `armatureModifierCount`, `bindingStatus` and a `modifiers` array before geometric modifiers. Each entry has the zero-based `modifierIndex` in `Object.modifiers`, `modifierName` and `dataResolved`; `armatureObject` and `vertexGroupMask` are present only when their DNA resolves. Mesh bones/weights are emitted only for a single resolved Armature modifier; parenting or matching vertex-group names alone do not imply skinning. Multiple modifiers and unresolved data are reported rather than evaluated. `bound` describes source-weight emission, not Blender modifier evaluation. `weightTransfers` records modifier index, name, type and `preserved`, `unresolved`, `not_evaluated` or `not_applicable`; `finalWeightsStatus` distinguishes source weights, preserved weights, unresolved input/transfer and modifiers not evaluated. Preservation describes Assimp's output weights, not Blender frame parity.
 
-The scene DNA object modifier list retains source order, including unselected types with a common `modifier` header and `payloadStatus: "unselected"`. Readable Armature modifiers are deferred to the binding sidecar, not evaluated. F-Curve modifier DNA resolves known `data` types from the source SDNA and reports `dataStatus` (`resolved`, `null`, or `unresolved`) plus the decoded `disabled` and `muted` flags; absence of a type or field is not filled with defaults.
+The scene DNA object modifier list retains source order and attempts each modifier's file-SDNA fields, subject to the generic dump limits and exclusions above. Readable Armature modifiers are deferred to the binding sidecar, not evaluated. F-Curve modifier DNA resolves known `data` types from the source SDNA and reports `dataStatus` (`resolved`, `null`, or `unresolved`) plus the decoded `disabled` and `muted` flags; absence of a type or field is not filled with defaults.
 
 Host-probe hardening (2026-11-19):
 

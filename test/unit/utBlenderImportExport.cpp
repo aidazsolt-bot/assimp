@@ -50,6 +50,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <assimp/scene.h>
 #include <assimp/sidecar.h>
 #include <assimp/Importer.hpp>
+#include <rapidjson/document.h>
 #include <cstring>
 #include <fstream>
 #include <functional>
@@ -64,6 +65,252 @@ public:
         return nullptr != scene;
     }
 };
+
+TEST(utBlenderImporter, hairObjectInstancesDoNotUseParticleStateAsTransform) {
+    const char *path = "/usr/src/TestAdnroidNDKSDK/3D-Objekte/formats/blend/Simple Realistic Grass.blend";
+    if (!std::ifstream(path, std::ios::binary)) {
+        GTEST_SKIP() << "Simple Realistic Grass.blend not present";
+    }
+    Assimp::Importer importer;
+    const aiScene *scene = importer.ReadFile(path, 0);
+    ASSERT_NE(nullptr, scene) << importer.GetErrorString();
+    const aiPhysicsSidecar *sidecar = aiGetPhysicsSidecar(scene);
+    ASSERT_NE(nullptr, sidecar);
+    ASSERT_NE(nullptr, sidecar->mExtensionsJson);
+    rapidjson::Document doc;
+    doc.Parse(sidecar->mExtensionsJson);
+    ASSERT_FALSE(doc.HasParseError());
+    ASSERT_TRUE(doc.HasMember("BLEND_point_instancers"));
+    const auto &nodes = doc["BLEND_point_instancers"]["nodes"];
+    ASSERT_TRUE(nodes.IsArray());
+    ASSERT_EQ(1u, nodes.Size());
+    const auto &node = nodes[0];
+    ASSERT_TRUE(node.HasMember("part_kind"));
+    EXPECT_STREQ("hair", node["part_kind"].GetString());
+    ASSERT_TRUE(node.HasMember("arraysResolved"));
+    EXPECT_FALSE(node["arraysResolved"].GetBool());
+    EXPECT_FALSE(node.HasMember("positions"));
+    ASSERT_TRUE(node.HasMember("hostEval"));
+    EXPECT_STREQ("host", node["hostEval"]["arraysOwner"].GetString());
+    EXPECT_STREQ("hair_path_v1", node["hostEval"]["recipe"].GetString());
+    const auto &particles = doc["BLEND_physics_particles"]["nodes"];
+    bool hasHairKeys = false;
+    for (const auto &entry : particles.GetArray()) {
+        if (entry.HasMember("settings") && entry["settings"].IsObject() &&
+                entry["settings"].HasMember("hairPaths")) {
+            hasHairKeys = true;
+            const auto &hair = entry["settings"]["hairPaths"];
+            ASSERT_TRUE(hair.HasMember("positionsSpace"));
+            EXPECT_STREQ("hair", hair["positionsSpace"].GetString());
+            ASSERT_TRUE(hair.HasMember("weights"));
+            ASSERT_TRUE(hair.HasMember("editflags"));
+            EXPECT_EQ(hair["keyCount"].GetUint(), hair["weights"].Size());
+            EXPECT_EQ(hair["keyCount"].GetUint(), hair["editflags"].Size());
+            EXPECT_FLOAT_EQ(1.0f, hair["weights"][0].GetFloat());
+            EXPECT_EQ(8, hair["editflags"][0].GetInt());
+            ASSERT_TRUE(hair.HasMember("particleIndices"));
+            ASSERT_TRUE(hair.HasMember("sizes"));
+            EXPECT_EQ(hair["strandCount"].GetUint(), hair["particleIndices"].Size());
+            EXPECT_EQ(hair["strandCount"].GetUint(), hair["sizes"].Size());
+            EXPECT_EQ(0u, hair["particleIndices"][0].GetUint());
+            EXPECT_FLOAT_EQ(0.0885258466f, hair["sizes"][0].GetFloat());
+        }
+    }
+    EXPECT_TRUE(hasHairKeys);
+    const aiSceneSidecar *sceneSidecar = aiGetSceneSidecar(scene);
+    ASSERT_NE(nullptr, sceneSidecar);
+    ASSERT_NE(nullptr, sceneSidecar->mExtensionsJson);
+    rapidjson::Document sceneDoc;
+    sceneDoc.Parse(sceneSidecar->mExtensionsJson);
+    ASSERT_FALSE(sceneDoc.HasParseError());
+    const auto &plane = sceneDoc["BLEND_scene"]["dna"]["ids"]["OB"]["Plane"];
+    const auto &system = plane["particlesystem"][0];
+    ASSERT_TRUE(system.HasMember("clmdStatus"));
+    EXPECT_STREQ("null", system["clmdStatus"].GetString());
+    bool displace = false;
+    bool laplacian = false;
+    for (const auto &modifier : plane["modifiers"].GetArray()) {
+        if (!modifier.HasMember("_dna")) continue;
+        const char *type = modifier["_dna"].GetString();
+        if (std::strcmp(type, "DisplaceModifierData") == 0) {
+            displace = true;
+            EXPECT_TRUE(modifier.HasMember("strength"));
+            EXPECT_TRUE(modifier.HasMember("midlevel"));
+            EXPECT_FALSE(modifier.HasMember("payloadStatus"));
+        } else if (std::strcmp(type, "LaplacianSmoothModifierData") == 0) {
+            laplacian = true;
+            EXPECT_TRUE(modifier.HasMember("lambda"));
+            EXPECT_TRUE(modifier.HasMember("repeat"));
+            EXPECT_FALSE(modifier.HasMember("payloadStatus"));
+        }
+    }
+    EXPECT_TRUE(displace);
+    EXPECT_TRUE(laplacian);
+}
+
+TEST(utBlenderImporter, childParticleInterpolationIsNotTruncated) {
+    const char *path = "/usr/src/TestAdnroidNDKSDK/3D-Objekte/formats/blend/2.x/tiger/tiger.blend";
+    if (!std::ifstream(path, std::ios::binary)) {
+        GTEST_SKIP() << "Tiger blend not present";
+    }
+    Assimp::Importer importer;
+    const aiScene *scene = importer.ReadFile(path, 0);
+    ASSERT_NE(nullptr, scene) << importer.GetErrorString();
+    const aiPhysicsSidecar *sidecar = aiGetPhysicsSidecar(scene);
+    ASSERT_NE(nullptr, sidecar);
+    ASSERT_NE(nullptr, sidecar->mExtensionsJson);
+    rapidjson::Document doc;
+    doc.Parse(sidecar->mExtensionsJson);
+    ASSERT_FALSE(doc.HasParseError());
+    ASSERT_TRUE(doc.HasMember("BLEND_physics_particles"));
+    bool found = false;
+    for (const auto &node : doc["BLEND_physics_particles"]["nodes"].GetArray()) {
+        if (!node.HasMember("system") || std::strcmp(node["system"].GetString(), "headFur") != 0 ||
+                !node.HasMember("settings") || !node["settings"].HasMember("childHairPaths")) {
+            continue;
+        }
+        found = true;
+        const auto &child = node["settings"]["childHairPaths"];
+        EXPECT_FALSE(child["arraysResolved"].GetBool());
+        ASSERT_EQ(458080u, child["strandCount"].GetUint());
+        ASSERT_TRUE(child.HasMember("pa"));
+        ASSERT_TRUE(child.HasMember("w"));
+        ASSERT_EQ(458080u * 4, child["pa"].Size());
+        ASSERT_EQ(458080u * 4, child["w"].Size());
+        EXPECT_EQ(1, child["pa"][0].GetInt());
+        EXPECT_EQ(371, child["pa"][1].GetInt());
+        EXPECT_EQ(297, child["pa"][2].GetInt());
+        EXPECT_EQ(-1, child["pa"][3].GetInt());
+        EXPECT_FLOAT_EQ(0.6846293807f, child["w"][0].GetFloat());
+        EXPECT_FLOAT_EQ(0.1833165437f, child["w"][1].GetFloat());
+        EXPECT_FLOAT_EQ(0.1320541352f, child["w"][2].GetFloat());
+        EXPECT_FLOAT_EQ(0.0f, child["w"][458080u * 4 - 1].GetFloat());
+        break;
+    }
+    EXPECT_TRUE(found);
+    doc.SetNull();
+    doc.GetAllocator().Clear();
+    const aiSceneSidecar *sceneSidecar = aiGetSceneSidecar(scene);
+    ASSERT_NE(nullptr, sceneSidecar);
+    ASSERT_NE(nullptr, sceneSidecar->mExtensionsJson);
+    doc.Parse(sceneSidecar->mExtensionsJson);
+    ASSERT_FALSE(doc.HasParseError());
+    const auto &object = doc["BLEND_scene"]["dna"]["ids"]["OB"]["tigerBody_geo"];
+    ASSERT_TRUE(object.HasMember("particlesystem"));
+    bool foundHead = false;
+    bool foundBody = false;
+    for (const auto &system : object["particlesystem"].GetArray()) {
+        if (!system.HasMember("name") || !system.HasMember("particles")) continue;
+        const char *name = system["name"].GetString();
+        const unsigned expected = std::strcmp(name, "headFur") == 0 ? 6544 :
+                                  std::strcmp(name, "bodyFur") == 0 ? 10549 :
+                                                                      0;
+        if (expected == 0) continue;
+        if (std::strcmp(name, "headFur") == 0)
+            foundHead = true;
+        else
+            foundBody = true;
+        const auto &particles = system["particles"];
+        ASSERT_TRUE(particles.IsArray());
+        ASSERT_EQ(expected, particles.Size());
+        const auto &last = particles[expected - 1];
+        EXPECT_TRUE(last.HasMember("state"));
+        EXPECT_TRUE(last.HasMember("prev_state"));
+        EXPECT_TRUE(last.HasMember("size"));
+        EXPECT_TRUE(last.HasMember("flag"));
+        ASSERT_TRUE(last.HasMember("hair"));
+        ASSERT_TRUE(last["hair"].IsArray());
+        ASSERT_FALSE(last["hair"].Empty());
+        EXPECT_TRUE(last["hair"][0].HasMember("weight"));
+    }
+    EXPECT_TRUE(foundHead);
+    EXPECT_TRUE(foundBody);
+}
+
+TEST(utBlenderImporter, emitterParticleStateIsWorldSpace) {
+    const char *path = "/usr/src/TestAdnroidNDKSDK/3D-Objekte/formats/blend/Blender Hair Particles with Physics/test 2.blend";
+    if (!std::ifstream(path, std::ios::binary)) {
+        GTEST_SKIP() << "Hair Physics blend not present";
+    }
+    Assimp::Importer importer;
+    const aiScene *scene = importer.ReadFile(path, 0);
+    ASSERT_NE(nullptr, scene) << importer.GetErrorString();
+    const aiPhysicsSidecar *sidecar = aiGetPhysicsSidecar(scene);
+    ASSERT_NE(nullptr, sidecar);
+    ASSERT_NE(nullptr, sidecar->mExtensionsJson);
+    rapidjson::Document doc;
+    doc.Parse(sidecar->mExtensionsJson);
+    ASSERT_FALSE(doc.HasParseError());
+    ASSERT_TRUE(doc.HasMember("BLEND_point_instancers"));
+    const auto &nodes = doc["BLEND_point_instancers"]["nodes"];
+    ASSERT_TRUE(nodes.IsArray());
+    ASSERT_EQ(4u, nodes.Size());
+    for (const auto &node : nodes.GetArray()) {
+        ASSERT_TRUE(node["arraysResolved"].GetBool());
+        EXPECT_STREQ("emitter", node["part_kind"].GetString());
+        EXPECT_STREQ("world", node["positionsSpace"].GetString());
+        EXPECT_STREQ("world", node["orientsSpace"].GetString());
+        EXPECT_STREQ("particle_size", node["scalesMeaning"].GetString());
+        EXPECT_FALSE(node.HasMember("scalesSpace"));
+        EXPECT_EQ(150u, node["positions"].Size());
+    }
+    bool foundHair = false;
+    for (const auto &node : doc["BLEND_physics_particles"]["nodes"].GetArray()) {
+        if (!node.HasMember("settings") || !node["settings"].HasMember("childHairPaths")) continue;
+        const auto &settings = node["settings"];
+        if (settings["childHairPaths"]["strandCount"].GetUint() != 5000) continue;
+        foundHair = true;
+        const auto &hair = settings["hairPaths"];
+        EXPECT_STREQ("hair", hair["positionsSpace"].GetString());
+        EXPECT_FALSE(hair.HasMember("worldPositions"));
+        ASSERT_TRUE(hair.HasMember("weights"));
+        ASSERT_TRUE(hair.HasMember("editflags"));
+        EXPECT_EQ(hair["keyCount"].GetUint(), hair["weights"].Size());
+        const auto &child = settings["childHairPaths"];
+        ASSERT_TRUE(child.HasMember("pa"));
+        ASSERT_TRUE(child.HasMember("w"));
+        EXPECT_EQ(20000u, child["pa"].Size());
+        EXPECT_EQ(20000u, child["w"].Size());
+    }
+    EXPECT_TRUE(foundHair);
+    doc.SetNull();
+    doc.GetAllocator().Clear();
+    const aiSceneSidecar *sceneSidecar = aiGetSceneSidecar(scene);
+    ASSERT_NE(nullptr, sceneSidecar);
+    ASSERT_NE(nullptr, sceneSidecar->mExtensionsJson);
+    doc.Parse(sceneSidecar->mExtensionsJson);
+    ASSERT_FALSE(doc.HasParseError());
+    const auto &system = doc["BLEND_scene"]["dna"]["ids"]["OB"]["Sphere"]["particlesystem"][0];
+    ASSERT_TRUE(system.HasMember("clmdStatus"));
+    EXPECT_STREQ("resolved", system["clmdStatus"].GetString());
+    ASSERT_TRUE(system.HasMember("clmd"));
+    EXPECT_TRUE(system["clmd"].HasMember("sim_parms"));
+    EXPECT_TRUE(system["clmd"].HasMember("coll_parms"));
+}
+
+TEST(utBlenderImporter, cityscapesStillRequestsHostDistribution) {
+    const char *path = "/usr/src/TestAdnroidNDKSDK/3D-Objekte/formats/blend/2.x/Blade runner style Cityscapes.blend";
+    if (!std::ifstream(path, std::ios::binary)) {
+        GTEST_SKIP() << "Cityscapes blend not present";
+    }
+    Assimp::Importer importer;
+    const aiScene *scene = importer.ReadFile(path, 0);
+    ASSERT_NE(nullptr, scene) << importer.GetErrorString();
+    const aiPhysicsSidecar *sidecar = aiGetPhysicsSidecar(scene);
+    ASSERT_NE(nullptr, sidecar);
+    ASSERT_NE(nullptr, sidecar->mExtensionsJson);
+    rapidjson::Document doc;
+    doc.Parse(sidecar->mExtensionsJson);
+    ASSERT_FALSE(doc.HasParseError());
+    ASSERT_TRUE(doc.HasMember("BLEND_point_instancers"));
+    const auto &nodes = doc["BLEND_point_instancers"]["nodes"];
+    ASSERT_TRUE(nodes.IsArray());
+    ASSERT_EQ(2u, nodes.Size());
+    for (const auto &node : nodes.GetArray()) {
+        EXPECT_FALSE(node["arraysResolved"].GetBool());
+        EXPECT_STREQ("face_area_seed_v1", node["hostEval"]["recipe"].GetString());
+    }
+}
 
 TEST_F(utBlenderImporterExporter, importBlenFromFileTest) {
     EXPECT_TRUE(importerTest());
@@ -117,6 +364,19 @@ TEST(utBlenderImporter, importBlenderFormatV1Header) {
     EXPECT_NE(nullptr, std::strstr(ssc->mExtensionsJson, "\"formatVersion\":1"));
     EXPECT_NE(nullptr, std::strstr(ssc->mExtensionsJson, "\"blenderFileVersion\":500"));
     EXPECT_NE(nullptr, std::strstr(ssc->mExtensionsJson, "BLEND_file"));
+    rapidjson::Document doc;
+    doc.Parse(ssc->mExtensionsJson);
+    ASSERT_FALSE(doc.HasParseError());
+    const auto &modifiers = doc["BLEND_scene"]["dna"]["ids"]["OB"]["Cube"]["modifiers"];
+    bool foundNodes = false;
+    for (const auto &modifier : modifiers.GetArray()) {
+        if (!modifier.HasMember("_dna") || std::strcmp(modifier["_dna"].GetString(), "NodesModifierData") != 0) continue;
+        foundNodes = true;
+        EXPECT_FALSE(modifier.HasMember("payloadStatus"));
+        EXPECT_TRUE(modifier.HasMember("flag"));
+        EXPECT_TRUE(modifier.HasMember("bakes_num"));
+    }
+    EXPECT_TRUE(foundNodes);
 }
 
 TEST(utBlenderImporter, importBlenderDefault250Compressed) {

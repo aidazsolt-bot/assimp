@@ -473,22 +473,15 @@ struct ConversionData {
         std::vector<std::string> prototypeNames;
         std::vector<int> prototypeCounts;
         std::vector<int> prototypeIndices;
-        std::vector<float> positions; // xyz * N when DNA ParticleData resolves
+        std::vector<float> positions; // xyz * N from non-hair ParticleData.state.co
         std::vector<float> orients; // wxyz * N
         std::vector<float> scales; // uniform * N = DNA ParticleData.size
         std::vector<int> protoIndices; // per-instance prototype slot
         bool arraysResolved{ false };
+        bool needsHairPathEvaluation{ false };
         /** "dna_particles" when arraysResolved (no mesh_face_eval invent). */
         std::string arraysSource;
-        /**
-         * Host 0ai contract (Presence when arraysResolved):
-         * positionsSpace / scalesSpace = "emitterLocal".
-         * positions[] = DNA ParticleData.state.co emitter-local.
-         * scales[] = DNA ParticleData.size (no invent from settings size).
-         * size / hair_length / normfac stay separate Presence keys.
-         * Host must not apply emitter Object.scale a second time onto scales[] when
-         * parenting (Blender already folds Object.scale into pamat*obmat / eval path).
-         */
+        /** Coordinate spaces of resolved arrays, when known. */
         std::string positionsSpace;
         std::string scalesSpace;
         /**

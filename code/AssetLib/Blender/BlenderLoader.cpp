@@ -4030,10 +4030,18 @@ static bool BlendIdPropToRapidJson(const Assimp::Blender::IDProperty *p, rapidjs
     }
     switch (p->type) {
     case IDProperty::Type_String:
-        if (p->str.empty()) {
+        if (!p->hasString) {
             return false;
         }
-        out.SetString(p->str.c_str(), static_cast<rapidjson::SizeType>(p->str.size()), a);
+        if (p->subtype == 1) {
+            out.SetArray();
+            for (unsigned char c : p->str)
+                out.PushBack(static_cast<unsigned>(c), a);
+        } else if (p->subtype == 0) {
+            out.SetString(p->str.c_str(), static_cast<rapidjson::SizeType>(p->str.size()), a);
+        } else {
+            return false;
+        }
         return true;
     case IDProperty::Type_Int:
         out.SetInt(p->data.val);
@@ -4049,18 +4057,25 @@ static bool BlendIdPropToRapidJson(const Assimp::Blender::IDProperty *p, rapidjs
     case IDProperty::Type_Group:
         return BlendIdPropGroupToObject(p, out, a);
     case IDProperty::Type_Array:
+        if (!p->hasArray) return false;
         out.SetArray();
-        if (p->subtype == IDProperty::Array_Int) {
+        if (p->subtype == IDProperty::Array_Int || p->subtype == IDProperty::Array_Boolean) {
             for (int v : p->intArray) {
                 out.PushBack(v, a);
             }
-            return !p->intArray.empty();
+            return true;
         }
-        if (p->subtype == IDProperty::Array_Float || p->subtype == IDProperty::Array_Double) {
+        if (p->subtype == IDProperty::Array_Float) {
             for (float v : p->floatArray) {
                 out.PushBack(v, a);
             }
-            return !p->floatArray.empty();
+            return true;
+        }
+        if (p->subtype == IDProperty::Array_Double) {
+            for (double v : p->doubleArray) {
+                out.PushBack(v, a);
+            }
+            return true;
         }
         return false;
     default:
@@ -7989,8 +8004,10 @@ static void BlendAppendNodesModifierParticlePresence(rapidjson::Value &settings,
                 lifetime = static_cast<int>(f);
             }
         } else if (p.type == IDProperty::Type_Array) {
-            val.SetArray();
-            if (!p.floatArray.empty()) {
+            if (!p.hasArray) {
+                val.SetNull();
+            } else if (!p.floatArray.empty()) {
+                val.SetArray();
                 for (float x : p.floatArray) {
                     val.PushBack(x, a);
                 }
@@ -8001,13 +8018,36 @@ static void BlendAppendNodesModifierParticlePresence(rapidjson::Value &settings,
                     gravity[2] = p.floatArray[2];
                     havePhysNewtonian = true;
                 }
+            } else if (!p.doubleArray.empty()) {
+                val.SetArray();
+                for (double x : p.doubleArray) {
+                    val.PushBack(x, a);
+                }
+                if (key == "Gravity" && p.doubleArray.size() >= 3) {
+                    haveGravity = true;
+                    gravity[0] = static_cast<float>(p.doubleArray[0]);
+                    gravity[1] = static_cast<float>(p.doubleArray[1]);
+                    gravity[2] = static_cast<float>(p.doubleArray[2]);
+                    havePhysNewtonian = true;
+                }
             } else if (!p.intArray.empty()) {
+                val.SetArray();
                 for (int x : p.intArray) {
                     val.PushBack(x, a);
                 }
+            } else {
+                val.SetArray();
             }
         } else if (p.type == IDProperty::Type_String) {
-            val.SetString(p.str.c_str(), static_cast<rapidjson::SizeType>(p.str.size()), a);
+            if (p.subtype == 1 && p.hasString) {
+                val.SetArray();
+                for (unsigned char c : p.str)
+                    val.PushBack(static_cast<unsigned>(c), a);
+            } else if (p.hasString && p.subtype == 0) {
+                val.SetString(p.str.c_str(), static_cast<rapidjson::SizeType>(p.str.size()), a);
+            } else {
+                val.SetNull();
+            }
         } else {
             val.SetNull();
         }
@@ -8880,18 +8920,31 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                     rapidjson::Value hairPaths(rapidjson::kObjectType);
                     BlendJsonAddString(hairPaths, pa, "source", "ParticleData.hair");
                     BlendJsonAddBool(hairPaths, pa, "arraysResolved", true);
-                    BlendJsonAddString(hairPaths, pa, "positionsSpace", "emitterLocal");
+                    if (ps->hasFlag) {
+                        BlendJsonAddString(hairPaths, pa, "positionsSpace",
+                                (ps->flag & ParticleSystem::Flag_GlobalHair) != 0 ? "world" : "hair");
+                    }
                     BlendJsonAddUint(hairPaths, pa, "strandCount", static_cast<unsigned>(strandWithKeys));
                     BlendJsonAddUint(hairPaths, pa, "keyCount", static_cast<unsigned>(totalKeys));
                     rapidjson::Value keyCounts(rapidjson::kArrayType);
+                    rapidjson::Value particleIndices(rapidjson::kArrayType);
+                    rapidjson::Value sizes(rapidjson::kArrayType);
+                    bool allSizes = true;
                     for (size_t pi = 0; pi < ps->particles.size(); ++pi) {
                         const size_t nk = ps->particles[pi].hair.size();
                         if (nk == 0) {
                             continue;
                         }
                         keyCounts.PushBack(static_cast<unsigned>(nk), pa);
+                        particleIndices.PushBack(static_cast<unsigned>(pi), pa);
+                        allSizes = allSizes && ps->particles[pi].hasSize;
+                        if (ps->particles[pi].hasSize) sizes.PushBack(ps->particles[pi].size, pa);
                     }
                     BlendJsonAddMember(hairPaths, pa, "keyCounts", std::move(keyCounts));
+                    BlendJsonAddMember(hairPaths, pa, "particleIndices", std::move(particleIndices));
+                    if (allSizes) {
+                        BlendJsonAddMember(hairPaths, pa, "sizes", std::move(sizes));
+                    }
                     rapidjson::Value positions(rapidjson::kArrayType);
                     bool anyTime = false;
                     bool anyWorld = false;
@@ -8919,6 +8972,26 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                             }
                         }
                         BlendJsonAddMember(hairPaths, pa, "times", std::move(times));
+                    }
+                    bool allWeight = true;
+                    bool allEditflag = true;
+                    for (const ParticleData &pd : ps->particles) {
+                        for (const HairKey &hk : pd.hair) {
+                            allWeight = allWeight && hk.hasWeight;
+                            allEditflag = allEditflag && hk.hasEditflag;
+                        }
+                    }
+                    if (allWeight || allEditflag) {
+                        rapidjson::Value weights(rapidjson::kArrayType);
+                        rapidjson::Value editflags(rapidjson::kArrayType);
+                        for (const ParticleData &pd : ps->particles) {
+                            for (const HairKey &hk : pd.hair) {
+                                if (allWeight) weights.PushBack(hk.weight, pa);
+                                if (allEditflag) editflags.PushBack(hk.editflag, pa);
+                            }
+                        }
+                        if (allWeight) BlendJsonAddMember(hairPaths, pa, "weights", std::move(weights));
+                        if (allEditflag) BlendJsonAddMember(hairPaths, pa, "editflags", std::move(editflags));
                     }
                     // world_co only when every emitted key has SDNA world_co (parallel array).
                     if (anyWorld) {
@@ -9126,81 +9199,86 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                         }
                     }
                     BlendJsonAddMember(settings, pa, "hairPaths", std::move(hairPaths));
-                    // 0al9 / 0al12: ChildParticle meta (fuv/parent/…) when DNA child[] resolves.
-                    // arraysResolved means path key arrays (keyCount + positions[/worldPositions]) —
-                    // ChildParticle DNA has no HairKey paths, so never claim path arraysResolved.
-                    if (!ps->child.empty()) {
-                        size_t childWithFuv = 0;
-                        for (size_t ci = 0; ci < ps->child.size(); ++ci) {
-                            if (ps->child[ci].hasFuv) {
-                                ++childWithFuv;
-                            }
-                        }
-                        if (childWithFuv > 0) {
-                            rapidjson::Value childHair(rapidjson::kObjectType);
-                            BlendJsonAddString(childHair, pa, "source", "ChildParticle");
-                            BlendJsonAddString(childHair, pa, "arraysKind", "childParticleMeta");
-                            BlendJsonAddBool(childHair, pa, "arraysResolved", false);
-                            BlendJsonAddBool(childHair, pa, "pathsResolved", false);
-                            BlendJsonAddUint(childHair, pa, "strandCount",
-                                    static_cast<unsigned>(ps->child.size()));
-                            rapidjson::Value fuv(rapidjson::kArrayType);
-                            for (size_t ci = 0; ci < ps->child.size(); ++ci) {
-                                const ChildParticle &cp = ps->child[ci];
-                                if (cp.hasFuv) {
-                                    fuv.PushBack(cp.fuv[0], pa);
-                                    fuv.PushBack(cp.fuv[1], pa);
-                                    fuv.PushBack(cp.fuv[2], pa);
-                                    fuv.PushBack(cp.fuv[3], pa);
-                                } else {
-                                    fuv.PushBack(0.f, pa);
-                                    fuv.PushBack(0.f, pa);
-                                    fuv.PushBack(0.f, pa);
-                                    fuv.PushBack(0.f, pa);
-                                }
-                            }
-                            BlendJsonAddMember(childHair, pa, "fuv", std::move(fuv));
-                            bool anyChildFace = false;
-                            bool anyChildParent = false;
-                            bool anyChildFoff = false;
-                            for (size_t ci = 0; ci < ps->child.size(); ++ci) {
-                                anyChildFace = anyChildFace || ps->child[ci].hasNum;
-                                anyChildParent = anyChildParent || ps->child[ci].hasParent;
-                                anyChildFoff = anyChildFoff || ps->child[ci].hasFoffset;
-                            }
-                            if (anyChildFace) {
-                                rapidjson::Value birthFace(rapidjson::kArrayType);
-                                for (size_t ci = 0; ci < ps->child.size(); ++ci) {
-                                    birthFace.PushBack(ps->child[ci].hasNum ? ps->child[ci].num : -1, pa);
-                                }
-                                BlendJsonAddMember(childHair, pa, "birthFace", std::move(birthFace));
-                            }
-                            if (anyChildParent) {
-                                rapidjson::Value parent(rapidjson::kArrayType);
-                                for (size_t ci = 0; ci < ps->child.size(); ++ci) {
-                                    parent.PushBack(ps->child[ci].hasParent ? ps->child[ci].parent : -1, pa);
-                                }
-                                BlendJsonAddMember(childHair, pa, "parent", std::move(parent));
-                            }
-                            if (anyChildFoff) {
-                                rapidjson::Value foffset(rapidjson::kArrayType);
-                                for (size_t ci = 0; ci < ps->child.size(); ++ci) {
-                                    foffset.PushBack(ps->child[ci].hasFoffset ? ps->child[ci].foffset : 0.f, pa);
-                                }
-                                BlendJsonAddMember(childHair, pa, "foffset", std::move(foffset));
-                            }
-                            BlendJsonAddMember(settings, pa, "childHairPaths", std::move(childHair));
-                            conv.skippedCategories.push_back(
-                                    std::string("BLEND_C14_child_paths_unresolved:") +
-                                    (objName ? objName : "?") + "/" + (psName ? psName : "?"));
-                        }
-                    }
                 } else if (p.type == ParticleSettings::Type_Hair) {
-                    // Honesty: hair typed but no HairKey DATA in file (runtime/pathcache only).
                     BlendJsonAddBool(settings, pa, "hairPathsResolved", false);
                     conv.skippedCategories.push_back(
                             std::string("BLEND_C14_hair_paths_unresolved:") +
                             (objName ? objName : "?") + "/" + (psName ? psName : "?"));
+                }
+                // ChildParticle metadata can exist even without parent HairKey arrays.
+                if (!ps->child.empty()) {
+                    size_t childWithFuv = 0;
+                    for (size_t ci = 0; ci < ps->child.size(); ++ci) {
+                        if (ps->child[ci].hasFuv) {
+                            ++childWithFuv;
+                        }
+                    }
+                    {
+                        rapidjson::Value childHair(rapidjson::kObjectType);
+                        BlendJsonAddString(childHair, pa, "source", "ChildParticle");
+                        BlendJsonAddString(childHair, pa, "arraysKind", "childParticleMeta");
+                        BlendJsonAddBool(childHair, pa, "arraysResolved", false);
+                        BlendJsonAddBool(childHair, pa, "pathsResolved", false);
+                        BlendJsonAddUint(childHair, pa, "strandCount",
+                                static_cast<unsigned>(ps->child.size()));
+                        if (childWithFuv == ps->child.size()) {
+                            rapidjson::Value fuv(rapidjson::kArrayType);
+                            for (const ChildParticle &cp : ps->child) {
+                                fuv.PushBack(cp.fuv[0], pa);
+                                fuv.PushBack(cp.fuv[1], pa);
+                                fuv.PushBack(cp.fuv[2], pa);
+                                fuv.PushBack(cp.fuv[3], pa);
+                            }
+                            BlendJsonAddMember(childHair, pa, "fuv", std::move(fuv));
+                        }
+                        bool anyChildFace = false;
+                        bool anyChildParent = false;
+                        bool anyChildFoff = false;
+                        for (size_t ci = 0; ci < ps->child.size(); ++ci) {
+                            anyChildFace = anyChildFace || ps->child[ci].hasNum;
+                            anyChildParent = anyChildParent || ps->child[ci].hasParent;
+                            anyChildFoff = anyChildFoff || ps->child[ci].hasFoffset;
+                        }
+                        if (anyChildFace) {
+                            rapidjson::Value birthFace(rapidjson::kArrayType);
+                            for (size_t ci = 0; ci < ps->child.size(); ++ci) {
+                                birthFace.PushBack(ps->child[ci].hasNum ? ps->child[ci].num : -1, pa);
+                            }
+                            BlendJsonAddMember(childHair, pa, "birthFace", std::move(birthFace));
+                        }
+                        if (anyChildParent) {
+                            rapidjson::Value parent(rapidjson::kArrayType);
+                            for (size_t ci = 0; ci < ps->child.size(); ++ci) {
+                                parent.PushBack(ps->child[ci].hasParent ? ps->child[ci].parent : -1, pa);
+                            }
+                            BlendJsonAddMember(childHair, pa, "parent", std::move(parent));
+                        }
+                        const bool hasPa = ps->child.front().hasPa;
+                        const bool hasW = ps->child.front().hasW;
+                        if (hasPa || hasW) {
+                            rapidjson::Value indices(rapidjson::kArrayType);
+                            rapidjson::Value weights(rapidjson::kArrayType);
+                            for (const ChildParticle &cp : ps->child) {
+                                for (size_t j = 0; j < 4; ++j) {
+                                    if (hasPa) indices.PushBack(cp.pa[j], pa);
+                                    if (hasW) weights.PushBack(cp.w[j], pa);
+                                }
+                            }
+                            if (hasPa) BlendJsonAddMember(childHair, pa, "pa", std::move(indices));
+                            if (hasW) BlendJsonAddMember(childHair, pa, "w", std::move(weights));
+                        }
+                        if (anyChildFoff) {
+                            rapidjson::Value foffset(rapidjson::kArrayType);
+                            for (size_t ci = 0; ci < ps->child.size(); ++ci) {
+                                foffset.PushBack(ps->child[ci].hasFoffset ? ps->child[ci].foffset : 0.f, pa);
+                            }
+                            BlendJsonAddMember(childHair, pa, "foffset", std::move(foffset));
+                        }
+                        BlendJsonAddMember(settings, pa, "childHairPaths", std::move(childHair));
+                        conv.skippedCategories.push_back(
+                                std::string("BLEND_C14_child_paths_unresolved:") +
+                                (objName ? objName : "?") + "/" + (psName ? psName : "?"));
+                    }
                 }
             }
             if (p.id.name[0] != '\0') {
@@ -9453,10 +9531,10 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                     pi.prototypeCounts.push_back(1);
                     pi.prototypeIndices.push_back(0);
                 }
-                // Instance arrays: DNA ParticleData only (no mesh_face_eval invent).
-                // Empty particles[] + FACE emit = Depsgraph runtime; Host uses PointCache
-                // path Presence when baked (same form as MDD mesh_cache: cachePath).
-                if (!ps->particles.empty()) {
+                // Hair instances need the evaluated path transform, not ParticleData.state.
+                // Non-hair particle states are stored in world space.
+                pi.needsHairPathEvaluation = p.type == ParticleSettings::Type_Hair && !ps->particles.empty();
+                if (p.type != ParticleSettings::Type_Hair && !ps->particles.empty()) {
                     const size_t n = ps->particles.size();
                     pi.positions.reserve(n * 3);
                     pi.orients.reserve(n * 4);
@@ -9479,9 +9557,7 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                     }
                     pi.arraysResolved = true;
                     pi.arraysSource = "dna_particles";
-                    // Host 0ai: DNA ParticleData.co / size are emitter-local (pre parent scale).
-                    pi.positionsSpace = "emitterLocal";
-                    pi.scalesSpace = "emitterLocal";
+                    pi.positionsSpace = "world";
                 }
                 // DNA PointCache: Presence like BLEND_mesh_cache (path + meta; no .bphys decode).
                 {
@@ -11464,18 +11540,12 @@ static void BlendBuildDnaDump(ConversionData &conv, const Scene &scene) {
     auto &a = doc.GetAllocator();
     rapidjson::Value ids(rapidjson::kObjectType);
 
-    static const std::set<std::string> kObjFields = { "adt", "pose", "rigidbody_object",
+    static const std::set<std::string> kObjFields = { "id", "adt", "pose", "rigidbody_object",
         "rigidbody_constraint", "soft", "pd", "particlesystem", "modifiers", "type", "data",
         "defbase", "parent", "parentinv", "parsubstr", "partype", "obmat", "loc", "dloc", "scale", "dscale",
         "rot", "drot", "quat", "dquat", "rotAxis", "drotAxis", "rotAngle", "drotAngle", "rotmode" };
-    static const std::set<std::string> kObjMods = { "ArmatureModifierData", "HookModifierData",
-        "ClothModifierData", "SoftbodyModifierData", "FluidModifierData", "CollisionModifierData",
-        "ParticleSystemModifierData", "DynamicPaintModifierData", "SmokeModifierData",
-        "FluidsimModifierData", "SubsurfModifierData", "MirrorModifierData", "ExplodeModifierData",
-        "MeshCacheModifierData", "MeshSeqCacheModifierData", "WeightedNormalModifierData",
-        "NormalEditModifierData", "BevelModifierData" };
-    static const std::set<std::string> kSceneFields = { "adt", "r", "physics_settings", "rigidbody_world" };
-    static const std::set<std::string> kAdtOnly = { "adt" };
+    static const std::set<std::string> kSceneFields = { "id", "adt", "r", "physics_settings", "rigidbody_world" };
+    static const std::set<std::string> kAdtOnly = { "id", "adt" };
 
     const auto t0 = std::chrono::steady_clock::now();
     BlendDnaDumper dumper(conv.db);
@@ -11509,7 +11579,7 @@ static void BlendBuildDnaDump(ConversionData &conv, const Scene &scene) {
         rapidjson::Value v;
         try {
             if (code == "OB") {
-                v = dumper.DumpIdBlock(b, &kObjFields, a, "modifiers", &kObjMods);
+                v = dumper.DumpIdBlock(b, &kObjFields, a);
                 const std::string dataCode = dumper.IdCodeOfPointerField(b, "*data");
                 if (v.IsObject() && !dataCode.empty()) {
                     v.AddMember("dataType", rapidjson::Value(dataCode.c_str(), a), a);
@@ -11518,7 +11588,7 @@ static void BlendBuildDnaDump(ConversionData &conv, const Scene &scene) {
                 v = dumper.DumpIdBlock(b, &kSceneFields, a);
             } else if (code == "AC" || code == "AR" || code == "KE" || code == "PA" || code == "MB" || code == "MA" || code == "TE") {
                 v = dumper.DumpIdBlock(b, nullptr, a);
-            } else if (st.Get("*adt") != nullptr) {
+            } else if (st.Get("id") != nullptr) {
                 v = dumper.DumpIdBlock(b, &kAdtOnly, a);
             } else {
                 continue;
@@ -12214,6 +12284,10 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
                     if (!inst.positionsSpace.empty()) {
                         BlendJsonAddString(node, pha, "positionsSpace", inst.positionsSpace);
                     }
+                    if (inst.arraysSource == "dna_particles" && inst.part_type != ParticleSettings::Type_Hair) {
+                        BlendJsonAddString(node, pha, "orientsSpace", "world");
+                        BlendJsonAddString(node, pha, "scalesMeaning", "particle_size");
+                    }
                     if (!inst.scalesSpace.empty()) {
                         BlendJsonAddString(node, pha, "scalesSpace", inst.scalesSpace);
                     }
@@ -12228,18 +12302,23 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
                     anyUnresolvedArrays = true;
                     rapidjson::Value hostEval(rapidjson::kObjectType);
                     BlendJsonAddString(hostEval, pha, "arraysOwner", "host");
-                    BlendJsonAddString(hostEval, pha, "recipe", "face_area_seed_v1");
-                    BlendJsonAddString(hostEval, pha, "positionsSpace", "emitterLocal");
-                    BlendJsonAddString(hostEval, pha, "scalesSpace", "emitterLocal");
-                    BlendJsonAddString(hostEval, pha, "scalesProxy", "size_times_hair_length");
-                    BlendJsonAddString(hostEval, pha, "scalesBlender", "size_times_pathcache_len");
-                    BlendJsonAddString(hostEval, pha, "orientsProxy", "face_normal_quat");
-                    BlendJsonAddString(hostEval, pha, "orientsBlender", "pathcache_pamat");
-                    BlendJsonAddString(hostEval, pha, "rngNote",
-                            "Assimp HashU32 interim; Blender psys_frand(seed,index) tables");
-                    BlendJsonAddString(hostEval, pha, "protoPick", "index_mod_count_unless_drawRandGr");
-                    if (inst.from == 1) {
-                        BlendJsonAddString(hostEval, pha, "emitFrom", "face");
+                    if (inst.needsHairPathEvaluation) {
+                        BlendJsonAddString(hostEval, pha, "recipe", "hair_path_v1");
+                        BlendJsonAddString(hostEval, pha, "input", "BLEND_physics_particles.settings.hairPaths");
+                    } else {
+                        BlendJsonAddString(hostEval, pha, "recipe", "face_area_seed_v1");
+                        BlendJsonAddString(hostEval, pha, "positionsSpace", "emitterLocal");
+                        BlendJsonAddString(hostEval, pha, "scalesSpace", "emitterLocal");
+                        BlendJsonAddString(hostEval, pha, "scalesProxy", "size_times_hair_length");
+                        BlendJsonAddString(hostEval, pha, "scalesBlender", "size_times_pathcache_len");
+                        BlendJsonAddString(hostEval, pha, "orientsProxy", "face_normal_quat");
+                        BlendJsonAddString(hostEval, pha, "orientsBlender", "pathcache_pamat");
+                        BlendJsonAddString(hostEval, pha, "rngNote",
+                                "Assimp HashU32 interim; Blender psys_frand(seed,index) tables");
+                        BlendJsonAddString(hostEval, pha, "protoPick", "index_mod_count_unless_drawRandGr");
+                        if (inst.from == 1) {
+                            BlendJsonAddString(hostEval, pha, "emitFrom", "face");
+                        }
                     }
                     BlendJsonAddMember(node, pha, "hostEval", std::move(hostEval));
                 }

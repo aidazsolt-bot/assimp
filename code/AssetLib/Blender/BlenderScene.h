@@ -1940,7 +1940,8 @@ struct IDProperty final : ElemBase {
     enum ArraySubtype {
         Array_Int = 1,
         Array_Float = 2,
-        Array_Double = 8
+        Array_Double = 8,
+        Array_Boolean = 10
     };
 
     std::shared_ptr<ElemBase> next WARN;
@@ -1951,11 +1952,14 @@ struct IDProperty final : ElemBase {
     IDPropertyData data WARN;
     /** Decoded Presence (filled in Convert from data.pointer / data.val). */
     std::vector<float> floatArray WARN;
+    std::vector<double> doubleArray WARN;
     std::vector<int> intArray WARN;
     std::string str WARN;
+    bool hasString WARN;
+    bool hasArray WARN;
 
     IDProperty() :
-            type(0), subtype(0), len(0) {
+            type(0), subtype(0), len(0), hasString(false), hasArray(false) {
         name[0] = '\0';
     }
 };
@@ -1994,11 +1998,14 @@ struct HairKey final : ElemBase {
     float co[3] WARN;
     float time WARN;
     float weight WARN;
+    short editflag WARN;
     float world_co[3] WARN;
+    bool hasWeight WARN;
+    bool hasEditflag WARN;
     bool hasWorldCo WARN;
 
     HairKey() :
-            time(0.f), weight(1.f), hasWorldCo(false) {
+            time(0.f), weight(1.f), editflag(0), hasWeight(false), hasEditflag(false), hasWorldCo(false) {
         co[0] = co[1] = co[2] = 0.f;
         world_co[0] = world_co[1] = world_co[2] = 0.f;
     }
@@ -2021,6 +2028,7 @@ struct ParticleData final : ElemBase {
 
     ParticleKey state WARN;
     float size WARN;
+    bool hasSize WARN;
     /** Hair path keys (Presence: only when *hair DATA block resolves). */
     vector<HairKey> hair WARN;
     int totkey WARN;
@@ -2045,6 +2053,7 @@ struct ParticleData final : ElemBase {
 
     ParticleData() :
             size(0.f),
+            hasSize(false),
             totkey(0),
             hasTotkey(false),
             num(0),
@@ -2072,6 +2081,8 @@ struct ChildParticle final : ElemBase {
     float foffset WARN;
     bool hasNum WARN;
     bool hasParent WARN;
+    bool hasPa WARN;
+    bool hasW WARN;
     bool hasFuv WARN;
     bool hasFoffset WARN;
 
@@ -2081,6 +2092,8 @@ struct ChildParticle final : ElemBase {
             foffset(0.f),
             hasNum(false),
             hasParent(false),
+            hasPa(false),
+            hasW(false),
             hasFuv(false),
             hasFoffset(false) {
         pa[0] = pa[1] = pa[2] = pa[3] = 0;
@@ -2502,6 +2515,9 @@ struct PointCache final : ElemBase {
 
 /** Subset of DNA ParticleSystem (Object.particlesystem ListBase). */
 struct ParticleSystem final : ElemBase {
+    enum Flag {
+        Flag_GlobalHair = 1 << 1
+    };
     /** DNA eParticleSystem_Vgroup indices into vgroup[] (PSYS_TOT_VG=13). */
     enum VGroupSlot {
         VG_Density = 0,
@@ -2533,6 +2549,7 @@ struct ParticleSystem final : ElemBase {
     int seed WARN;
     int totpart WARN;
     int totchild WARN;
+    int flag WARN;
     /**
      * DNA ParticleSystem.vgroup[PSYS_TOT_VG]: 0=disabled, 1-based index into
      * Object.defbase / Mesh.vertex_group_names. Presence: emit names when >0.
@@ -2543,6 +2560,7 @@ struct ParticleSystem final : ElemBase {
     bool hasVgroup WARN;
     bool hasVgNeg WARN;
     bool hasTotchild WARN;
+    bool hasFlag WARN;
     bool hasSeed WARN;
     bool hasPointcache WARN;
     bool hasPtcaches WARN;
@@ -2551,10 +2569,12 @@ struct ParticleSystem final : ElemBase {
             seed(0),
             totpart(0),
             totchild(0),
+            flag(0),
             vg_neg(0),
             hasVgroup(false),
             hasVgNeg(false),
             hasTotchild(false),
+            hasFlag(false),
             hasSeed(false),
             hasPointcache(false),
             hasPtcaches(false) {

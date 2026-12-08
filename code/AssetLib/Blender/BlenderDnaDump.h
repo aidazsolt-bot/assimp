@@ -1,9 +1,9 @@
 /** @file BlenderDnaDump.h
  *  Generic SDNA-reflective JSON dump of DNA struct instances (write path only).
  *
- *  Walks the *file's* SDNA field list, so every field the .blend actually carries is emitted
- *  (policy: every implemented DNA type parses and emits all its fields). Fields missing from
- *  the file's SDNA are simply absent. Skipped on purpose: `next`/`prev`/`last` links (lists are
+ *  Walks the *file's* SDNA field list; fields missing from the file's SDNA are absent.
+ *  Selected fields and traversal limits mean this is not a complete DNA archive; `_truncated`
+ *  marks roots affected by a traversal limit. Skipped on purpose: `next`/`prev`/`last` links (lists are
  *  emitted as arrays), `_pad*` members, runtime/cache pointers, function pointers, and truly
  *  untyped `void *` data. Constraint and F-Curve modifier data are resolved from type codes.
  *
@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -88,11 +89,13 @@ public:
             const std::set<std::string> *listFilter = nullptr) {
         mVisited.clear();
         mBudget = kMaxNodes;
+        mTruncated = false;
         mListFilterField = listFilterField;
         mListFilter = listFilter;
         const Pointer prevScope = mDb.active_id_scope;
         mDb.active_id_scope = b.address;
         rapidjson::Value v = DumpStruct(mDb.dna[b.dna_index], b.start, 0, a, only);
+        if (mTruncated) v.AddMember("_truncated", true, a);
         mDb.active_id_scope = prevScope;
         mListFilterField = nullptr;
         mListFilter = nullptr;
@@ -146,10 +149,12 @@ public:
         }
         mVisited.clear();
         mBudget = kMaxNodes;
+        mTruncated = false;
         mListFilterField = nullptr;
         mListFilter = nullptr;
         const StreamReaderAny::pos oldPos = mDb.reader->GetCurrentPos();
         rapidjson::Value v = DumpStruct(*st, blk->start + static_cast<size_t>(addr - blk->address.val), 0, a, nullptr);
+        if (mTruncated) v.AddMember("_truncated", true, a);
         mDb.reader->SetCurrentPos(oldPos);
         mDb.active_id_scope = prevScope;
         return v;
@@ -167,10 +172,12 @@ public:
         mDb.active_id_scope.val = scope;
         mVisited.clear();
         mBudget = kMaxNodes;
+        mTruncated = false;
         mListFilterField = nullptr;
         mListFilter = nullptr;
         const StreamReaderAny::pos oldPos = mDb.reader->GetCurrentPos();
         rapidjson::Value v = DumpStruct(*st, pos, 0, a, only);
+        if (mTruncated) v.AddMember("_truncated", true, a);
         mDb.reader->SetCurrentPos(oldPos);
         mDb.active_id_scope = prevScope;
         return v;
@@ -344,8 +351,26 @@ private:
     const FileDatabase &mDb;
     std::unordered_set<uint64_t> mVisited;
     size_t mBudget = kMaxNodes;
+    bool mTruncated = false;
+    bool mUnboundedArrayDump = false;
     const char *mListFilterField = nullptr;
     const std::set<std::string> *mListFilter = nullptr;
+
+    struct ScopedArrayBudget {
+        size_t &budget;
+        bool &active;
+        const size_t savedBudget;
+        const bool savedActive;
+        ScopedArrayBudget(size_t &budget, bool &active) :
+                budget(budget), active(active), savedBudget(budget), savedActive(active) {
+            budget = std::numeric_limits<size_t>::max();
+            active = true;
+        }
+        ~ScopedArrayBudget() {
+            budget = savedBudget;
+            active = savedActive;
+        }
+    };
 
     static bool IsSkipped(const std::string &n) {
         static const std::set<std::string> kSkip = {
@@ -480,10 +505,12 @@ private:
     rapidjson::Value DumpScalarArray(const std::string &type, size_t elemSize, size_t pos, size_t count,
             Alloc &a, bool &truncated) {
         rapidjson::Value arr(rapidjson::kArrayType);
-        if (count > kMaxScalarArray) {
+        if (!mUnboundedArrayDump && count > kMaxScalarArray) {
             count = kMaxScalarArray;
             truncated = true;
+            mTruncated = true;
         }
+        if (count > mBudget) mTruncated = true;
         for (size_t i = 0; i < count && mBudget > 0; ++i, --mBudget) {
             arr.PushBack(ReadScalar(type, elemSize, pos + i * elemSize, a), a);
         }
@@ -502,9 +529,11 @@ private:
                 return DumpStruct(*st, pos, depth + 1, a, nullptr);
             }
             rapidjson::Value arr(rapidjson::kArrayType);
-            for (size_t i = 0; i < total && mBudget > 0; ++i) {
+            size_t i = 0;
+            for (; i < total && mBudget > 0; ++i) {
                 arr.PushBack(DumpStruct(*st, pos + i * st->size, depth + 1, a, nullptr), a);
             }
+            if (i < total) mTruncated = true;
             return arr;
         }
         const size_t elemSize = total ? f.size / total : f.size;
@@ -580,6 +609,7 @@ private:
             }
             cur = ReadPtr(nextBase + nf->offset);
         }
+        if (cur != 0 && (guard > 200000 || mBudget == 0)) mTruncated = true;
         return arr;
     }
 
@@ -587,7 +617,16 @@ private:
     rapidjson::Value DumpPointer(const Structure &owner, const Field &f, const std::string &cname,
             int stars, uint64_t ptr, int depth, Alloc &a, size_t ownerPos, bool forceSingle = false) {
         rapidjson::Value none;
-        if (ptr == 0 || depth > kMaxDepth || mBudget == 0) {
+        if (ptr == 0) {
+            return none;
+        }
+        if (!mUnboundedArrayDump && owner.name == "ParticleSystem" && cname == "particles" &&
+                f.type == "ParticleData" && stars == 1) {
+            ScopedArrayBudget particleBudget(mBudget, mUnboundedArrayDump);
+            return DumpPointer(owner, f, cname, stars, ptr, depth, a, ownerPos, forceSingle);
+        }
+        if (depth > kMaxDepth || mBudget == 0) {
+            mTruncated = true;
             return none;
         }
         if ((owner.name == "bConstraint" || owner.name == "FModifier") &&
@@ -637,8 +676,10 @@ private:
 
         if (stars >= 2) {
             rapidjson::Value arr(rapidjson::kArrayType);
-            const size_t n = std::min<size_t>(avail / PtrSize(), kMaxScalarArray);
-            for (size_t i = 0; i < n && mBudget > 0; ++i) {
+            const size_t n = mUnboundedArrayDump ? avail / PtrSize() : std::min<size_t>(avail / PtrSize(), kMaxScalarArray);
+            if (n < avail / PtrSize()) mTruncated = true;
+            size_t i = 0;
+            for (; i < n && mBudget > 0; ++i) {
                 const uint64_t p = ReadPtr(blk->start + off + i * PtrSize());
                 Field sub = f;
                 rapidjson::Value v = DumpPointer(owner, sub, std::string(), 1, p, depth + 1, a, ownerPos);
@@ -646,6 +687,7 @@ private:
                     arr.PushBack(v, a);
                 }
             }
+            if (i < n) mTruncated = true;
             return arr;
         }
 
@@ -696,9 +738,13 @@ private:
         }
         const size_t count = avail / use.size;
         rapidjson::Value arr(rapidjson::kArrayType);
-        const bool asArray = !forceSingle && (count > 1 || IsForceArray(owner.name, cname));
-        const size_t n = std::min<size_t>(asArray ? count : 1, kMaxScalarArray);
-        for (size_t i = 0; i < n && mBudget > 0; ++i) {
+        const bool singleBoid = owner.name == "ParticleData" && cname == "boid";
+        const bool asArray = !forceSingle && !singleBoid && (count > 1 || IsForceArray(owner.name, cname));
+        const size_t total = asArray ? count : 1;
+        const size_t n = mUnboundedArrayDump ? total : std::min<size_t>(total, kMaxScalarArray);
+        if (asArray && n < count) mTruncated = true;
+        size_t i = 0;
+        for (; i < n && mBudget > 0; ++i) {
             const uint64_t key = ptr + i * use.size;
             if (!mVisited.insert(key).second) {
                 continue; // cycle: this pointee is already being dumped higher up
@@ -713,16 +759,140 @@ private:
             }
             arr.PushBack(v, a);
         }
+        if (i < n) mTruncated = true;
         return asArray ? std::move(arr) : std::move(none);
+    }
+
+    void AddIdPropertyValue(const Structure &s, size_t pos, int depth, rapidjson::Value &o, Alloc &a) {
+        const Field *typeField = s.Get("type");
+        const Field *subtypeField = s.Get("subtype");
+        const Field *lenField = s.Get("len");
+        const Field *dataField = s.Get("data");
+        const Structure *dataStruct = dataField != nullptr ? RealStruct(*dataField) : nullptr;
+        if (typeField == nullptr || dataStruct == nullptr) return;
+        rapidjson::Value rawType = ReadScalar(typeField->type, typeField->size, pos + typeField->offset, a);
+        if (!rawType.IsInt()) return;
+        const int type = rawType.GetInt();
+        const Field *valField = dataStruct->Get("val");
+        if ((type == 1 || type == 2 || type == 8 || type == 10) && valField != nullptr) {
+            const Field *val2 = dataStruct->Get("val2");
+            if (valField->size != 4 || (type == 8 && (val2 == nullptr || val2->offset != valField->offset + 4))) return;
+            rapidjson::Value value = ReadScalar(type == 8 ? "double" : type == 2 ? "float" :
+                                                                                   "int",
+                    type == 8 ? 8 : 4, pos + dataField->offset + valField->offset, a);
+            o.AddMember("value", value, a);
+            return;
+        }
+        if (type != 0 && type != 5 && type != 7 && type != 9) return;
+        const Field *pointerField = dataStruct->Get("*pointer");
+        if (pointerField == nullptr) return;
+        const uint64_t ptr = ReadPtr(pos + dataField->offset + pointerField->offset);
+        if (ptr == 0) return;
+        const FileBlockHead *blk = Locate(ptr);
+        if (blk == nullptr) {
+            o.AddMember("valueStatus", rapidjson::Value("unresolved", a), a);
+            return;
+        }
+        if (type == 7) {
+            if (IsIdBlock(*blk)) {
+                const std::string name = ReadIdName(*blk, static_cast<size_t>(ptr - blk->address.val));
+                if (!name.empty()) {
+                    o.AddMember("value", rapidjson::Value(name.c_str(), static_cast<rapidjson::SizeType>(name.size()), a), a);
+                    o.AddMember("valueIdType", rapidjson::Value(blk->id.substr(0, 2).c_str(), a), a);
+                    return;
+                }
+            }
+            o.AddMember("valueStatus", rapidjson::Value("unresolved", a), a);
+            return;
+        }
+        if (lenField == nullptr || subtypeField == nullptr) return;
+        rapidjson::Value rawLen = ReadScalar(lenField->type, lenField->size, pos + lenField->offset, a);
+        rapidjson::Value rawSubtype = ReadScalar(subtypeField->type, subtypeField->size, pos + subtypeField->offset, a);
+        if (!rawLen.IsInt() || rawLen.GetInt() < 0 || !rawSubtype.IsInt()) return;
+        const size_t count = static_cast<size_t>(rawLen.GetInt());
+        const int subtype = rawSubtype.GetInt();
+        const size_t off = static_cast<size_t>(ptr - blk->address.val);
+        const size_t avail = blk->size - off;
+        const size_t start = blk->start + off;
+        ScopedArrayBudget budget(mBudget, mUnboundedArrayDump);
+        if (type == 0 && count <= avail) {
+            if (subtype == 1) {
+                bool truncated = false;
+                rapidjson::Value value = DumpScalarArray("uchar", 1, start, count, a, truncated);
+                o.AddMember("value", value, a);
+            } else if (subtype == 0) {
+                std::string text;
+                text.reserve(count);
+                mDb.reader->SetCurrentPos(start);
+                for (size_t i = 0; i < count; ++i)
+                    text.push_back(static_cast<char>(mDb.reader->GetU1()));
+                if (!text.empty() && text.back() == '\0') text.pop_back();
+                o.AddMember("value", rapidjson::Value(text.data(), static_cast<rapidjson::SizeType>(text.size()), a), a);
+            } else {
+                o.AddMember("valueStatus", rapidjson::Value("unsupportedSubtype", a), a);
+            }
+            return;
+        }
+        if (type == 5 && (subtype == 1 || subtype == 2 || subtype == 8 || subtype == 10)) {
+            const size_t width = subtype == 8 ? 8 : subtype == 10 ? 1 :
+                                                                    4;
+            if (count <= avail / width) {
+                bool truncated = false;
+                rapidjson::Value value = DumpScalarArray(subtype == 8 ? "double" : subtype == 2 ? "float" :
+                                                                           subtype == 10        ? "char" :
+                                                                                                  "int",
+                        width, start, count, a, truncated);
+                o.AddMember("value", value, a);
+                return;
+            }
+        } else if (type == 9 || (type == 5 && subtype == 6)) {
+            const Structure *property = mDb.dna.Get("IDProperty");
+            const size_t width = type == 9 && property != nullptr ? property->size : PtrSize();
+            if (property != nullptr && width != 0 && count <= avail / width) {
+                rapidjson::Value values(rapidjson::kArrayType);
+                bool unresolved = false;
+                for (size_t i = 0; i < count; ++i) {
+                    const uint64_t childPtr = type == 9 ? ptr + i * width : ReadPtr(start + i * width);
+                    if (childPtr == 0) {
+                        values.PushBack(rapidjson::Value(), a);
+                        continue;
+                    }
+                    const FileBlockHead *child = Locate(childPtr);
+                    if (child == nullptr || childPtr - child->address.val > child->size ||
+                            property->size > child->size - static_cast<size_t>(childPtr - child->address.val) ||
+                            !mVisited.insert(childPtr).second) {
+                        values.PushBack(rapidjson::Value(), a);
+                        unresolved = true;
+                        continue;
+                    }
+                    rapidjson::Value value = DumpStruct(*property,
+                            child->start + static_cast<size_t>(childPtr - child->address.val), depth + 1, a, nullptr);
+                    mVisited.erase(childPtr);
+                    values.PushBack(value, a);
+                }
+                o.AddMember("value", values, a);
+                if (unresolved) o.AddMember("valueStatus", rapidjson::Value("unresolved", a), a);
+                return;
+            }
+        } else if (type == 5) {
+            o.AddMember("valueStatus", rapidjson::Value("unsupportedSubtype", a), a);
+            return;
+        }
+        o.AddMember("valueStatus", rapidjson::Value("unresolved", a), a);
     }
 
     rapidjson::Value DumpStruct(const Structure &s, size_t pos, int depth, Alloc &a,
             const std::set<std::string> *only) {
         rapidjson::Value o(rapidjson::kObjectType);
         if (depth > kMaxDepth) {
+            mTruncated = true;
             return o;
         }
         for (const Field &f : s.fields) {
+            if (mBudget == 0) {
+                mTruncated = true;
+                break;
+            }
             std::string cname = f.name;
             size_t stars = 0;
             while (stars < cname.size() && cname[stars] == '*') {
@@ -735,7 +905,9 @@ private:
             if (only != nullptr && !only->count(cname)) {
                 continue;
             }
-            if (IsSkipped(cname) && (only == nullptr || !only->count(cname))) {
+            const bool idPropertyPointer = stars == 1 && f.type == "IDProperty" &&
+                                           (cname == "properties" || cname == "system_properties");
+            if (IsSkipped(cname) && !idPropertyPointer && (only == nullptr || !only->count(cname))) {
                 continue;
             }
             rapidjson::Value v;
@@ -761,6 +933,10 @@ private:
                 v = DumpEmbedded(f, pos + f.offset, depth, a, filterList);
             }
             if (v.IsNull()) {
+                if (s.name == "ParticleSystem" && cname == "clmd" && stars == 1) {
+                    o.AddMember("clmdStatus",
+                            rapidjson::Value(ReadPtr(pos + f.offset) == 0 ? "null" : "unresolved", a), a);
+                }
                 if ((s.name == "bConstraint" || s.name == "FModifier") && cname == "data") {
                     o.AddMember(rapidjson::Value(cname.c_str(), a), rapidjson::Value(), a);
                     const bool nullPointer = ReadPtr(pos + f.offset) == 0;
@@ -775,12 +951,17 @@ private:
                                              v["unresolvedType"].IsBool() &&
                                              v["unresolvedType"].GetBool();
             o.AddMember(rapidjson::Value(cname.c_str(), a), v, a);
+            if (s.name == "ParticleSystem" && cname == "clmd" && stars == 1) {
+                o.AddMember("clmdStatus", rapidjson::Value("resolved", a), a);
+            }
             if (typedData) {
                 o.AddMember("dataStatus",
                         rapidjson::Value(unresolvedTypedData ? "unresolved" : "resolved", a), a);
             }
         }
-        if (s.name == "bConstraint") {
+        if (s.name == "IDProperty") {
+            AddIdPropertyValue(s, pos, depth, o, a);
+        } else if (s.name == "bConstraint") {
             const Field *flag = s.Get("flag");
             if (flag != nullptr) {
                 rapidjson::Value rawFlag = ReadScalar(flag->type, flag->size, pos + flag->offset, a);

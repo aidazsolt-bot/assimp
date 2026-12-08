@@ -1968,59 +1968,81 @@ void Structure::Convert<IDProperty>(
     ReadField<ErrorPolicy_Igno>(dest.len, "len", db);
     ReadField<ErrorPolicy_Igno>(dest.data, "data", db);
     dest.floatArray.clear();
+    dest.doubleArray.clear();
     dest.intArray.clear();
     dest.str.clear();
+    dest.hasString = false;
+    dest.hasArray = false;
 
     const Pointer &ptrval = dest.data.pointer;
-    if (dest.type == IDProperty::Type_String && ptrval.val != 0) {
+    if (dest.type == IDProperty::Type_Array && dest.len == 0 &&
+            (dest.subtype == IDProperty::Array_Float || dest.subtype == IDProperty::Array_Int ||
+                    dest.subtype == IDProperty::Array_Double || dest.subtype == IDProperty::Array_Boolean)) {
+        dest.hasArray = true;
+    }
+    if (dest.type == IDProperty::Type_String && ptrval.val != 0 && dest.len >= 0) {
+        const StreamReaderAny::pos pold = db.reader->GetCurrentPos();
         try {
             const FileBlockHead *block = LocateFileBlockForAddress(ptrval, db);
-            if (block) {
-                const StreamReaderAny::pos pold = db.reader->GetCurrentPos();
+            const size_t count = static_cast<size_t>(dest.len);
+            if (block && ptrval.val - block->address.val <= block->size &&
+                    count <= block->size - static_cast<size_t>(ptrval.val - block->address.val)) {
                 db.reader->SetCurrentPos(block->start + static_cast<size_t>(ptrval.val - block->address.val));
-                for (;;) {
-                    const char c = static_cast<char>(db.reader->GetI1());
-                    if (c == '\0') {
-                        break;
-                    }
-                    dest.str.push_back(c);
-                    if (dest.str.size() > 1024) {
-                        break;
-                    }
+                dest.str.resize(count);
+                for (size_t i = 0; i < count; ++i) {
+                    dest.str[i] = static_cast<char>(db.reader->GetU1());
                 }
-                db.reader->SetCurrentPos(pold);
+                if (dest.subtype == 0 && !dest.str.empty() && dest.str.back() == '\0') dest.str.pop_back();
+                dest.hasString = true;
             }
         } catch (const Error &) {
             dest.str.clear();
+            dest.hasString = false;
         }
+        db.reader->SetCurrentPos(pold);
     } else if (dest.type == IDProperty::Type_Array && ptrval.val != 0 && dest.len > 0) {
+        const StreamReaderAny::pos pold = db.reader->GetCurrentPos();
         try {
             const FileBlockHead *block = LocateFileBlockForAddress(ptrval, db);
-            if (block) {
-                const StreamReaderAny::pos pold = db.reader->GetCurrentPos();
+            const size_t width = dest.subtype == IDProperty::Array_Double  ? 8 :
+                                 dest.subtype == IDProperty::Array_Boolean ? 1 :
+                                                                             4;
+            if (block && ptrval.val - block->address.val <= block->size &&
+                    static_cast<size_t>(dest.len) <= (block->size - static_cast<size_t>(ptrval.val - block->address.val)) / width) {
                 db.reader->SetCurrentPos(block->start + static_cast<size_t>(ptrval.val - block->address.val));
                 if (dest.subtype == IDProperty::Array_Float) {
                     dest.floatArray.resize(static_cast<size_t>(dest.len));
                     for (int i = 0; i < dest.len; ++i) {
                         dest.floatArray[static_cast<size_t>(i)] = db.reader->GetF4();
                     }
+                    dest.hasArray = true;
                 } else if (dest.subtype == IDProperty::Array_Int) {
                     dest.intArray.resize(static_cast<size_t>(dest.len));
                     for (int i = 0; i < dest.len; ++i) {
                         dest.intArray[static_cast<size_t>(i)] = db.reader->GetI4();
                     }
+                    dest.hasArray = true;
                 } else if (dest.subtype == IDProperty::Array_Double) {
-                    dest.floatArray.resize(static_cast<size_t>(dest.len));
+                    dest.doubleArray.resize(static_cast<size_t>(dest.len));
                     for (int i = 0; i < dest.len; ++i) {
-                        dest.floatArray[static_cast<size_t>(i)] = static_cast<float>(db.reader->GetF8());
+                        dest.doubleArray[static_cast<size_t>(i)] = db.reader->GetF8();
                     }
+                    dest.hasArray = true;
+                } else if (dest.subtype == IDProperty::Array_Boolean) {
+                    dest.intArray.resize(static_cast<size_t>(dest.len));
+                    for (int i = 0; i < dest.len; ++i) {
+                        dest.intArray[static_cast<size_t>(i)] = db.reader->GetI1();
+                    }
+                    dest.hasArray = true;
                 }
-                db.reader->SetCurrentPos(pold);
             }
         } catch (const Error &) {
             dest.floatArray.clear();
+            dest.doubleArray.clear();
             dest.intArray.clear();
+            dest.hasArray = false;
         }
+        db.reader->SetCurrentPos(pold);
     }
     db.reader->IncPtr(size);
 }
@@ -2065,7 +2087,14 @@ void Structure::Convert<HairKey>(
         const FileDatabase &db) const {
     ReadFieldArray<ErrorPolicy_Igno>(dest.co, "co", db);
     ReadField<ErrorPolicy_Igno>(dest.time, "time", db);
-    ReadField<ErrorPolicy_Igno>(dest.weight, "weight", db);
+    dest.hasWeight = (Get("weight") != nullptr);
+    if (dest.hasWeight) {
+        ReadField<ErrorPolicy_Igno>(dest.weight, "weight", db);
+    }
+    dest.hasEditflag = (Get("editflag") != nullptr);
+    if (dest.hasEditflag) {
+        ReadField<ErrorPolicy_Igno>(dest.editflag, "editflag", db);
+    }
     dest.hasWorldCo = (Get("world_co") != nullptr);
     if (dest.hasWorldCo) {
         ReadFieldArray<ErrorPolicy_Igno>(dest.world_co, "world_co", db);
@@ -2079,7 +2108,10 @@ void Structure::Convert<ParticleData>(
         ParticleData &dest,
         const FileDatabase &db) const {
     ReadField<ErrorPolicy_Igno>(dest.state, "state", db);
-    ReadField<ErrorPolicy_Igno>(dest.size, "size", db);
+    dest.hasSize = (Get("size") != nullptr);
+    if (dest.hasSize) {
+        ReadField<ErrorPolicy_Igno>(dest.size, "size", db);
+    }
     // C14: hair path keys when Blender wrote ParticleData.hair / totkey into the file.
     ReadFieldPtr<ErrorPolicy_Igno>(dest.hair, "*hair", db);
     dest.hasTotkey = (Get("totkey") != nullptr);
@@ -2126,10 +2158,12 @@ void Structure::Convert<ChildParticle>(
     if (dest.hasParent) {
         ReadField<ErrorPolicy_Igno>(dest.parent, "parent", db);
     }
-    if (Get("pa") != nullptr) {
+    dest.hasPa = (Get("pa") != nullptr);
+    if (dest.hasPa) {
         ReadFieldArray<ErrorPolicy_Igno>(dest.pa, "pa", db);
     }
-    if (Get("w") != nullptr) {
+    dest.hasW = (Get("w") != nullptr);
+    if (dest.hasW) {
         ReadFieldArray<ErrorPolicy_Igno>(dest.w, "w", db);
     }
     dest.hasFuv = (Get("fuv") != nullptr);
@@ -2489,6 +2523,10 @@ void Structure::Convert<ParticleSystem>(
     dest.hasTotchild = (Get("totchild") != nullptr);
     if (dest.hasTotchild) {
         ReadField<ErrorPolicy_Igno>(dest.totchild, "totchild", db);
+    }
+    dest.hasFlag = (Get("flag") != nullptr);
+    if (dest.hasFlag) {
+        ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
     }
     dest.hasVgroup = (Get("vgroup") != nullptr);
     if (dest.hasVgroup) {
