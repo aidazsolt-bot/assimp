@@ -202,10 +202,11 @@ void Structure::Convert<Object>(
         dest.hasVisibilityFlag = true;
         dest.visibilityFlagIsModern = true;
     } else if (Get("restrictflag") != nullptr) {
-        // Legacy SDNA name; only OB_HIDE_VIEWPORT/SELECT/RENDER bits are authored.
+        // Legacy SDNA name. A char holds only OB_HIDE_VIEWPORT/SELECT/RENDER; builds that already
+        // widened it to short (3.0-era files, e.g. Water Caustics) carry the OB_HIDE_CAMERA.. ray bits too.
         ReadField<ErrorPolicy_Igno>(dest.visibility_flag, "restrictflag", db);
         dest.hasVisibilityFlag = true;
-        dest.visibilityFlagIsModern = false;
+        dest.visibilityFlagIsModern = (*this)["restrictflag"].type == "short";
     }
     // 0al16: pre-2.8 layer membership (versioning_280 → Collections).
     dest.hasLay = (Get("lay") != nullptr);
