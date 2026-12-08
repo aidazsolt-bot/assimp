@@ -963,6 +963,10 @@ struct bNode final : ElemBase {
     uint64_t storageScope = 0;
     /** CurveMapping nodes: complete DNA dump of storage as JSON text (empty = not dumped). */
     std::string curveMappingJson;
+    /** Raw bNode.id address (0 = unset). */
+    uint64_t idAddr = 0;
+    /** ShaderNodeScript: DNA dump of NodeShaderScript storage plus the referenced Text source as JSON (empty = none). */
+    std::string scriptJson;
 
     bNode() {
         memset(name, 0, sizeof name);

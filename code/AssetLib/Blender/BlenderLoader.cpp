@@ -1338,7 +1338,7 @@ enum class BlendShaderNetRoot {
     LineStyle
 };
 rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendShaderNetRoot rootKind,
-        const Assimp::Blender::FileDatabase *db = nullptr);
+        const Assimp::Blender::FileDatabase *db = nullptr, const Assimp::Blender::ConversionData *conv = nullptr);
 
 struct BlendNodeGraph {
     std::vector<const Assimp::Blender::bNode *> nodes;
@@ -4336,7 +4336,7 @@ void BlendEmitWorldEnv(const Assimp::Blender::Scene &in, Assimp::Blender::Conver
     }
     if (in.world->nodetree) {
         conv.worldShaderNetwork =
-                BlendBuildShaderNetworkJson(BlendGraphCacheGet(conv, *in.world->nodetree), BlendShaderNetRoot::World);
+                BlendBuildShaderNetworkJson(BlendGraphCacheGet(conv, *in.world->nodetree), BlendShaderNetRoot::World, &conv.db, &conv);
     }
     const BlendWorldEnvFlat flat = BlendFlattenWorldNodes(*in.world, conv);
     // Equirect / solid body, and/or Cycles sampling Presence (no invent) — RapidJSON emit.
@@ -4422,7 +4422,7 @@ void BlendEmitLineStyleNetworks(Assimp::Blender::ConversionData &conv) {
             continue;
         }
         rapidjson::Document net =
-                BlendBuildShaderNetworkJson(BlendGraphCacheGet(conv, *ls->nodetree), BlendShaderNetRoot::LineStyle);
+                BlendBuildShaderNetworkJson(BlendGraphCacheGet(conv, *ls->nodetree), BlendShaderNetRoot::LineStyle, &conv.db, &conv);
         if (!BlendJsonHasContent(net)) {
             continue;
         }
@@ -5483,7 +5483,7 @@ bool BlendEmitNodeStorageJson(rapidjson::Value &nj, rapidjson::Document::Allocat
 }
 
 rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendShaderNetRoot rootKind,
-        const Assimp::Blender::FileDatabase *db) {
+        const Assimp::Blender::FileDatabase *db, const Assimp::Blender::ConversionData *conv) {
     using namespace Assimp::Blender;
 
     // HostEval bag: root nodetree + DNA-resolved ShaderNodeGroup trees inlined
@@ -5736,6 +5736,27 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
                 node.AddMember("curveMapping", rapidjson::Value(cmDoc, a), a);
             } else {
                 BlendJsonAddString(node, a, "curveMappingStatus", n->storageAddr == 0 ? "storageNull" : "unresolved");
+            }
+        }
+        if (!n->scriptJson.empty()) {
+            rapidjson::Document scDoc(&a);
+            if (!scDoc.Parse(n->scriptJson.c_str()).HasParseError() && scDoc.IsObject()) {
+                if (conv != nullptr) {
+                    // Same path handling as Image filepaths: host-relative, '/' separators.
+                    const auto rewrite = [&](rapidjson::Value &obj) {
+                        const auto fp = obj.IsObject() ? obj.FindMember("filepath") : obj.MemberEnd();
+                        if (obj.IsObject() && fp != obj.MemberEnd() && fp->value.IsString() && fp->value.GetStringLength() > 0) {
+                            const std::string p = BlendEmitExternalImagePath(*conv, fp->value.GetString());
+                            fp->value.SetString(p.c_str(), static_cast<rapidjson::SizeType>(p.size()), scDoc.GetAllocator());
+                        }
+                    };
+                    rewrite(scDoc);
+                    const auto tx = scDoc.FindMember("text");
+                    if (tx != scDoc.MemberEnd()) {
+                        rewrite(tx->value);
+                    }
+                }
+                node.AddMember("script", rapidjson::Value(scDoc, a), a);
             }
         }
         {
@@ -6057,7 +6078,7 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
 rapidjson::Document BlendBuildShaderNetworkJson(const Assimp::Blender::Material &mat,
         Assimp::Blender::ConversionData &conv, const BlendNodeGraph &g) {
     (void)mat;
-    return BlendBuildShaderNetworkJson(g, BlendShaderNetRoot::Material, &conv.db);
+    return BlendBuildShaderNetworkJson(g, BlendShaderNetRoot::Material, &conv.db, &conv);
 }
 
 rapidjson::Document BlendBuildShaderNetworkJson(const Assimp::Blender::Material &mat,
@@ -14499,7 +14520,7 @@ aiLight *BlenderImporter::ConvertLight(const Scene & /*in*/, const Object *obj, 
 
     if (lamp->nodetree) {
         rapidjson::Document net = BlendBuildShaderNetworkJson(
-                BlendGraphCacheGet(conv_data, *lamp->nodetree), BlendShaderNetRoot::Light);
+                BlendGraphCacheGet(conv_data, *lamp->nodetree), BlendShaderNetRoot::Light, &conv_data.db, &conv_data);
         if (BlendJsonHasContent(net)) {
             rapidjson::Document patch;
             patch.SetObject();

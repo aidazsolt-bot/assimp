@@ -3504,6 +3504,7 @@ void Structure::Convert<bNode>(
         Convert(rawId, db);
         db.reader->SetCurrentPos(oldPos);
         dest.idPtrSet = rawId.val != 0;
+        dest.idAddr = rawId.val;
     }
     // DNA *storage is void*. DATA blocks often have SDNAnr 0 ("Link"), so typed
     // ResolvePointer fails - same as bNodeSocket.default_value. For UV Map nodes,
@@ -3531,6 +3532,50 @@ void Structure::Convert<bNode>(
                                 std::strcmp(dest.idname, "ShaderNodeVectorCurve") == 0 ||
                                 std::strcmp(dest.idname, "ShaderNodeFloatCurve") == 0)) ||
                 (dest.idname[0] == '\0' && (dest.type == 110 || dest.type == 111 || dest.type == 709));
+        dest.scriptJson.clear();
+        if (ptrval.val && ((dest.idname[0] != '\0' && std::strcmp(dest.idname, "ShaderNodeScript") == 0) ||
+                                  (dest.idname[0] == '\0' && dest.type == 171))) {
+            BlendDnaDumper dumper(db);
+            rapidjson::Document tmp;
+            rapidjson::Document::AllocatorType &al = tmp.GetAllocator();
+            rapidjson::Value script = dumper.DumpStructAt("NodeShaderScript", ptrval.val, db.active_id_scope.val, al);
+            if (script.IsObject()) {
+                const auto mf = script.FindMember("mode");
+                if (mf != script.MemberEnd() && mf->value.IsInt()) {
+                    script.AddMember("modeName", rapidjson::Value(mf->value.GetInt() == 1 ? "external" : "internal", al), al);
+                }
+                const auto ff = script.FindMember("flag");
+                if (ff != script.MemberEnd() && ff->value.IsInt()) {
+                    script.AddMember("autoUpdate", rapidjson::Value((ff->value.GetInt() & 1) != 0), al); // NODE_SCRIPT_AUTO_UPDATE
+                }
+                if (dest.idAddr != 0) {
+                    rapidjson::Value text = dumper.DumpStructAt("Text", dest.idAddr, 0, al);
+                    if (text.IsObject()) {
+                        // Host convenience: the OSL source as one string (lines joined with '\n').
+                        std::string source;
+                        const auto li = text.FindMember("lines");
+                        if (li != text.MemberEnd() && li->value.IsArray()) {
+                            for (rapidjson::SizeType i = 0; i < li->value.Size(); ++i) {
+                                const auto &ln = li->value[i];
+                                const auto lf = ln.IsObject() ? ln.FindMember("line") : ln.MemberEnd();
+                                if (i > 0) {
+                                    source.push_back('\n');
+                                }
+                                if (lf != ln.MemberEnd() && lf->value.IsString()) {
+                                    source.append(lf->value.GetString(), lf->value.GetStringLength());
+                                }
+                            }
+                        }
+                        text.AddMember("source", rapidjson::Value(source.c_str(), static_cast<rapidjson::SizeType>(source.size()), al), al);
+                        script.AddMember("text", text, al);
+                    }
+                }
+                rapidjson::StringBuffer sb;
+                rapidjson::Writer<rapidjson::StringBuffer> w(sb);
+                script.Accept(w);
+                dest.scriptJson.assign(sb.GetString(), sb.GetSize());
+            }
+        }
         if (isCurveMappingNode && ptrval.val) {
             BlendDnaDumper dumper(db);
             rapidjson::Document tmp;
