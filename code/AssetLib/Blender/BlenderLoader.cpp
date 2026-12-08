@@ -11473,7 +11473,7 @@ static void BlendBuildDnaDump(ConversionData &conv, const Scene &scene) {
         "ParticleSystemModifierData", "DynamicPaintModifierData", "SmokeModifierData",
         "FluidsimModifierData", "SubsurfModifierData", "MirrorModifierData", "ExplodeModifierData",
         "MeshCacheModifierData", "MeshSeqCacheModifierData", "WeightedNormalModifierData",
-        "NormalEditModifierData" };
+        "NormalEditModifierData", "BevelModifierData" };
     static const std::set<std::string> kSceneFields = { "adt", "r", "physics_settings", "rigidbody_world" };
     static const std::set<std::string> kAdtOnly = { "adt" };
 
