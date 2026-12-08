@@ -4577,6 +4577,15 @@ void Structure::Convert<MirrorModifierData>(
     ReadField<ErrorPolicy_Igno>(dest.axis, "axis", db);
     ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
     ReadField<ErrorPolicy_Igno>(dest.tolerance, "tolerance", db);
+    BLEND_OPT(dest, bisect_threshold);
+    if (Get("use_correct_order_on_merge") != nullptr) {
+        char v = 0;
+        ReadField<ErrorPolicy_Igno>(v, "use_correct_order_on_merge", db);
+        dest.use_correct_order_on_merge = v;
+        dest.present.insert("use_correct_order_on_merge");
+    }
+    BLEND_OPT_ARR(dest, uv_offset);
+    BLEND_OPT_ARR(dest, uv_offset_copy);
     std::shared_ptr<Object> mirror_ob;
     ReadFieldPtr<ErrorPolicy_Igno>(mirror_ob, "*mirror_ob", db);
     dest.mirror_ob = mirror_ob;

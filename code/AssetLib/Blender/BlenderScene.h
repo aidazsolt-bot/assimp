@@ -2610,7 +2610,12 @@ struct MirrorModifierData final : SharedModifierData {
 
     short axis, flag;
     float tolerance;
+    float bisect_threshold = 0.f;
+    int use_correct_order_on_merge = 0;
+    float uv_offset[2] = { 0.f, 0.f };
+    float uv_offset_copy[2] = { 0.f, 0.f };
     std::weak_ptr<Object> mirror_ob;
+    BlendFieldSet present;
 };
 
 // -------------------------------------------------------------------------------
