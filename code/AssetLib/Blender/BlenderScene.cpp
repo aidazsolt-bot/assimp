@@ -3457,6 +3457,7 @@ template <>
 void Structure::Convert<bNode>(
         bNode &dest,
         const FileDatabase &db) const {
+    const StreamReaderAny::pos nodeStart = db.reader->GetCurrentPos();
     ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db);
     ReadField<ErrorPolicy_Igno>(dest.inputs, "inputs", db);
     ReadField<ErrorPolicy_Igno>(dest.outputs, "outputs", db);
@@ -3533,6 +3534,40 @@ void Structure::Convert<bNode>(
                                 std::strcmp(dest.idname, "ShaderNodeVectorCurve") == 0 ||
                                 std::strcmp(dest.idname, "ShaderNodeFloatCurve") == 0)) ||
                 (dest.idname[0] == '\0' && (dest.type == 110 || dest.type == 111 || dest.type == 709));
+        dest.storageDumpJson.clear();
+        {
+            // Storage structs without a typed converter: emit every DNA field generically.
+            static const struct {
+                const char *idname;
+                const char *dna;
+            } kDumpStorage[] = {
+                { "ShaderNodeBsdfHairPrincipled", "NodeShaderHairPrincipled" },
+                { "ShaderNodeCombineColor", "NodeCombSepColor" },
+                { "ShaderNodeSeparateColor", "NodeCombSepColor" },
+                { "ShaderNodeRadialTiling", "NodeRadialTiling" },
+                { "ShaderNodeRaycast", "NodeShaderRaycast" },
+                { "ShaderNodeTangent", "NodeShaderTangent" },
+                { "ShaderNodeTexIES", "NodeShaderTexIES" },
+                { "ShaderNodeTexPointDensity", "NodeShaderTexPointDensity" },
+                { "ShaderNodeVectorTransform", "NodeShaderVectTransform" },
+                { "ShaderNodeVertexColor", "NodeShaderVertexColor" },
+            };
+            for (const auto &e : kDumpStorage) {
+                if (ptrval.val && dest.idname[0] != '\0' && std::strcmp(dest.idname, e.idname) == 0) {
+                    BlendDnaDumper dumper(db);
+                    rapidjson::Document tmp;
+                    rapidjson::Value v = dumper.DumpStructAt(e.dna, ptrval.val, db.active_id_scope.val, tmp.GetAllocator());
+                    if (v.IsObject()) {
+                        v.AddMember("_dna", rapidjson::Value(e.dna, tmp.GetAllocator()), tmp.GetAllocator());
+                        rapidjson::StringBuffer sb;
+                        rapidjson::Writer<rapidjson::StringBuffer> w(sb);
+                        v.Accept(w);
+                        dest.storageDumpJson.assign(sb.GetString(), sb.GetSize());
+                    }
+                    break;
+                }
+            }
+        }
         dest.scriptJson.clear();
         if (ptrval.val && ((dest.idname[0] != '\0' && std::strcmp(dest.idname, "ShaderNodeScript") == 0) ||
                                   (dest.idname[0] == '\0' && dest.type == 171))) {
@@ -3681,6 +3716,68 @@ void Structure::Convert<bNode>(
             }
         } else if (ptrval.val) {
             ReadFieldPtr<ErrorPolicy_Igno>(dest.storage, "*storage", db);
+        }
+    }
+    // Complete bNode DNA: every scalar/embedded field, plus prop and panel_states (pointers/lists skipped).
+    {
+        std::set<std::string> only;
+        for (const Field &f : fields) {
+            if (!f.name.empty() && f.name[0] != '*' && f.name[0] != '(' && f.type != "ListBase") {
+                std::string n = f.name;
+                const size_t br = n.find('[');
+                only.insert(br == std::string::npos ? n : n.substr(0, br));
+            }
+        }
+        const auto readPtrField = [&](const char *fname) -> uint64_t {
+            const Field *pf = Get(fname);
+            if (pf == nullptr) {
+                return 0;
+            }
+            const StreamReaderAny::pos keep = db.reader->GetCurrentPos();
+            db.reader->SetCurrentPos(nodeStart);
+            db.reader->IncPtr(pf->offset);
+            Pointer p;
+            p.val = 0;
+            try {
+                Convert(p, db);
+            } catch (const Error &) {
+                p.val = 0;
+            }
+            db.reader->SetCurrentPos(keep);
+            return p.val;
+        };
+        BlendDnaDumper dumper(db);
+        rapidjson::Document tmp;
+        rapidjson::Document::AllocatorType &al = tmp.GetAllocator();
+        rapidjson::Value v = dumper.DumpStructAtPos(name, nodeStart, db.active_id_scope.val, al, &only);
+        if (v.IsObject()) {
+            if (const uint64_t prop = readPtrField("*prop")) {
+                rapidjson::Value pv = dumper.DumpStructAt("IDProperty", prop, db.active_id_scope.val, al);
+                if (pv.IsObject()) {
+                    v.AddMember("prop", pv, al);
+                }
+            }
+            const Structure *ps = db.dna.Get("bNodePanelState");
+            const uint64_t panels = readPtrField("*panel_states_array");
+            int numPanels = 0;
+            if (v.HasMember("num_panel_states") && v["num_panel_states"].IsInt()) {
+                numPanels = v["num_panel_states"].GetInt();
+            }
+            if (panels != 0 && ps != nullptr && ps->size > 0 && numPanels > 0 && numPanels < 4096) {
+                rapidjson::Value arr(rapidjson::kArrayType);
+                for (int i = 0; i < numPanels; ++i) {
+                    rapidjson::Value e = dumper.DumpStructAt("bNodePanelState", panels + static_cast<uint64_t>(i) * ps->size,
+                            db.active_id_scope.val, al);
+                    if (e.IsObject()) {
+                        arr.PushBack(e, al);
+                    }
+                }
+                v.AddMember("panel_states", arr, al);
+            }
+            rapidjson::StringBuffer sb;
+            rapidjson::Writer<rapidjson::StringBuffer> w(sb);
+            v.Accept(w);
+            dest.nodeDnaJson.assign(sb.GetString(), sb.GetSize());
         }
     }
     db.reader->IncPtr(size);

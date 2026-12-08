@@ -5738,6 +5738,18 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
                 BlendJsonAddString(node, a, "curveMappingStatus", n->storageAddr == 0 ? "storageNull" : "unresolved");
             }
         }
+        if (!n->nodeDnaJson.empty()) {
+            rapidjson::Document ndDoc(&a);
+            if (!ndDoc.Parse(n->nodeDnaJson.c_str()).HasParseError() && ndDoc.IsObject()) {
+                node.AddMember("nodeDna", rapidjson::Value(ndDoc, a), a);
+            }
+        }
+        if (!n->storageDumpJson.empty()) {
+            rapidjson::Document sdDoc(&a);
+            if (!sdDoc.Parse(n->storageDumpJson.c_str()).HasParseError() && sdDoc.IsObject()) {
+                node.AddMember("storageDump", rapidjson::Value(sdDoc, a), a);
+            }
+        }
         if (!n->scriptJson.empty()) {
             rapidjson::Document scDoc(&a);
             if (!scDoc.Parse(n->scriptJson.c_str()).HasParseError() && scDoc.IsObject()) {

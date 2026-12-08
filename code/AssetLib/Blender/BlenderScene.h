@@ -967,6 +967,10 @@ struct bNode final : ElemBase {
     uint64_t idAddr = 0;
     /** ShaderNodeScript: DNA dump of NodeShaderScript storage plus the referenced Text source as JSON (empty = none). */
     std::string scriptJson;
+    /** All scalar/embedded bNode DNA fields plus prop and panel_states as JSON (empty = none). */
+    std::string nodeDnaJson;
+    /** Storage struct without a typed converter: complete DNA dump as JSON (empty = none). */
+    std::string storageDumpJson;
 
     bNode() {
         memset(name, 0, sizeof name);

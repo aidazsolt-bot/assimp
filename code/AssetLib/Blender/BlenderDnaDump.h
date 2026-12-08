@@ -155,6 +155,27 @@ public:
         return v;
     }
 
+    /** Dump struct @p structName stored at reader position @p pos (scalar/embedded fields in @p only when given). */
+    rapidjson::Value DumpStructAtPos(const std::string &structName, size_t pos, uint64_t scope, Alloc &a,
+            const std::set<std::string> *only = nullptr) {
+        rapidjson::Value none;
+        const Structure *st = mDb.dna.Get(structName);
+        if (st == nullptr || st->fields.empty()) {
+            return none;
+        }
+        const Pointer prevScope = mDb.active_id_scope;
+        mDb.active_id_scope.val = scope;
+        mVisited.clear();
+        mBudget = kMaxNodes;
+        mListFilterField = nullptr;
+        mListFilter = nullptr;
+        const StreamReaderAny::pos oldPos = mDb.reader->GetCurrentPos();
+        rapidjson::Value v = DumpStruct(*st, pos, 0, a, only);
+        mDb.reader->SetCurrentPos(oldPos);
+        mDb.active_id_scope = prevScope;
+        return v;
+    }
+
     /**
      * Binary payload registered by the dump (PointCache frame arrays, ...). The sink stores the bytes and returns the
      * buffer index referenced from the JSON; @p key (file address) lets the sink de-duplicate repeated references.
