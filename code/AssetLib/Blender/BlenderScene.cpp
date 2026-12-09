@@ -1335,19 +1335,25 @@ void Structure::Convert<SubsurfModifierData>(
         SubsurfModifierData &dest,
         const FileDatabase &db) const {
 
+    dest.present.clear();
     ReadField<ErrorPolicy_Fail>(dest.modifier, "modifier", db);
     ReadField<ErrorPolicy_Warn>(dest.subdivType, "subdivType", db);
+    dest.present.insert("subdivType");
     ReadField<ErrorPolicy_Fail>(dest.levels, "levels", db);
-    ReadField<ErrorPolicy_Igno>(dest.renderLevels, "renderLevels", db);
-    ReadField<ErrorPolicy_Igno>(dest.flags, "flags", db);
+    dest.present.insert("levels");
+    BLEND_OPT(dest, renderLevels);
+    BLEND_OPT(dest, flags);
     if (Get("uv_smooth") != nullptr) {
         ReadField<ErrorPolicy_Igno>(dest.uv_smooth, "uv_smooth", db);
+        dest.present.insert("uv_smooth");
     }
     if (Get("quality") != nullptr) {
         ReadField<ErrorPolicy_Igno>(dest.quality, "quality", db);
+        dest.present.insert("quality");
     }
     if (Get("boundary_smooth") != nullptr) {
         ReadField<ErrorPolicy_Igno>(dest.boundary_smooth, "boundary_smooth", db);
+        dest.present.insert("boundary_smooth");
     }
     BLEND_OPT(dest, adaptive_space);
     BLEND_OPT(dest, adaptive_pixel_size);
@@ -4754,9 +4760,9 @@ void Structure::Convert<MirrorModifierData>(
         const FileDatabase &db) const {
 
     ReadField<ErrorPolicy_Fail>(dest.modifier, "modifier", db);
-    ReadField<ErrorPolicy_Igno>(dest.axis, "axis", db);
-    ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
-    ReadField<ErrorPolicy_Igno>(dest.tolerance, "tolerance", db);
+    BLEND_OPT(dest, axis);
+    BLEND_OPT(dest, flag);
+    BLEND_OPT(dest, tolerance);
     BLEND_OPT(dest, bisect_threshold);
     if (Get("use_correct_order_on_merge") != nullptr) {
         char v = 0;
@@ -4766,9 +4772,12 @@ void Structure::Convert<MirrorModifierData>(
     }
     BLEND_OPT_ARR(dest, uv_offset);
     BLEND_OPT_ARR(dest, uv_offset_copy);
-    std::shared_ptr<Object> mirror_ob;
-    ReadFieldPtr<ErrorPolicy_Igno>(mirror_ob, "*mirror_ob", db);
-    dest.mirror_ob = mirror_ob;
+    if (Get("*mirror_ob") != nullptr) {
+        std::shared_ptr<Object> mirror_ob;
+        ReadFieldPtr<ErrorPolicy_Igno>(mirror_ob, "*mirror_ob", db);
+        dest.mirror_ob = mirror_ob;
+        dest.present.insert("mirror_ob");
+    }
 
     db.reader->IncPtr(size);
 }

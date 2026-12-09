@@ -110,44 +110,143 @@ void BlendRecordWeightTransfer(ConversionData &conv, unsigned int meshIndex, con
     entry.AddMember("modifierName", rapidjson::Value(modifier.name, allocator), allocator);
     entry.AddMember("modifierType", modifier.type, allocator);
     entry.AddMember("status", rapidjson::Value(status, allocator), allocator);
-    if (cur != nullptr && binding.HasMember("modifierIndex") && binding["modifierIndex"].IsInt() &&
-            index > binding["modifierIndex"].GetInt()) {
-        // Modifier evaluated after the Armature modifier: state whether it is part of the emitted mesh.
-        const bool unsupported = std::strcmp(status, "not_evaluated") == 0;
-        const bool unresolved = std::strcmp(status, "unresolved") == 0;
-        rapidjson::Value post(rapidjson::kObjectType);
-        post.AddMember("modifierIndex", index, allocator);
-        post.AddMember("modifierName", rapidjson::Value(modifier.name, allocator), allocator);
-        post.AddMember("modifierType", modifier.type, allocator);
-        post.AddMember("status", rapidjson::Value(unsupported ? "unsupported" : unresolved ? "unresolved" :
-                                                                                             "evaluated",
-                                         allocator),
-                allocator);
-        if (unsupported) {
-            post.AddMember("reason", "modifier is not evaluated by Assimp; emitted positions do not include it", allocator);
+    const bool hostDeferred = std::strcmp(status, "deferred_host") == 0 ||
+                              std::strcmp(status, "not_evaluated") == 0;
+    const bool unresolved = std::strcmp(status, "unresolved") == 0;
+    const int armIdx = (binding.HasMember("modifierIndex") && binding["modifierIndex"].IsInt()) ?
+                               binding["modifierIndex"].GetInt() :
+                               -1;
+    if (cur != nullptr && armIdx >= 0) {
+        rapidjson::Value role(rapidjson::kObjectType);
+        role.AddMember("modifierIndex", index, allocator);
+        role.AddMember("modifierName", rapidjson::Value(modifier.name, allocator), allocator);
+        role.AddMember("modifierType", modifier.type, allocator);
+        role.AddMember("evaluatedByAssimp", false, allocator);
+        if (hostDeferred) {
+            role.AddMember("status", rapidjson::Value("deferred_host", allocator), allocator);
+            role.AddMember("reason",
+                    rapidjson::Value("Assimp does not evaluate this modifier; Host applies it in stack order", allocator),
+                    allocator);
         } else if (unresolved) {
-            post.AddMember("reason", "skin weights could not be carried through this modifier", allocator);
+            role.AddMember("status", rapidjson::Value("unresolved", allocator), allocator);
+            role.AddMember("reason",
+                    rapidjson::Value("skin weights could not be carried through this modifier", allocator), allocator);
+        } else {
+            role.AddMember("status", rapidjson::Value(status, allocator), allocator);
         }
-        if (!binding.HasMember("postArmature")) {
-            binding.AddMember("postArmature", rapidjson::Value(rapidjson::kObjectType), allocator);
+        if (BlendElemConvertedHullIs(*cur, "SubsurfModifierData")) {
+            const auto *ss = static_cast<const SubsurfModifierData *>(cur);
+            rapidjson::Value subdiv(rapidjson::kObjectType);
+            if (ss->present.count("subdivType") != 0) {
+                subdiv.AddMember("subdivType", ss->subdivType, allocator);
+            }
+            if (ss->present.count("levels") != 0) {
+                subdiv.AddMember("levels", ss->levels, allocator);
+            }
+            if (ss->present.count("renderLevels") != 0) {
+                subdiv.AddMember("renderLevels", ss->renderLevels, allocator);
+            }
+            if (ss->present.count("flags") != 0) {
+                subdiv.AddMember("flags", ss->flags, allocator);
+                subdiv.AddMember("useCreases", (ss->flags & SubsurfModifierData::FLAGS_UseCrease) != 0, allocator);
+                subdiv.AddMember("useCustomNormals",
+                        (ss->flags & SubsurfModifierData::FLAGS_UseCustomNormals) != 0, allocator);
+            }
+            if (ss->present.count("uv_smooth") != 0) {
+                subdiv.AddMember("uvSmooth", ss->uv_smooth, allocator);
+            }
+            if (ss->present.count("quality") != 0) {
+                subdiv.AddMember("quality", ss->quality, allocator);
+            }
+            if (ss->present.count("boundary_smooth") != 0) {
+                subdiv.AddMember("boundarySmooth", ss->boundary_smooth, allocator);
+            }
+            subdiv.AddMember("evaluatedByAssimp", false, allocator);
+            role.AddMember("subdivision", subdiv, allocator);
         }
-        rapidjson::Value &pa = binding["postArmature"];
-        if (!pa.HasMember("modifiers")) {
-            pa.AddMember("modifiers", rapidjson::Value(rapidjson::kArrayType), allocator);
+        if (BlendElemConvertedHullIs(*cur, "MirrorModifierData")) {
+            const auto *mir = static_cast<const MirrorModifierData *>(cur);
+            rapidjson::Value mirror(rapidjson::kObjectType);
+            if (mir->present.count("axis") != 0) {
+                mirror.AddMember("axis", mir->axis, allocator);
+            }
+            if (mir->present.count("flag") != 0) {
+                mirror.AddMember("flag", mir->flag, allocator);
+                mirror.AddMember("clipping", (mir->flag & MirrorModifierData::Flags_CLIPPING) != 0, allocator);
+                mirror.AddMember("mirrorU", (mir->flag & MirrorModifierData::Flags_MIRROR_U) != 0, allocator);
+                mirror.AddMember("mirrorV", (mir->flag & MirrorModifierData::Flags_MIRROR_V) != 0, allocator);
+                mirror.AddMember("axisX", (mir->flag & MirrorModifierData::Flags_AXIS_X) != 0, allocator);
+                mirror.AddMember("axisY", (mir->flag & MirrorModifierData::Flags_AXIS_Y) != 0, allocator);
+                mirror.AddMember("axisZ", (mir->flag & MirrorModifierData::Flags_AXIS_Z) != 0, allocator);
+                mirror.AddMember("vgroup", (mir->flag & MirrorModifierData::Flags_VGROUP) != 0, allocator);
+            }
+            if (mir->present.count("tolerance") != 0) {
+                mirror.AddMember("tolerance", mir->tolerance, allocator);
+            }
+            if (mir->present.count("bisect_threshold") != 0) {
+                mirror.AddMember("bisectThreshold", mir->bisect_threshold, allocator);
+            }
+            if (mir->present.count("use_correct_order_on_merge") != 0) {
+                mirror.AddMember("useCorrectOrderOnMerge", mir->use_correct_order_on_merge, allocator);
+            }
+            if (mir->present.count("uv_offset") != 0) {
+                rapidjson::Value uvo(rapidjson::kArrayType);
+                uvo.PushBack(mir->uv_offset[0], allocator);
+                uvo.PushBack(mir->uv_offset[1], allocator);
+                mirror.AddMember("uvOffset", uvo, allocator);
+            }
+            if (mir->present.count("uv_offset_copy") != 0) {
+                rapidjson::Value uvc(rapidjson::kArrayType);
+                uvc.PushBack(mir->uv_offset_copy[0], allocator);
+                uvc.PushBack(mir->uv_offset_copy[1], allocator);
+                mirror.AddMember("uvOffsetCopy", uvc, allocator);
+            }
+            if (mir->present.count("mirror_ob") != 0) {
+                if (auto ob = mir->mirror_ob.lock()) {
+                    const char *nm = ob->id.name[0] ? ob->id.name + 2 : "";
+                    if (nm[0] != '\0') {
+                        mirror.AddMember("mirrorOb", rapidjson::Value(nm, allocator), allocator);
+                    }
+                }
+            }
+            mirror.AddMember("evaluatedByAssimp", false, allocator);
+            role.AddMember("mirror", mirror, allocator);
         }
-        pa["modifiers"].PushBack(post, allocator);
+        const char *bagName = index < armIdx ? "preArmature" : (index > armIdx ? "postArmature" : nullptr);
+        if (bagName != nullptr) {
+            if (!binding.HasMember(bagName)) {
+                binding.AddMember(rapidjson::Value(bagName, allocator),
+                        rapidjson::Value(rapidjson::kObjectType), allocator);
+            }
+            rapidjson::Value &bag = binding[bagName];
+            if (!bag.HasMember("modifiers")) {
+                bag.AddMember("modifiers", rapidjson::Value(rapidjson::kArrayType), allocator);
+            }
+            if (index > armIdx && BlendElemConvertedHullIs(*cur, "SubsurfModifierData") &&
+                    !bag.HasMember("subdivision") && role.HasMember("subdivision")) {
+                rapidjson::Value subdivCopy(role["subdivision"], allocator);
+                bag.AddMember("subdivision", subdivCopy, allocator);
+            }
+            if (index < armIdx && BlendElemConvertedHullIs(*cur, "MirrorModifierData") &&
+                    !bag.HasMember("mirror") && role.HasMember("mirror")) {
+                rapidjson::Value mirrorCopy(role["mirror"], allocator);
+                bag.AddMember("mirror", mirrorCopy, allocator);
+            }
+            bag["modifiers"].PushBack(role, allocator);
+        }
     }
     binding["weightTransfers"].PushBack(entry, allocator);
     if (binding.HasMember("finalWeightsStatus") && binding["finalWeightsStatus"].IsString()) {
         rapidjson::Value &finalStatus = binding["finalWeightsStatus"];
         const char *previous = finalStatus.GetString();
         if (std::strcmp(previous, "not_emitted") != 0) {
-            if (std::strcmp(status, "unresolved") == 0 || std::strcmp(status, "not_evaluated") == 0) {
-                finalStatus.SetString(status, allocator);
+            if (unresolved) {
+                finalStatus.SetString("unresolved", allocator);
             } else if (std::strcmp(status, "preserved") == 0 &&
                        (std::strcmp(previous, "source_weights") == 0 || std::strcmp(previous, "preserved") == 0)) {
                 finalStatus.SetString("preserved", allocator);
             }
+            // deferred_host / not_evaluated must not clobber source_weights: Host applies those mods.
         }
     }
 }
@@ -225,7 +324,7 @@ void BlenderModifierShowcase::ApplyModifiers(aiNode &out, ConversionData &conv_d
             if (dat.type != ModifierData::eModifierType_Armature &&
                     dat.type != ModifierData::eModifierType_ParticleSystem) {
                 for (unsigned int i = 0; i < out.mNumMeshes; ++i) {
-                    BlendRecordWeightTransfer(conv_data, out.mMeshes[i], orig_object, dat, "not_evaluated");
+                    BlendRecordWeightTransfer(conv_data, out.mMeshes[i], orig_object, dat, "deferred_host");
                 }
             }
         }
@@ -254,7 +353,7 @@ void BlenderModifier_Mirror::DoIt(aiNode &out, ConversionData &conv_data, const 
     const MirrorModifierData &mir = static_cast<const MirrorModifierData &>(orig_modifier);
     ai_assert(mir.modifier.type == ModifierData::eModifierType_Mirror);
     for (unsigned int i = 0; i < out.mNumMeshes; ++i) {
-        BlendRecordWeightTransfer(conv_data, out.mMeshes[i], orig_object, mir.modifier, "not_evaluated");
+        BlendRecordWeightTransfer(conv_data, out.mMeshes[i], orig_object, mir.modifier, "deferred_host");
     }
     ASSIMP_LOG_DEBUG("BlendModifier: `Mirror` on `", orig_object.id.name, "` emitted as presence, mesh not evaluated");
 }
@@ -263,7 +362,6 @@ void BlenderModifier_Mirror::DoIt(aiNode &out, ConversionData &conv_data, const 
 bool BlenderModifier_Subdivision::IsActive(const ModifierData &modin) {
     return modin.type == ModifierData::eModifierType_Subsurf;
 }
-
 
 // ------------------------------------------------------------------------------------------------
 void BlenderModifier_Subdivision::DoIt(aiNode &out, ConversionData &conv_data, const ElemBase &orig_modifier,
@@ -274,7 +372,7 @@ void BlenderModifier_Subdivision::DoIt(aiNode &out, ConversionData &conv_data, c
     const SubsurfModifierData &mir = static_cast<const SubsurfModifierData &>(orig_modifier);
     ai_assert(mir.modifier.type == ModifierData::eModifierType_Subsurf);
     for (unsigned int i = 0; i < out.mNumMeshes; ++i) {
-        BlendRecordWeightTransfer(conv_data, out.mMeshes[i], orig_object, mir.modifier, "not_evaluated");
+        BlendRecordWeightTransfer(conv_data, out.mMeshes[i], orig_object, mir.modifier, "deferred_host");
     }
     ASSIMP_LOG_DEBUG("BlendModifier: `Subsurf` on `", orig_object.id.name, "` emitted as presence, mesh not evaluated");
 }

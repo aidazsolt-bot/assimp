@@ -8511,6 +8511,9 @@ static void BlendClassifyModifierEmit(int type, const char *modName, const char 
             type == ModifierData::eModifierType_Bevel) {
         // Topology-changing: not baked, the Host evaluates from the emitted modifier payload.
         emitClass = "deferred";
+        if (type != ModifierData::eModifierType_Bevel) {
+            bagKey = "skinning_binding";
+        }
         return;
     }
     switch (type) {
@@ -12297,12 +12300,24 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
                 auto &al = jd.GetAllocator();
                 if (!bind.HasMember("armatureInput") && bind.HasMember("modifierIndex") && bind["modifierIndex"].IsInt()) {
                     const int armIdx = bind["modifierIndex"].GetInt();
-                    bool modifiersAfter = false;
+                    bool deferredAfter = false;
+                    bool deferredBefore = false;
                     if (bind.HasMember("weightTransfers") && bind["weightTransfers"].IsArray()) {
                         for (const auto &wt : bind["weightTransfers"].GetArray()) {
-                            if (wt.IsObject() && wt.HasMember("modifierIndex") && wt["modifierIndex"].IsInt() &&
-                                    wt["modifierIndex"].GetInt() > armIdx) {
-                                modifiersAfter = true;
+                            if (!wt.IsObject() || !wt.HasMember("modifierIndex") || !wt["modifierIndex"].IsInt()) {
+                                continue;
+                            }
+                            const int wi = wt["modifierIndex"].GetInt();
+                            const char *st = (wt.HasMember("status") && wt["status"].IsString()) ?
+                                                     wt["status"].GetString() :
+                                                     "";
+                            const bool deferred = std::strcmp(st, "deferred_host") == 0 ||
+                                                  std::strcmp(st, "not_evaluated") == 0;
+                            if (wi > armIdx && deferred) {
+                                deferredAfter = true;
+                            }
+                            if (wi < armIdx && deferred) {
+                                deferredBefore = true;
                             }
                         }
                     }
@@ -12310,14 +12325,20 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
                     ai.AddMember("armatureModifierIndex", armIdx, al);
                     ai.AddMember("space", "mesh_local", al);
                     ai.AddMember("baseVertexCount", out->mMeshes[mi]->mNumVertices, al);
-                    if (modifiersAfter) {
-                        ai.AddMember("status", "unresolved", al);
-                        ai.AddMember("kind", "unavailable", al);
-                        ai.AddMember("reason", "modifiers after the Armature modifier changed the vertex set and no pre-Armature base is available", al);
+                    ai.AddMember("emittedMeshIsDnaBase", true, al);
+                    // Assimp does not evaluate Mirror/Subsurf: live verts are the DNA mesh.
+                    // Host-bake: preArmature (e.g. Mirror) -> skin this vertex set -> postArmature (Subsurf).
+                    ai.AddMember("status", "complete", al);
+                    ai.AddMember("kind", "emitted_mesh", al);
+                    if (deferredBefore || deferredAfter) {
+                        ai.AddMember("note",
+                                "emitted aiMesh is the DNA mesh (Assimp did not expand Mirror/Subsurf); "
+                                "Host applies preArmature then skin then postArmature",
+                                al);
                     } else {
-                        ai.AddMember("status", "complete", al);
-                        ai.AddMember("kind", "emitted_mesh", al);
-                        ai.AddMember("note", "the emitted aiMesh vertices are the Armature modifier input (no topology-changing modifier after it)", al);
+                        ai.AddMember("note",
+                                "the emitted aiMesh vertices are the Armature modifier input (no topology-changing modifier after it)",
+                                al);
                     }
                     bind.AddMember("armatureInput", ai, al);
                 }
