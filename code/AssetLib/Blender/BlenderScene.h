@@ -1878,28 +1878,103 @@ struct RigidBodyCon final : ElemBase {
             ob1(nullptr), ob2(nullptr), type(Type_Point), flag(Flag_Enabled), breaking_threshold(10.f), limit_lin_x_lower(0.f), limit_lin_x_upper(0.f), limit_lin_y_lower(0.f), limit_lin_y_upper(0.f), limit_lin_z_lower(0.f), limit_lin_z_upper(0.f), limit_ang_x_lower(0.f), limit_ang_x_upper(0.f), limit_ang_y_lower(0.f), limit_ang_y_upper(0.f), limit_ang_z_lower(0.f), limit_ang_z_upper(0.f), spring_stiffness_x(0.f), spring_stiffness_y(0.f), spring_stiffness_z(0.f), spring_stiffness_ang_x(0.f), spring_stiffness_ang_y(0.f), spring_stiffness_ang_z(0.f), spring_damping_x(0.f), spring_damping_y(0.f), spring_damping_z(0.f), spring_damping_ang_x(0.f), spring_damping_ang_y(0.f), spring_damping_ang_z(0.f), motor_lin_target_velocity(0.f), motor_ang_target_velocity(0.f), motor_lin_max_impulse(1.f), motor_ang_max_impulse(1.f) {}
 };
 
-/** Subset of DNA ClothSimSettings (*ClothModifierData.sim_parms). */
+/**
+ * DNA ClothSimSettings (*ClothModifierData.sim_parms / ParticleSystem.clmd.sim_parms).
+ * Presence per field via `present`; constructor does not invent RNA defaults.
+ */
 struct ClothSimSettings final : ElemBase {
-    float mass WARN;
-    float shear WARN;
-    float bending WARN;
-    float tension WARN;
-    float gravity[3] WARN;
-    float goalspring WARN;
-    float goalfrict WARN;
-    int stepsPerFrame WARN;
-
-    ClothSimSettings() :
-            mass(0.3f), shear(5.f), bending(0.5f), tension(15.f), goalspring(1.f), goalfrict(0.f), stepsPerFrame(5) {
-        gravity[0] = 0.f;
-        gravity[1] = 0.f;
-        gravity[2] = -9.81f;
-    }
+    float mingoal = 0.f;
+    float Cdis = 0.f;
+    float Cvi = 0.f;
+    float gravity[3] = {};
+    float dt = 0.f;
+    float mass = 0.f;
+    float structural = 0.f;
+    float shear = 0.f;
+    float bending = 0.f;
+    float max_bend = 0.f;
+    float max_struct = 0.f;
+    float max_shear = 0.f;
+    float max_sewing = 0.f;
+    float avg_spring_len = 0.f;
+    float timescale = 0.f;
+    float time_scale = 0.f;
+    float maxgoal = 0.f;
+    float eff_force_scale = 0.f;
+    float eff_wind_scale = 0.f;
+    float sim_time_old = 0.f;
+    float defgoal = 0.f;
+    float goalspring = 0.f;
+    float goalfrict = 0.f;
+    float velocity_smooth = 0.f;
+    float density_target = 0.f;
+    float density_strength = 0.f;
+    float collider_friction = 0.f;
+    float vel_damping = 0.f;
+    float shrink_min = 0.f;
+    float shrink_max = 0.f;
+    float uniform_pressure_force = 0.f;
+    float target_volume = 0.f;
+    float pressure_factor = 0.f;
+    float fluid_density = 0.f;
+    short vgroup_pressure = 0;
+    float bending_damping = 0.f;
+    float voxel_cell_size = 0.f;
+    int stepsPerFrame = 0;
+    int flags = 0;
+    int preroll = 0;
+    int maxspringlen = 0;
+    short solver_type = 0;
+    short vgroup_bend = 0;
+    short vgroup_mass = 0;
+    short vgroup_struct = 0;
+    short vgroup_shrink = 0;
+    short shapekey_rest = 0;
+    short presets = 0;
+    short reset = 0;
+    short bending_model = 0;
+    short vgroup_shear = 0;
+    float tension = 0.f;
+    float compression = 0.f;
+    float max_tension = 0.f;
+    float max_compression = 0.f;
+    float tension_damp = 0.f;
+    float compression_damp = 0.f;
+    float shear_damp = 0.f;
+    float internal_spring_max_length = 0.f;
+    float internal_spring_max_diversion = 0.f;
+    short vgroup_intern = 0;
+    float internal_tension = 0.f;
+    float internal_compression = 0.f;
+    float max_internal_tension = 0.f;
+    float max_internal_compression = 0.f;
+    BlendFieldSet present;
 };
 
-/** Cloth modifier with sim settings pointer (specialized vs Generic hull). */
+/** DNA ClothCollSettings (*ClothModifierData.coll_parms). */
+struct ClothCollSettings final : ElemBase {
+    float epsilon = 0.f;
+    float self_friction = 0.f;
+    float friction = 0.f;
+    float damping = 0.f;
+    float selfepsilon = 0.f;
+    float repel_force = 0.f;
+    float distance_repel = 0.f;
+    int flags = 0;
+    short self_loop_count = 0;
+    short loop_count = 0;
+    short vgroup_selfcol = 0;
+    short vgroup_objcol = 0;
+    float clamp = 0.f;
+    float self_clamp = 0.f;
+    BlendFieldSet present;
+};
+
+/** Cloth modifier with sim / collision / cache pointers (specialized vs Generic hull). */
 struct ClothModifierData final : SharedModifierData {
     std::shared_ptr<ClothSimSettings> sim_parms;
+    /** DNA ClothModifierData.coll_parms. */
+    std::shared_ptr<ClothCollSettings> coll_parms;
     /** DNA ClothModifierData.point_cache. */
     std::shared_ptr<PointCache> point_cache;
 };
@@ -1969,7 +2044,16 @@ struct NodesModifierSettings final : ElemBase {
 /** DNA NodesModifierData - Geometry Nodes modifier (specialized vs Generic hull). */
 struct NodesModifierData final : SharedModifierData {
     std::shared_ptr<bNodeTree> node_group WARN;
+    /** DNA `settings` or, in 4.x/5.x, embedded `settings_legacy`. */
     NodesModifierSettings settings WARN;
+    /** DNA `NodesModifierFlag` (int8). */
+    char flag WARN;
+    /** DNA `NodesModifierBakeTarget` (int8). */
+    char bake_target WARN;
+    BlendFieldSet present;
+
+    NodesModifierData() :
+            flag(0), bake_target(0) {}
 };
 
 /** DNA ParticleKey (ParticleData.state / prev_state). */
@@ -2151,6 +2235,8 @@ struct ParticleSettings final : ElemBase {
     float randlife WARN;
     float randlength WARN;
     short hair_step WARN;
+    /** DNA ParticleSettings.draw_step (viewport path cache); omit when unread. */
+    short draw_step WARN;
     /** DNA ParticleSettings.ren_step (default 3); Cycles background renders read this, not hair_step. */
     short ren_step WARN;
     /**
@@ -2222,6 +2308,7 @@ struct ParticleSettings final : ElemBase {
     bool hasRandlife WARN;
     bool hasRandlength WARN;
     bool hasHairStep WARN;
+    bool hasDrawStep WARN;
     bool hasRenStep WARN;
     bool hasPhystype WARN;
     bool hasDrawAs WARN;
@@ -2360,6 +2447,7 @@ struct ParticleSettings final : ElemBase {
             randlife(0.f),
             randlength(0.f),
             hair_step(5),
+            draw_step(2),
             ren_step(3),
             normfac(1.f),
             rotmode(0),
@@ -2409,6 +2497,7 @@ struct ParticleSettings final : ElemBase {
             hasRandlife(false),
             hasRandlength(false),
             hasHairStep(false),
+            hasDrawStep(false),
             hasRenStep(false),
             hasPhystype(false),
             hasDrawAs(false),
@@ -2561,6 +2650,9 @@ struct ParticleSystem final : ElemBase {
     bool hasSeed WARN;
     bool hasPointcache WARN;
     bool hasPtcaches WARN;
+    /** DNA ParticleSystem.clmd - hair-dynamics ClothModifierData when written. */
+    std::shared_ptr<ClothModifierData> clmd WARN;
+    bool hasClmd WARN;
 
     ParticleSystem() :
             seed(0),
@@ -2574,7 +2666,8 @@ struct ParticleSystem final : ElemBase {
             hasFlag(false),
             hasSeed(false),
             hasPointcache(false),
-            hasPtcaches(false) {
+            hasPtcaches(false),
+            hasClmd(false) {
         name[0] = '\0';
         for (int i = 0; i < VG_Tot; ++i) {
             vgroup[i] = 0;

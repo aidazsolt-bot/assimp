@@ -201,6 +201,11 @@ void Structure::Convert<ClothSimSettings>(
         const FileDatabase &db) const;
 
 template <>
+void Structure::Convert<ClothCollSettings>(
+        ClothCollSettings &dest,
+        const FileDatabase &db) const;
+
+template <>
 void Structure::Convert<ClothModifierData>(
         ClothModifierData &dest,
         const FileDatabase &db) const;

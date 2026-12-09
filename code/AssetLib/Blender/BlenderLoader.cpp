@@ -4054,6 +4054,13 @@ static bool BlendIdPropToRapidJson(const Assimp::Blender::IDProperty *p, rapidjs
         out.SetDouble(f);
         return true;
     }
+    case IDProperty::Type_Double: {
+        double d = 0.0;
+        const int bits[2] = { p->data.val, p->data.val2 };
+        std::memcpy(&d, bits, sizeof(d));
+        out.SetDouble(d);
+        return true;
+    }
     case IDProperty::Type_Group:
         return BlendIdPropGroupToObject(p, out, a);
     case IDProperty::Type_Array:
@@ -6702,6 +6709,163 @@ static void BlendEmitPointCacheRef(rapidjson::Value &settings, rapidjson::Docume
     BlendJsonAddMember(settings, a, "pointCache", std::move(c));
 }
 
+/** DNA ClothSimSettings / ClothCollSettings Presence (object Cloth modifier or ParticleSystem.clmd). */
+static void BlendEmitClothSimSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::ClothSimSettings &cs) {
+    using Assimp::Blender::BlendJsonAddBool;
+    using Assimp::Blender::BlendJsonAddDouble;
+    using Assimp::Blender::BlendJsonAddFloat3;
+    using Assimp::Blender::BlendJsonAddInt;
+    const auto &p = cs.present;
+    auto addI = [&](const char *k, int v) {
+        if (p.count(k) != 0) {
+            BlendJsonAddInt(o, a, k, v);
+        }
+    };
+    auto addF = [&](const char *k, float v) {
+        if (p.count(k) != 0) {
+            BlendJsonAddDouble(o, a, k, v);
+        }
+    };
+    addF("mingoal", cs.mingoal);
+    addF("Cdis", cs.Cdis);
+    addF("Cvi", cs.Cvi);
+    if (p.count("gravity") != 0) {
+        BlendJsonAddFloat3(o, a, "gravity", cs.gravity[0], cs.gravity[1], cs.gravity[2]);
+    }
+    addF("dt", cs.dt);
+    addF("mass", cs.mass);
+    addF("structural", cs.structural);
+    addF("shear", cs.shear);
+    addF("bending", cs.bending);
+    addF("max_bend", cs.max_bend);
+    addF("max_struct", cs.max_struct);
+    addF("max_shear", cs.max_shear);
+    addF("max_sewing", cs.max_sewing);
+    addF("avg_spring_len", cs.avg_spring_len);
+    addF("timescale", cs.timescale);
+    addF("time_scale", cs.time_scale);
+    addF("maxgoal", cs.maxgoal);
+    addF("eff_force_scale", cs.eff_force_scale);
+    addF("eff_wind_scale", cs.eff_wind_scale);
+    addF("sim_time_old", cs.sim_time_old);
+    addF("defgoal", cs.defgoal);
+    addF("goalspring", cs.goalspring);
+    addF("goalfrict", cs.goalfrict);
+    addF("velocity_smooth", cs.velocity_smooth);
+    addF("density_target", cs.density_target);
+    addF("density_strength", cs.density_strength);
+    addF("collider_friction", cs.collider_friction);
+    addF("vel_damping", cs.vel_damping);
+    addF("shrink_min", cs.shrink_min);
+    addF("shrink_max", cs.shrink_max);
+    addF("uniform_pressure_force", cs.uniform_pressure_force);
+    addF("target_volume", cs.target_volume);
+    addF("pressure_factor", cs.pressure_factor);
+    addF("fluid_density", cs.fluid_density);
+    addI("vgroup_pressure", cs.vgroup_pressure);
+    addF("bending_damping", cs.bending_damping);
+    addF("voxel_cell_size", cs.voxel_cell_size);
+    addI("stepsPerFrame", cs.stepsPerFrame);
+    addI("flags", cs.flags);
+    if (p.count("flags") != 0) {
+        BlendJsonAddBool(o, a, "collobj", (cs.flags & (1 << 2)) != 0);
+        BlendJsonAddBool(o, a, "goal", (cs.flags & (1 << 3)) != 0);
+        BlendJsonAddBool(o, a, "tearing", (cs.flags & (1 << 4)) != 0);
+        BlendJsonAddBool(o, a, "pressure", (cs.flags & (1 << 5)) != 0);
+        BlendJsonAddBool(o, a, "pressure_vol", (cs.flags & (1 << 6)) != 0);
+        BlendJsonAddBool(o, a, "internal_springs", (cs.flags & (1 << 7)) != 0);
+        BlendJsonAddBool(o, a, "internal_springs_normal", (cs.flags & (1 << 9)) != 0);
+        BlendJsonAddBool(o, a, "resist_spring_compress", (cs.flags & (1 << 13)) != 0);
+        BlendJsonAddBool(o, a, "sew", (cs.flags & (1 << 14)) != 0);
+        BlendJsonAddBool(o, a, "dynamic_basemesh", (cs.flags & (1 << 15)) != 0);
+    }
+    addI("preroll", cs.preroll);
+    addI("maxspringlen", cs.maxspringlen);
+    addI("solver_type", cs.solver_type);
+    addI("vgroup_bend", cs.vgroup_bend);
+    addI("vgroup_mass", cs.vgroup_mass);
+    addI("vgroup_struct", cs.vgroup_struct);
+    addI("vgroup_shrink", cs.vgroup_shrink);
+    addI("shapekey_rest", cs.shapekey_rest);
+    addI("presets", cs.presets);
+    addI("reset", cs.reset);
+    addI("bending_model", cs.bending_model);
+    addI("vgroup_shear", cs.vgroup_shear);
+    addF("tension", cs.tension);
+    addF("compression", cs.compression);
+    addF("max_tension", cs.max_tension);
+    addF("max_compression", cs.max_compression);
+    addF("tension_damp", cs.tension_damp);
+    addF("compression_damp", cs.compression_damp);
+    addF("shear_damp", cs.shear_damp);
+    addF("internal_spring_max_length", cs.internal_spring_max_length);
+    addF("internal_spring_max_diversion", cs.internal_spring_max_diversion);
+    addI("vgroup_intern", cs.vgroup_intern);
+    addF("internal_tension", cs.internal_tension);
+    addF("internal_compression", cs.internal_compression);
+    addF("max_internal_tension", cs.max_internal_tension);
+    addF("max_internal_compression", cs.max_internal_compression);
+}
+
+static void BlendEmitClothCollSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::ClothCollSettings &cc) {
+    using Assimp::Blender::BlendJsonAddBool;
+    using Assimp::Blender::BlendJsonAddDouble;
+    using Assimp::Blender::BlendJsonAddInt;
+    const auto &p = cc.present;
+    auto addI = [&](const char *k, int v) {
+        if (p.count(k) != 0) {
+            BlendJsonAddInt(o, a, k, v);
+        }
+    };
+    auto addF = [&](const char *k, float v) {
+        if (p.count(k) != 0) {
+            BlendJsonAddDouble(o, a, k, v);
+        }
+    };
+    addF("epsilon", cc.epsilon);
+    addF("self_friction", cc.self_friction);
+    addF("friction", cc.friction);
+    addF("damping", cc.damping);
+    addF("selfepsilon", cc.selfepsilon);
+    addF("repel_force", cc.repel_force);
+    addF("distance_repel", cc.distance_repel);
+    addI("flags", cc.flags);
+    if (p.count("flags") != 0) {
+        BlendJsonAddBool(o, a, "object_collisions", (cc.flags & (1 << 1)) != 0);
+        BlendJsonAddBool(o, a, "self_collisions", (cc.flags & (1 << 2)) != 0);
+    }
+    addI("self_loop_count", cc.self_loop_count);
+    addI("loop_count", cc.loop_count);
+    addI("vgroup_selfcol", cc.vgroup_selfcol);
+    addI("vgroup_objcol", cc.vgroup_objcol);
+    addF("clamp", cc.clamp);
+    addF("self_clamp", cc.self_clamp);
+}
+
+static void BlendEmitClothModifierPresence(rapidjson::Value &settings, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::ClothModifierData &cloth) {
+    using Assimp::Blender::BlendJsonAddMember;
+    if (cloth.sim_parms) {
+        rapidjson::Value sim(rapidjson::kObjectType);
+        BlendEmitClothSimSettings(sim, a, *cloth.sim_parms);
+        if (sim.MemberCount() > 0) {
+            BlendJsonAddMember(settings, a, "sim_parms", std::move(sim));
+        }
+    }
+    if (cloth.coll_parms) {
+        rapidjson::Value coll(rapidjson::kObjectType);
+        BlendEmitClothCollSettings(coll, a, *cloth.coll_parms);
+        if (coll.MemberCount() > 0) {
+            BlendJsonAddMember(settings, a, "coll_parms", std::move(coll));
+        }
+    }
+    if (cloth.point_cache) {
+        BlendEmitPointCacheRef(settings, a, *cloth.point_cache);
+    }
+}
+
 /** Collect sculpt Cloth brushes (Brush.sculpt_tool) into BLEND_physics_cloth Presence. */
 static void BlendCollectClothBrushPresence(Assimp::Blender::ConversionData &conv,
         const Assimp::Blender::Scene *scene) {
@@ -7972,38 +8136,96 @@ static bool BlendMeshRestAvgNormal(const Assimp::Blender::Mesh &mesh, float out[
     return true;
 }
 
-/** Map NodesModifier Input_* IDProperty values to group-socket labels (Presence). */
-static void BlendAppendNodesModifierParticlePresence(rapidjson::Value &settings,
+/**
+ * NodesModifierData Presence: stored IDProperty payload + socket labels from node_group.inputs.
+ * No name-score for solver kind; 0ap convenience keys are DNA socket labels only.
+ */
+static void BlendAppendNodesModifierPresence(rapidjson::Value &settings,
         rapidjson::Document::AllocatorType &a, const Assimp::Blender::NodesModifierData &nmd) {
     using Assimp::Blender::bNodeSocket;
     using Assimp::Blender::bNodeTree;
     using Assimp::Blender::ElemBase;
     using Assimp::Blender::IDProperty;
 
+    if (nmd.node_group && nmd.node_group->id.name[0] != '\0') {
+        BlendJsonAddString(settings, a, "node_group", nmd.node_group->id.name + 2);
+    }
+    if (nmd.present.count("flag") != 0) {
+        BlendJsonAddInt(settings, a, "flag", static_cast<int>(static_cast<unsigned char>(nmd.flag)));
+    }
+    if (nmd.present.count("bake_target") != 0) {
+        BlendJsonAddInt(settings, a, "bake_target", static_cast<int>(nmd.bake_target));
+    }
+    if (nmd.present.count("settings_legacy") != 0) {
+        BlendJsonAddString(settings, a, "settingsField", "settings_legacy");
+    } else if (nmd.present.count("settings") != 0) {
+        BlendJsonAddString(settings, a, "settingsField", "settings");
+    }
+
     const IDProperty *root = nmd.settings.properties.get();
     if (root == nullptr) {
         return;
     }
+    {
+        rapidjson::Value props;
+        if (root->type == IDProperty::Type_Group) {
+            if (BlendIdPropGroupToObject(root, props, a) && props.IsObject() && props.MemberCount() > 0) {
+                BlendJsonAddMember(settings, a, "properties", std::move(props));
+            }
+        } else if (root->name[0] != '\0') {
+            rapidjson::Value one(rapidjson::kObjectType);
+            rapidjson::Value childVal;
+            if (BlendIdPropToRapidJson(root, childVal, a)) {
+                rapidjson::Value k(root->name, a);
+                one.AddMember(k, childVal, a);
+                BlendJsonAddMember(settings, a, "properties", std::move(one));
+            }
+        }
+    }
     const ElemBase *childFirst = nullptr;
     if (root->type == IDProperty::Type_Group) {
         childFirst = root->data.group.first.get();
-    } else if (std::strncmp(root->name, "Input_", 6) == 0) {
+    } else if (std::strncmp(root->name, "Input_", 6) == 0 ||
+               std::strncmp(root->name, "Socket_", 7) == 0) {
         childFirst = root;
     }
     if (childFirst == nullptr) {
         return;
     }
 
-    // identifier (Input_N) -> socket display name from node_group.inputs
+    // identifier (Input_N / Socket_N) -> socket display name from DNA (no invent).
     std::unordered_map<std::string, std::string> idToLabel;
     if (nmd.node_group) {
         const bNodeTree &tree = *nmd.node_group;
-        for (const ElemBase *e = tree.inputs.first.get(); e != nullptr;) {
-            const bNodeSocket *sock = static_cast<const bNodeSocket *>(e);
-            if (sock->identifier[0] != '\0' && sock->name[0] != '\0') {
+        auto addSock = [&](const bNodeSocket *sock) {
+            if (sock != nullptr && sock->identifier[0] != '\0' && sock->name[0] != '\0') {
                 idToLabel[sock->identifier] = sock->name;
             }
+        };
+        for (const ElemBase *e = tree.inputs.first.get(); e != nullptr;) {
+            const bNodeSocket *sock = BlendCastSocket(e);
+            if (sock == nullptr) {
+                break;
+            }
+            addSock(sock);
             e = sock->next.get();
+        }
+        for (const ElemBase *ne = tree.nodes.first.get(); ne != nullptr;) {
+            const bNode *node = BlendCastNode(ne);
+            if (node == nullptr) {
+                break;
+            }
+            if (BlendNodeIsGroupInput(*node)) {
+                for (const ElemBase *se = node->outputs.first.get(); se != nullptr;) {
+                    const bNodeSocket *sock = BlendCastSocket(se);
+                    if (sock == nullptr) {
+                        break;
+                    }
+                    addSock(sock);
+                    se = sock->next.get();
+                }
+            }
+            ne = node->next.get();
         }
     }
 
@@ -8015,12 +8237,8 @@ static void BlendAppendNodesModifierParticlePresence(rapidjson::Value &settings,
     for (const ElemBase *e = childFirst; e != nullptr;) {
         const IDProperty *prop = static_cast<const IDProperty *>(e);
         const char *ident = prop->name;
-        if (std::strstr(ident, "_use_attribute") != nullptr ||
+        if (ident[0] == '\0' || std::strstr(ident, "_use_attribute") != nullptr ||
                 std::strstr(ident, "_attribute_name") != nullptr) {
-            e = prop->next.get();
-            continue;
-        }
-        if (std::strncmp(ident, "Input_", 6) != 0) {
             e = prop->next.get();
             continue;
         }
@@ -8127,10 +8345,20 @@ static void BlendAppendNodesModifierParticlePresence(rapidjson::Value &settings,
             } else {
                 val.SetNull();
             }
+        } else if (p.type == IDProperty::Type_Double) {
+            if (!BlendIdPropToRapidJson(&p, val, a)) {
+                val.SetNull();
+            }
         } else {
-            val.SetNull();
+            if (!BlendIdPropToRapidJson(&p, val, a)) {
+                val.SetNull();
+            }
         }
-        rapidjson::Value k(key.c_str(), a);
+        std::string jsonKey = key;
+        if (inputs.HasMember(jsonKey.c_str())) {
+            jsonKey = nv.prop->name;
+        }
+        rapidjson::Value k(jsonKey.c_str(), a);
         inputs.AddMember(k, val, a);
     }
     BlendJsonAddMember(settings, a, "inputs", std::move(inputs));
@@ -8214,12 +8442,67 @@ static void BlendModifierTypeLabel(int type, char out[32]) {
     std::snprintf(out, 32, "type%d", type);
 }
 
+static bool BlendHayContains(const char *hay, const char *needle) {
+    if (hay == nullptr || needle == nullptr || needle[0] == '\0') {
+        return false;
+    }
+    std::string a(hay), b(needle);
+    for (char &c : a) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    for (char &c : b) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return a.find(b) != std::string::npos;
+}
+
+/**
+ * Shared Geometry Nodes bag routing for stack metadata and Collect.
+ * Name heuristic only (modifier + owning object); no Depsgraph.
+ */
+static void BlendClassifyNodesModifierBag(const char *modName, const char *objName,
+        const char *&emitClass, const char *&bagKey, bool &gnBlast) {
+    gnBlast = false;
+    bagKey = nullptr;
+    auto hit = [&](const char *needle) -> bool {
+        return BlendHayContains(modName, needle) || BlendHayContains(objName, needle);
+    };
+    if (hit("fractur") || hit("blast") || hit("shatter") || BlendHayContains(modName, "cut") ||
+            BlendHayContains(modName, "break")) {
+        emitClass = "unreadable";
+        gnBlast = true;
+        return;
+    }
+    if (hit("cloth")) {
+        emitClass = "deferred";
+        bagKey = "cloth";
+        return;
+    }
+    if (hit("soft") || BlendHayContains(objName, "pudding") || BlendHayContains(objName, "jiggle")) {
+        emitClass = "deferred";
+        bagKey = "softbody";
+        return;
+    }
+    if (hit("fluid") || hit("smoke") || BlendHayContains(modName, "liquid")) {
+        emitClass = "deferred";
+        bagKey = "fluid";
+        return;
+    }
+    if (hit("particle") || hit("emitter") || BlendHayContains(modName, "hair")) {
+        emitClass = "deferred";
+        bagKey = "particles";
+        return;
+    }
+    emitClass = "deferred";
+    bagKey = "nodes";
+}
+
 /**
  * Classify DNA modifier for Host: applied (baked into aiMesh), deferred (Physics bag),
  * or unreadable (skipped[] only - no invent).
  */
-static void BlendClassifyModifierEmit(int type, const char *modName, const char *&emitClass,
-        const char *&bagKey, bool &gnBlastUnreadable) {
+static void BlendClassifyModifierEmit(int type, const char *modName, const char *objName,
+        const char *&emitClass, const char *&bagKey, bool &gnBlastUnreadable) {
     using namespace Assimp::Blender;
     emitClass = "unreadable";
     bagKey = nullptr;
@@ -8284,42 +8567,9 @@ static void BlendClassifyModifierEmit(int type, const char *modName, const char 
         emitClass = "deferred";
         bagKey = "curve";
         return;
-    case ModifierData::eModifierType_Nodes: {
-        // Name heuristic only (same spirit as CollectBlendPhysicsModifiers) - no Depsgraph.
-        std::string hay = modName ? modName : "";
-        for (char &c : hay) {
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        }
-        if (hay.find("fracture") != std::string::npos || hay.find("blast") != std::string::npos ||
-                hay.find("break") != std::string::npos) {
-            emitClass = "unreadable";
-            gnBlastUnreadable = true;
-            return;
-        }
-        if (hay.find("cloth") != std::string::npos) {
-            emitClass = "deferred";
-            bagKey = "cloth";
-            return;
-        }
-        if (hay.find("soft") != std::string::npos) {
-            emitClass = "deferred";
-            bagKey = "softbody";
-            return;
-        }
-        if (hay.find("fluid") != std::string::npos || hay.find("liquid") != std::string::npos ||
-                hay.find("smoke") != std::string::npos) {
-            emitClass = "deferred";
-            bagKey = "fluid";
-            return;
-        }
-        if (hay.find("particle") != std::string::npos || hay.find("hair") != std::string::npos) {
-            emitClass = "deferred";
-            bagKey = "particles";
-            return;
-        }
-        emitClass = "unreadable";
+    case ModifierData::eModifierType_Nodes:
+        BlendClassifyNodesModifierBag(modName, objName, emitClass, bagKey, gnBlastUnreadable);
         return;
-    }
     default:
         return;
     }
@@ -8348,7 +8598,7 @@ static void BlendEmitModifierStackOnNode(aiNode *node, const Assimp::Blender::Ob
         const char *emitClass = "unreadable";
         const char *bagKey = nullptr;
         bool gnBlast = false;
-        BlendClassifyModifierEmit(dat.type, dat.name, emitClass, bagKey, gnBlast);
+        BlendClassifyModifierEmit(dat.type, dat.name, objName, emitClass, bagKey, gnBlast);
         if (dat.type == ModifierData::eModifierType_Armature &&
                 BlendElemConvertedHullIs(*cur, "ArmatureModifierData")) {
             emitClass = "deferred";
@@ -8815,6 +9065,9 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
             if (p.hasHairStep) {
                 BlendJsonAddInt(settings, pa, "hair_step", p.hair_step);
             }
+            if (p.hasDrawStep) {
+                BlendJsonAddInt(settings, pa, "draw_step", p.draw_step);
+            }
             if (p.hasRenStep) {
                 BlendJsonAddInt(settings, pa, "ren_step", p.ren_step);
             }
@@ -9073,12 +9326,20 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                     }
                     bool allWeight = true;
                     bool allEditflag = true;
-                    for (const ParticleData &pd : ps->particles) {
+                    bool anyEmittedKey = false;
+                    for (size_t pi = 0; pi < ps->particles.size(); ++pi) {
+                        const ParticleData &pd = ps->particles[pi];
+                        if (pd.hair.empty()) {
+                            continue;
+                        }
                         for (const HairKey &hk : pd.hair) {
+                            anyEmittedKey = true;
                             allWeight = allWeight && hk.hasWeight;
                             allEditflag = allEditflag && hk.hasEditflag;
                         }
                     }
+                    allWeight = allWeight && anyEmittedKey;
+                    allEditflag = allEditflag && anyEmittedKey;
                     if (allWeight || allEditflag) {
                         rapidjson::Value weights(rapidjson::kArrayType);
                         rapidjson::Value editflags(rapidjson::kArrayType);
@@ -9503,6 +9764,9 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                 BlendEmitPointCacheRef(settings, pa, *psCache);
             }
         }
+        if (ps->clmd) {
+            BlendEmitClothModifierPresence(settings, pa, *ps->clmd);
+        }
         BlendJsonAddMember(partDoc, pa, "settings", std::move(settings));
         BlendPushPhysicsInv(conv.physicsParticleNodes, objName, std::move(partDoc));
 
@@ -9593,6 +9857,10 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                 if (p.hasHairStep) {
                     pi.hair_step = p.hair_step;
                     pi.hasHairStep = true;
+                }
+                if (p.hasDrawStep) {
+                    pi.draw_step = p.draw_step;
+                    pi.hasDrawStep = true;
                 }
                 if (p.hasRenStep) {
                     pi.ren_step = p.ren_step;
@@ -9779,52 +10047,35 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
             wantMeshMatBind = true;
             break;
         case ModifierData::eModifierType_Nodes: {
-
-            // Blender 3+ often drives cloth/soft via Geometry Nodes - map by name heuristic.
-            auto lowerContains = [](const char *a, const char *b) -> bool {
-                if (a == nullptr || b == nullptr) {
-                    return false;
-                }
-                std::string hay(a), needle(b);
-                for (char &c : hay) {
-                    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                }
-                for (char &c : needle) {
-                    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                }
-                return hay.find(needle) != std::string::npos;
-            };
-            const bool hitCloth = lowerContains(dat.name, "cloth") || lowerContains(objName, "cloth");
-            const bool hitSoft = lowerContains(dat.name, "soft") || lowerContains(objName, "soft") ||
-                                 lowerContains(objName, "pudding") || lowerContains(objName, "jiggle");
-            const bool hitFluid = lowerContains(dat.name, "fluid") || lowerContains(dat.name, "smoke") ||
-                                  lowerContains(objName, "smoke") || lowerContains(objName, "fluid");
-            const bool hitPart = lowerContains(dat.name, "particle") || lowerContains(objName, "particle") ||
-                                 lowerContains(dat.name, "emitter") || lowerContains(objName, "emitter");
-            // Do not specialize-convert NodesModifierData->bNodeTree here (heavy/unsafe on some files).
-            // Honest skip when modifier/object names indicate fracture/blast (e.g. CubeCuts / Cut Fracturing).
-            const bool hitBlast = lowerContains(dat.name, "fractur") || lowerContains(dat.name, "blast") ||
-                                  lowerContains(dat.name, "shatter") || lowerContains(dat.name, "cut") ||
-                                  lowerContains(objName, "fractur") || lowerContains(objName, "blast") ||
-                                  lowerContains(objName, "shatter");
-            if (hitCloth) {
-                bag = &conv.physicsClothNodes;
-                bagKey = "cloth";
-            } else if (hitSoft) {
-                bag = &conv.physicsSoftNodes;
-                bagKey = "softbody";
-            } else if (hitFluid) {
-                bag = &conv.physicsFluidNodes;
-                bagKey = "fluid";
-                wantMeshMatBind = true;
-            } else if (hitPart) {
-                bag = &conv.physicsParticleNodes;
-                bagKey = "particles";
-            } else if (hitBlast) {
-                // Geometry Nodes fracture is unevaluated - honest skip, no fake chunks.
+            const char *emitClassN = "unreadable";
+            const char *nodesBag = nullptr;
+            bool gnBlast = false;
+            BlendClassifyNodesModifierBag(dat.name, objName, emitClassN, nodesBag, gnBlast);
+            if (gnBlast) {
                 conv.skippedCategories.push_back(
                         std::string("BLEND_physics_blast_geometry_nodes_unevaluated:") +
                         (objName ? objName : "?") + "/" + dat.name);
+                break;
+            }
+            if (nodesBag == nullptr) {
+                break;
+            }
+            if (std::strcmp(nodesBag, "cloth") == 0) {
+                bag = &conv.physicsClothNodes;
+                bagKey = "cloth";
+            } else if (std::strcmp(nodesBag, "softbody") == 0) {
+                bag = &conv.physicsSoftNodes;
+                bagKey = "softbody";
+            } else if (std::strcmp(nodesBag, "fluid") == 0) {
+                bag = &conv.physicsFluidNodes;
+                bagKey = "fluid";
+                wantMeshMatBind = true;
+            } else if (std::strcmp(nodesBag, "particles") == 0) {
+                bag = &conv.physicsParticleNodes;
+                bagKey = "particles";
+            } else if (std::strcmp(nodesBag, "nodes") == 0) {
+                bag = &conv.physicsNodesModifierNodes;
+                bagKey = "nodes";
             }
             break;
         }
@@ -9849,30 +10100,17 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
         BlendJsonAddInt(settings, na, "mode", dat.mode);
         if (dat.type == ModifierData::eModifierType_Nodes) {
             BlendJsonAddString(settings, na, "source", "NodesModifierData");
-            if (cur->dna_type != nullptr &&
-                    BlendElemConvertedHullIs(*(cur), "NodesModifierData") &&
-                    bagKey != nullptr && std::strcmp(bagKey, "particles") == 0) {
-                BlendAppendNodesModifierParticlePresence(
+            if (cur->dna_type != nullptr && BlendElemConvertedHullIs(*(cur), "NodesModifierData")) {
+                BlendAppendNodesModifierPresence(
                         settings, na, *static_cast<const NodesModifierData *>(cur));
             }
         }
-        if (dat.type == ModifierData::eModifierType_Cloth &&
-                cur->dna_type != nullptr &&
-                BlendElemConvertedHullIs(*(cur), "ClothModifierData")) {
-            const auto *cloth = static_cast<const ClothModifierData *>(cur);
-            if (cloth->point_cache) {
-                BlendEmitPointCacheRef(settings, na, *cloth->point_cache);
-            }
-            if (cloth->sim_parms) {
-                const ClothSimSettings &cs = *cloth->sim_parms;
-                BlendJsonAddDouble(settings, na, "mass", cs.mass);
-                BlendJsonAddDouble(settings, na, "shear", cs.shear);
-                BlendJsonAddDouble(settings, na, "bending", cs.bending);
-                BlendJsonAddDouble(settings, na, "tension", cs.tension);
-                BlendJsonAddDouble(settings, na, "goalspring", cs.goalspring);
-                BlendJsonAddDouble(settings, na, "goalfrict", cs.goalfrict);
-                BlendJsonAddInt(settings, na, "stepsPerFrame", cs.stepsPerFrame);
-                BlendJsonAddFloat3(settings, na, "gravity", cs.gravity[0], cs.gravity[1], cs.gravity[2]);
+        if (dat.type == ModifierData::eModifierType_Cloth) {
+            BlendJsonAddString(settings, na, "source", "ClothModifierData");
+            if (cur->dna_type != nullptr &&
+                    BlendElemConvertedHullIs(*(cur), "ClothModifierData")) {
+                const auto *cloth = static_cast<const ClothModifierData *>(cur);
+                BlendEmitClothModifierPresence(settings, na, *cloth);
             }
         }
         if (dat.type == ModifierData::eModifierType_Explode) {
@@ -12197,6 +12435,7 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
                          !conv.physicsRigidNodes.empty() || !conv.physicsParticleNodes.empty() ||
                          !conv.physicsJointNodes.empty() || !conv.physicsBlastNodes.empty() ||
                          !conv.physicsOceanNodes.empty() || !conv.physicsDynamicPaintNodes.empty() ||
+                         !conv.physicsNodesModifierNodes.empty() ||
                          !conv.meshCacheNodes.empty() ||
                          !conv.physicsCollisionNodes.empty() || !conv.physicsCurveNodes.empty() ||
                          !conv.physicsSolidifyNodes.empty() ||
@@ -12222,6 +12461,7 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         BlendAttachTypedMemCaches(conv);
         BlendEmitPhysicsInvBag(pjson, pha, "BLEND_physics_softbody", conv.physicsSoftNodes, nameToIndex);
         BlendEmitPhysicsInvBag(pjson, pha, "BLEND_physics_cloth", conv.physicsClothNodes, nameToIndex);
+        BlendEmitPhysicsInvBag(pjson, pha, "BLEND_modifier_nodes", conv.physicsNodesModifierNodes, nameToIndex);
         BlendEmitPhysicsInvBag(pjson, pha, "BLEND_physics_fluid", conv.physicsFluidNodes, nameToIndex);
         BlendEmitPhysicsInvBag(pjson, pha, "BLEND_physics_smoke", conv.physicsSmokeNodes, nameToIndex);
         BlendEmitPhysicsInvBag(pjson, pha, "BLEND_physics_rigidbody", conv.physicsRigidNodes, nameToIndex);
@@ -12324,6 +12564,9 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
                 }
                 if (inst.hasHairStep) {
                     BlendJsonAddInt(node, pha, "hair_step", inst.hair_step);
+                }
+                if (inst.hasDrawStep) {
+                    BlendJsonAddInt(node, pha, "draw_step", inst.draw_step);
                 }
                 if (inst.hasRenStep) {
                     BlendJsonAddInt(node, pha, "ren_step", inst.ren_step);

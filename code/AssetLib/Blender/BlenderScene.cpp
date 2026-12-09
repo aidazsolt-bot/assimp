@@ -1910,14 +1910,95 @@ template <>
 void Structure::Convert<ClothSimSettings>(
         ClothSimSettings &dest,
         const FileDatabase &db) const {
-    ReadField<ErrorPolicy_Igno>(dest.mass, "mass", db);
-    ReadField<ErrorPolicy_Igno>(dest.shear, "shear", db);
-    ReadField<ErrorPolicy_Igno>(dest.bending, "bending", db);
-    ReadField<ErrorPolicy_Igno>(dest.tension, "tension", db);
-    ReadFieldArray<ErrorPolicy_Igno>(dest.gravity, "gravity", db);
-    ReadField<ErrorPolicy_Igno>(dest.goalspring, "goalspring", db);
-    ReadField<ErrorPolicy_Igno>(dest.goalfrict, "goalfrict", db);
-    ReadField<ErrorPolicy_Igno>(dest.stepsPerFrame, "stepsPerFrame", db);
+    dest.present.clear();
+    BLEND_OPT(dest, mingoal);
+    BLEND_OPT(dest, Cdis);
+    BLEND_OPT(dest, Cvi);
+    BLEND_OPT_ARR(dest, gravity);
+    BLEND_OPT(dest, dt);
+    BLEND_OPT(dest, mass);
+    BLEND_OPT(dest, structural);
+    BLEND_OPT(dest, shear);
+    BLEND_OPT(dest, bending);
+    BLEND_OPT(dest, max_bend);
+    BLEND_OPT(dest, max_struct);
+    BLEND_OPT(dest, max_shear);
+    BLEND_OPT(dest, max_sewing);
+    BLEND_OPT(dest, avg_spring_len);
+    BLEND_OPT(dest, timescale);
+    BLEND_OPT(dest, time_scale);
+    BLEND_OPT(dest, maxgoal);
+    BLEND_OPT(dest, eff_force_scale);
+    BLEND_OPT(dest, eff_wind_scale);
+    BLEND_OPT(dest, sim_time_old);
+    BLEND_OPT(dest, defgoal);
+    BLEND_OPT(dest, goalspring);
+    BLEND_OPT(dest, goalfrict);
+    BLEND_OPT(dest, velocity_smooth);
+    BLEND_OPT(dest, density_target);
+    BLEND_OPT(dest, density_strength);
+    BLEND_OPT(dest, collider_friction);
+    BLEND_OPT(dest, vel_damping);
+    BLEND_OPT(dest, shrink_min);
+    BLEND_OPT(dest, shrink_max);
+    BLEND_OPT(dest, uniform_pressure_force);
+    BLEND_OPT(dest, target_volume);
+    BLEND_OPT(dest, pressure_factor);
+    BLEND_OPT(dest, fluid_density);
+    BLEND_OPT(dest, vgroup_pressure);
+    BLEND_OPT(dest, bending_damping);
+    BLEND_OPT(dest, voxel_cell_size);
+    BLEND_OPT(dest, stepsPerFrame);
+    BLEND_OPT(dest, flags);
+    BLEND_OPT(dest, preroll);
+    BLEND_OPT(dest, maxspringlen);
+    BLEND_OPT(dest, solver_type);
+    BLEND_OPT(dest, vgroup_bend);
+    BLEND_OPT(dest, vgroup_mass);
+    BLEND_OPT(dest, vgroup_struct);
+    BLEND_OPT(dest, vgroup_shrink);
+    BLEND_OPT(dest, shapekey_rest);
+    BLEND_OPT(dest, presets);
+    BLEND_OPT(dest, reset);
+    BLEND_OPT(dest, bending_model);
+    BLEND_OPT(dest, vgroup_shear);
+    BLEND_OPT(dest, tension);
+    BLEND_OPT(dest, compression);
+    BLEND_OPT(dest, max_tension);
+    BLEND_OPT(dest, max_compression);
+    BLEND_OPT(dest, tension_damp);
+    BLEND_OPT(dest, compression_damp);
+    BLEND_OPT(dest, shear_damp);
+    BLEND_OPT(dest, internal_spring_max_length);
+    BLEND_OPT(dest, internal_spring_max_diversion);
+    BLEND_OPT(dest, vgroup_intern);
+    BLEND_OPT(dest, internal_tension);
+    BLEND_OPT(dest, internal_compression);
+    BLEND_OPT(dest, max_internal_tension);
+    BLEND_OPT(dest, max_internal_compression);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<ClothCollSettings>(
+        ClothCollSettings &dest,
+        const FileDatabase &db) const {
+    dest.present.clear();
+    BLEND_OPT(dest, epsilon);
+    BLEND_OPT(dest, self_friction);
+    BLEND_OPT(dest, friction);
+    BLEND_OPT(dest, damping);
+    BLEND_OPT(dest, selfepsilon);
+    BLEND_OPT(dest, repel_force);
+    BLEND_OPT(dest, distance_repel);
+    BLEND_OPT(dest, flags);
+    BLEND_OPT(dest, self_loop_count);
+    BLEND_OPT(dest, loop_count);
+    BLEND_OPT(dest, vgroup_selfcol);
+    BLEND_OPT(dest, vgroup_objcol);
+    BLEND_OPT(dest, clamp);
+    BLEND_OPT(dest, self_clamp);
     db.reader->IncPtr(size);
 }
 
@@ -1928,6 +2009,7 @@ void Structure::Convert<ClothModifierData>(
         const FileDatabase &db) const {
     ReadField<ErrorPolicy_Fail>(dest.modifier, "modifier", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.sim_parms, "*sim_parms", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.coll_parms, "*coll_parms", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.point_cache, "*point_cache", db);
     db.reader->IncPtr(size);
 }
@@ -2061,9 +2143,18 @@ template <>
 void Structure::Convert<NodesModifierData>(
         NodesModifierData &dest,
         const FileDatabase &db) const {
+    dest.present.clear();
     ReadField<ErrorPolicy_Fail>(dest.modifier, "modifier", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.node_group, "*node_group", db);
-    ReadField<ErrorPolicy_Igno>(dest.settings, "settings", db);
+    if (Get("settings") != nullptr) {
+        ReadField<ErrorPolicy_Igno>(dest.settings, "settings", db);
+        dest.present.insert("settings");
+    } else if (Get("settings_legacy") != nullptr) {
+        ReadField<ErrorPolicy_Igno>(dest.settings, "settings_legacy", db);
+        dest.present.insert("settings_legacy");
+    }
+    BLEND_OPT(dest, flag);
+    BLEND_OPT(dest, bake_target);
     db.reader->IncPtr(size);
 }
 
@@ -2117,6 +2208,12 @@ void Structure::Convert<ParticleData>(
     dest.hasTotkey = (Get("totkey") != nullptr);
     if (dest.hasTotkey) {
         ReadField<ErrorPolicy_Igno>(dest.totkey, "totkey", db);
+        // ParticleData.hair points at totkey keys inside a packed HairKey block.
+        if (dest.totkey <= 0) {
+            dest.hair.reset();
+        } else if (static_cast<size_t>(dest.totkey) < dest.hair.size()) {
+            dest.hair.resize(static_cast<size_t>(dest.totkey));
+        }
     }
     dest.hasNum = (Get("num") != nullptr);
     if (dest.hasNum) {
@@ -2248,6 +2345,10 @@ void Structure::Convert<ParticleSettings>(
     dest.hasHairStep = (Get("hair_step") != nullptr);
     if (dest.hasHairStep) {
         ReadField<ErrorPolicy_Igno>(dest.hair_step, "hair_step", db);
+    }
+    dest.hasDrawStep = (Get("draw_step") != nullptr);
+    if (dest.hasDrawStep) {
+        ReadField<ErrorPolicy_Igno>(dest.draw_step, "draw_step", db);
     }
     dest.hasRenStep = (Get("ren_step") != nullptr);
     if (dest.hasRenStep) {
@@ -2513,6 +2614,10 @@ void Structure::Convert<ParticleSystem>(
     dest.hasPtcaches = (Get("ptcaches") != nullptr);
     if (dest.hasPtcaches) {
         ReadField<ErrorPolicy_Igno>(dest.ptcaches, "ptcaches", db);
+    }
+    dest.hasClmd = (Get("*clmd") != nullptr);
+    if (dest.hasClmd) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.clmd, "*clmd", db);
     }
     ReadFieldArray<ErrorPolicy_Igno>(dest.name, "name", db);
     dest.hasSeed = (Get("seed") != nullptr);
@@ -3846,7 +3951,11 @@ void Structure::Convert<bNodeTree>(
     ReadField<ErrorPolicy_Warn>(dest.id, "id", db);
     ReadField<ErrorPolicy_Igno>(dest.nodes, "nodes", db);
     ReadField<ErrorPolicy_Igno>(dest.links, "links", db);
-    ReadField<ErrorPolicy_Igno>(dest.inputs, "inputs", db);
+    if (Get("inputs") != nullptr) {
+        ReadField<ErrorPolicy_Igno>(dest.inputs, "inputs", db);
+    } else if (Get("inputs_legacy") != nullptr) {
+        ReadField<ErrorPolicy_Igno>(dest.inputs, "inputs_legacy", db);
+    }
     db.reader->IncPtr(size);
 }
 
@@ -4788,6 +4897,7 @@ void DNA::RegisterConverters() {
     converters["FluidEffectorSettings"] = DNA::FactoryPair(&Structure::Allocate<FluidEffectorSettings>, &Structure::Convert<FluidEffectorSettings>);
     converters["ClothModifierData"] = DNA::FactoryPair(&Structure::Allocate<ClothModifierData>, &Structure::Convert<ClothModifierData>);
     converters["ClothSimSettings"] = DNA::FactoryPair(&Structure::Allocate<ClothSimSettings>, &Structure::Convert<ClothSimSettings>);
+    converters["ClothCollSettings"] = DNA::FactoryPair(&Structure::Allocate<ClothCollSettings>, &Structure::Convert<ClothCollSettings>);
     converters["IDPropertyData"] = DNA::FactoryPair(&Structure::Allocate<IDPropertyData>, &Structure::Convert<IDPropertyData>);
     converters["IDProperty"] = DNA::FactoryPair(&Structure::Allocate<IDProperty>, &Structure::Convert<IDProperty>);
     converters["NodesModifierSettings"] = DNA::FactoryPair(&Structure::Allocate<NodesModifierSettings>, &Structure::Convert<NodesModifierSettings>);

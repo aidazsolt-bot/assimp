@@ -315,6 +315,8 @@ struct ConversionData {
     };
     std::vector<PhysicsInvNode> physicsSoftNodes;
     std::vector<PhysicsInvNode> physicsClothNodes;
+    /** Geometry Nodes modifiers that are not name-routed into another physics bag. */
+    std::vector<PhysicsInvNode> physicsNodesModifierNodes;
     std::vector<PhysicsInvNode> physicsFluidNodes;
     std::vector<PhysicsInvNode> physicsSmokeNodes;
     std::vector<PhysicsInvNode> physicsRigidNodes;
@@ -446,6 +448,7 @@ struct ConversionData {
         float randlife{ 0.f };
         float randlength{ 0.f };
         short hair_step{ 5 };
+        short draw_step{ 2 };
         short ren_step{ 3 };
         /** DNA normfac; emit hair_length = normfac*4 when hasHairLength. */
         float normfac{ 1.f };
@@ -469,6 +472,7 @@ struct ConversionData {
         bool hasRandlife{ false };
         bool hasRandlength{ false };
         bool hasHairStep{ false };
+        bool hasDrawStep{ false };
         bool hasRenStep{ false };
         std::vector<std::string> prototypeNames;
         std::vector<int> prototypeCounts;

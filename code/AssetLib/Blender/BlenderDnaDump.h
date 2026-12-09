@@ -783,6 +783,17 @@ private:
             o.AddMember("value", value, a);
             return;
         }
+        if (type == 6) {
+            const Field *groupField = dataStruct->Get("group");
+            if (groupField == nullptr) {
+                return;
+            }
+            rapidjson::Value children = DumpList(pos + dataField->offset + groupField->offset, depth, a, false);
+            if (children.IsArray() && !children.Empty()) {
+                o.AddMember("value", children, a);
+            }
+            return;
+        }
         if (type != 0 && type != 5 && type != 7 && type != 9) return;
         const Field *pointerField = dataStruct->Get("*pointer");
         if (pointerField == nullptr) return;
