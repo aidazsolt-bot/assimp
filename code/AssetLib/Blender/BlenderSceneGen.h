@@ -436,6 +436,11 @@ void Structure::Convert<UnitSettings>(
         const FileDatabase &db) const;
 
 template <>
+void Structure::Convert<RaytraceEEVEE>(
+        RaytraceEEVEE &dest,
+        const FileDatabase &db) const;
+
+template <>
 void Structure::Convert<SceneEEVEE>(
         SceneEEVEE &dest,
         const FileDatabase &db) const;

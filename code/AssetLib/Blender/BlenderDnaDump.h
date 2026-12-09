@@ -344,9 +344,9 @@ private:
     }
 
     std::unordered_map<uint64_t, std::vector<const FileBlockHead *>> mScopeIndex;
-    static constexpr size_t kMaxNodes = 600000;
-    static constexpr size_t kMaxScalarArray = 65536;
-    static constexpr int kMaxDepth = 24;
+    static constexpr size_t kMaxNodes = 50000000;
+    static constexpr size_t kMaxScalarArray = 50000000;
+    static constexpr int kMaxDepth = 48;
 
     const FileDatabase &mDb;
     std::unordered_set<uint64_t> mVisited;
@@ -565,7 +565,7 @@ private:
         uint64_t cur = ReadPtr(pos);
         std::unordered_set<uint64_t> seen;
         size_t guard = 0;
-        while (cur != 0 && guard++ < 200000 && mBudget > 0) {
+        while (cur != 0 && guard++ < 10000000 && mBudget > 0) {
             const FileBlockHead *blk = Locate(cur);
             if (blk == nullptr || blk->dna_index >= mDb.dna.structures.size() || !seen.insert(cur).second) {
                 break;
@@ -609,7 +609,7 @@ private:
             }
             cur = ReadPtr(nextBase + nf->offset);
         }
-        if (cur != 0 && (guard > 200000 || mBudget == 0)) mTruncated = true;
+        if (cur != 0 && (guard > 10000000 || mBudget == 0)) mTruncated = true;
         return arr;
     }
 

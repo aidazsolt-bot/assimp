@@ -4127,36 +4127,115 @@ static void BlendEmitEngineIdPropGroups(const Assimp::Blender::IDProperty *root,
 /** DNA SceneEEVEE → JSON object (Presence fields only). */
 static void BlendEmitSceneEeveeDna(const Assimp::Blender::SceneEEVEE &ee, rapidjson::Value &dest,
         rapidjson::Document::AllocatorType &a) {
+    using Assimp::Blender::BlendJsonAddBool;
     using Assimp::Blender::BlendJsonAddDouble;
     using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddMember;
+    const auto &p = ee.present;
     rapidjson::Value obj(rapidjson::kObjectType);
-    if (ee.hasFlag) {
-        BlendJsonAddInt(obj, a, "flag", ee.flag);
+    auto addInt = [&](const char *k, int v) {
+        if (p.count(k) != 0) {
+            BlendJsonAddInt(obj, a, k, v);
+        }
+    };
+    auto addF = [&](const char *k, float v) {
+        if (p.count(k) != 0) {
+            BlendJsonAddDouble(obj, a, k, v);
+        }
+    };
+    addInt("flag", ee.flag);
+    if (p.count("flag") != 0) {
+        // Authored DNA eSceneEEVEE_Flag bits (not invented defaults).
+        BlendJsonAddBool(obj, a, "volumetric_shadows", (ee.flag & (1 << 2)) != 0);
+        BlendJsonAddBool(obj, a, "gtao_enabled", (ee.flag & (1 << 4)) != 0);
+        BlendJsonAddBool(obj, a, "taa_reprojection", (ee.flag & (1 << 11)) != 0);
+        BlendJsonAddBool(obj, a, "ssr_enabled", (ee.flag & (1 << 14)) != 0);
+        BlendJsonAddBool(obj, a, "gi_autobake", (ee.flag & (1 << 19)) != 0);
+        BlendJsonAddBool(obj, a, "overscan_enabled", (ee.flag & (1 << 21)) != 0);
+        BlendJsonAddBool(obj, a, "dof_jitter", (ee.flag & (1 << 23)) != 0);
+        BlendJsonAddBool(obj, a, "shadow_enabled", (ee.flag & (1 << 24)) != 0);
+        BlendJsonAddBool(obj, a, "raytrace_options_split", (ee.flag & (1 << 25)) != 0);
+        BlendJsonAddBool(obj, a, "shadow_jittered_viewport", (ee.flag & (1 << 26)) != 0);
+        BlendJsonAddBool(obj, a, "volume_custom_range", (ee.flag & (1 << 27)) != 0);
+        BlendJsonAddBool(obj, a, "fast_gi_enabled", (ee.flag & (1 << 28)) != 0);
     }
-    if (ee.hasGiDiffuseBounces) {
-        BlendJsonAddInt(obj, a, "gi_diffuse_bounces", ee.gi_diffuse_bounces);
+    addInt("gi_diffuse_bounces", ee.gi_diffuse_bounces);
+    addInt("gi_cubemap_resolution", ee.gi_cubemap_resolution);
+    addInt("gi_visibility_resolution", ee.gi_visibility_resolution);
+    addF("gi_glossy_clamp", ee.gi_glossy_clamp);
+    addInt("gi_irradiance_pool_size", ee.gi_irradiance_pool_size);
+    addInt("taa_samples", ee.taa_samples);
+    addInt("taa_render_samples", ee.taa_render_samples);
+    addF("volumetric_start", ee.volumetric_start);
+    addF("volumetric_end", ee.volumetric_end);
+    addInt("volumetric_tile_size", ee.volumetric_tile_size);
+    addInt("volumetric_samples", ee.volumetric_samples);
+    addF("volumetric_sample_distribution", ee.volumetric_sample_distribution);
+    addF("volumetric_light_clamp", ee.volumetric_light_clamp);
+    addInt("volumetric_shadow_samples", ee.volumetric_shadow_samples);
+    addInt("volumetric_ray_depth", ee.volumetric_ray_depth);
+    addF("gtao_distance", ee.gtao_distance);
+    addF("gtao_thickness", ee.gtao_thickness);
+    addF("fast_gi_bias", ee.fast_gi_bias);
+    addInt("fast_gi_resolution", ee.fast_gi_resolution);
+    addInt("fast_gi_step_count", ee.fast_gi_step_count);
+    addInt("fast_gi_ray_count", ee.fast_gi_ray_count);
+    addF("fast_gi_quality", ee.fast_gi_quality);
+    addF("fast_gi_distance", ee.fast_gi_distance);
+    addF("fast_gi_thickness_near", ee.fast_gi_thickness_near);
+    if (p.count("fast_gi_method") != 0) {
+        BlendJsonAddInt(obj, a, "fast_gi_method", static_cast<int>(ee.fast_gi_method));
     }
-    if (ee.hasTaaSamples) {
-        BlendJsonAddInt(obj, a, "taa_samples", ee.taa_samples);
+    addF("bokeh_overblur", ee.bokeh_overblur);
+    addF("bokeh_max_size", ee.bokeh_max_size);
+    addF("bokeh_threshold", ee.bokeh_threshold);
+    addF("bokeh_neighbor_max", ee.bokeh_neighbor_max);
+    addInt("motion_blur_samples", ee.motion_blur_samples);
+    addInt("motion_blur_max", ee.motion_blur_max);
+    addInt("motion_blur_steps", ee.motion_blur_steps);
+    addInt("motion_blur_position_deprecated", ee.motion_blur_position_deprecated);
+    addF("motion_blur_shutter_deprecated", ee.motion_blur_shutter_deprecated);
+    addF("motion_blur_depth_scale", ee.motion_blur_depth_scale);
+    addInt("shadow_cube_size_deprecated", ee.shadow_cube_size_deprecated);
+    addInt("shadow_pool_size", ee.shadow_pool_size);
+    addInt("shadow_ray_count", ee.shadow_ray_count);
+    addInt("shadow_step_count", ee.shadow_step_count);
+    addF("shadow_resolution_scale", ee.shadow_resolution_scale);
+    addF("clamp_surface_direct", ee.clamp_surface_direct);
+    addF("clamp_surface_indirect", ee.clamp_surface_indirect);
+    addF("clamp_volume_direct", ee.clamp_volume_direct);
+    addF("clamp_volume_indirect", ee.clamp_volume_indirect);
+    addF("direct_light_intensity", ee.direct_light_intensity);
+    addF("indirect_light_intensity", ee.indirect_light_intensity);
+    addInt("ray_tracing_method", ee.ray_tracing_method);
+    if (p.count("ray_tracing_options") != 0) {
+        const auto &rt = ee.ray_tracing_options;
+        const auto &rp = rt.present;
+        rapidjson::Value ro(rapidjson::kObjectType);
+        auto addRtI = [&](const char *k, int v) {
+            if (rp.count(k) != 0) {
+                BlendJsonAddInt(ro, a, k, v);
+            }
+        };
+        auto addRtF = [&](const char *k, float v) {
+            if (rp.count(k) != 0) {
+                BlendJsonAddDouble(ro, a, k, v);
+            }
+        };
+        addRtF("screen_trace_quality", rt.screen_trace_quality);
+        addRtF("screen_trace_thickness", rt.screen_trace_thickness);
+        addRtF("trace_max_roughness", rt.trace_max_roughness);
+        addRtI("resolution_scale", rt.resolution_scale);
+        addRtI("flag", rt.flag);
+        addRtI("denoise_stages", rt.denoise_stages);
+        addRtF("backface_radiance_scale", rt.backface_radiance_scale);
+        if (!ro.ObjectEmpty()) {
+            BlendJsonAddMember(obj, a, "ray_tracing_options", std::move(ro));
+        }
     }
-    if (ee.hasTaaRenderSamples) {
-        BlendJsonAddInt(obj, a, "taa_render_samples", ee.taa_render_samples);
-    }
-    if (ee.hasVolumetricStart) {
-        BlendJsonAddDouble(obj, a, "volumetric_start", ee.volumetric_start);
-    }
-    if (ee.hasVolumetricEnd) {
-        BlendJsonAddDouble(obj, a, "volumetric_end", ee.volumetric_end);
-    }
-    if (ee.hasVolumetricTileSize) {
-        BlendJsonAddInt(obj, a, "volumetric_tile_size", ee.volumetric_tile_size);
-    }
-    if (ee.hasVolumetricSamples) {
-        BlendJsonAddInt(obj, a, "volumetric_samples", ee.volumetric_samples);
-    }
-    if (ee.hasShadowPoolSize) {
-        BlendJsonAddInt(obj, a, "shadow_pool_size", ee.shadow_pool_size);
-    }
+    addF("overscan", ee.overscan);
+    addF("light_threshold", ee.light_threshold);
+    addF("time_limit", ee.time_limit);
     if (!obj.ObjectEmpty()) {
         rapidjson::Value k("eevee", a);
         dest.AddMember(k, obj, a);
@@ -8145,7 +8224,8 @@ static void BlendClassifyModifierEmit(int type, const char *modName, const char 
     emitClass = "unreadable";
     bagKey = nullptr;
     gnBlastUnreadable = false;
-    if (type == ModifierData::eModifierType_Mirror || type == ModifierData::eModifierType_Subsurf) {
+    if (type == ModifierData::eModifierType_Mirror || type == ModifierData::eModifierType_Subsurf ||
+            type == ModifierData::eModifierType_Bevel) {
         // Topology-changing: not baked, the Host evaluates from the emitted modifier payload.
         emitClass = "deferred";
         return;
@@ -8258,6 +8338,9 @@ static void BlendEmitModifierStackOnNode(aiNode *node, const Assimp::Blender::Ob
     }
     const char *objName = obj->id.name + 2;
     std::ostringstream stack;
+    rapidjson::Document stackDoc;
+    stackDoc.SetArray();
+    auto &sa = stackDoc.GetAllocator();
     int count = 0;
     const SharedModifierData *cur = static_cast<const SharedModifierData *>(obj->modifiers.first.get());
     for (; cur; cur = static_cast<const SharedModifierData *>(cur->modifier.next.get()), ++count) {
@@ -8281,6 +8364,15 @@ static void BlendEmitModifierStackOnNode(aiNode *node, const Assimp::Blender::Ob
         if (bagKey != nullptr) {
             stack << ':' << bagKey;
         }
+        rapidjson::Value item(rapidjson::kObjectType);
+        BlendJsonAddInt(item, sa, "slot", count);
+        BlendJsonAddString(item, sa, "name", dat.name);
+        BlendJsonAddString(item, sa, "typeLabel", typeLab);
+        BlendJsonAddString(item, sa, "class", emitClass);
+        if (bagKey != nullptr) {
+            BlendJsonAddString(item, sa, "bag", bagKey);
+        }
+        stackDoc.PushBack(item, sa);
         if (std::strcmp(emitClass, "unreadable") == 0 && !gnBlast) {
             // Specific blast GN token is emitted in CollectBlendPhysicsModifiers.
             std::string sk = "BLEND_modifier_unreadable:";
@@ -8300,16 +8392,22 @@ static void BlendEmitModifierStackOnNode(aiNode *node, const Assimp::Blender::Ob
     }
     node->mMetaData->Add("$mod.blend.count", count);
     node->mMetaData->Add("$mod.blend.stack", aiString(stack.str()));
+    node->mMetaData->Add("$mod.blend.stackJson", aiString(BlendJsonSerialize(stackDoc).c_str()));
     // Assimp-usual mesh bind: node owns mesh indices (same as sidecar meshes[]).
     if (node->mNumMeshes > 0) {
         std::ostringstream meshes;
+        rapidjson::Document meshDoc;
+        meshDoc.SetArray();
+        auto &ma = meshDoc.GetAllocator();
         for (unsigned i = 0; i < node->mNumMeshes; ++i) {
             if (i) {
                 meshes << ',';
             }
             meshes << node->mMeshes[i];
+            meshDoc.PushBack(node->mMeshes[i], ma);
         }
         node->mMetaData->Add("$mod.blend.meshes", aiString(meshes.str()));
+        node->mMetaData->Add("$mod.blend.meshesJson", aiString(BlendJsonSerialize(meshDoc).c_str()));
     }
 }
 
@@ -11544,7 +11642,7 @@ static void BlendBuildDnaDump(ConversionData &conv, const Scene &scene) {
         "rigidbody_constraint", "soft", "pd", "particlesystem", "modifiers", "type", "data",
         "defbase", "parent", "parentinv", "parsubstr", "partype", "obmat", "loc", "dloc", "scale", "dscale",
         "rot", "drot", "quat", "dquat", "rotAxis", "drotAxis", "rotAngle", "drotAngle", "rotmode" };
-    static const std::set<std::string> kSceneFields = { "id", "adt", "r", "physics_settings", "rigidbody_world" };
+    static const std::set<std::string> kSceneFields = { "id", "adt", "r", "physics_settings", "rigidbody_world", "eevee", "hydra" };
     static const std::set<std::string> kAdtOnly = { "id", "adt" };
 
     const auto t0 = std::chrono::steady_clock::now();
@@ -14432,7 +14530,8 @@ static void BlendEmitCameraFilmNodeMetadata(aiNode *node, const Assimp::Blender:
     }
     if (cam->hasSensorFit) {
         ensure();
-        const char *fit = cam->sensor_fit == 1 ? "HORIZONTAL" : cam->sensor_fit == 2 ? "VERTICAL" : "AUTO";
+        const char *fit = cam->sensor_fit == 1 ? "HORIZONTAL" : cam->sensor_fit == 2 ? "VERTICAL" :
+                                                                                       "AUTO";
         node->mMetaData->Add("$cam.blend.sensor_fit", aiString(fit));
     }
 }

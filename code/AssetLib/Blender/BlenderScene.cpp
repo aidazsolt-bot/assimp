@@ -4367,45 +4367,78 @@ void Structure::Convert<ToolSettings>(
 
 //--------------------------------------------------------------------------------
 template <>
+void Structure::Convert<RaytraceEEVEE>(
+        RaytraceEEVEE &dest,
+        const FileDatabase &db) const {
+    BLEND_OPT(dest, screen_trace_quality);
+    BLEND_OPT(dest, screen_trace_thickness);
+    BLEND_OPT(dest, trace_max_roughness);
+    BLEND_OPT(dest, resolution_scale);
+    BLEND_OPT(dest, flag);
+    BLEND_OPT(dest, denoise_stages);
+    BLEND_OPT(dest, backface_radiance_scale);
+    db.reader->IncPtr(size);
+}
+
+template <>
 void Structure::Convert<SceneEEVEE>(
         SceneEEVEE &dest,
         const FileDatabase &db) const {
-    dest.hasFlag = (Get("flag") != nullptr);
-    if (dest.hasFlag) {
-        ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    BLEND_OPT(dest, flag);
+    BLEND_OPT(dest, gi_diffuse_bounces);
+    BLEND_OPT(dest, gi_cubemap_resolution);
+    BLEND_OPT(dest, gi_visibility_resolution);
+    BLEND_OPT(dest, gi_glossy_clamp);
+    BLEND_OPT(dest, gi_irradiance_pool_size);
+    BLEND_OPT(dest, taa_samples);
+    BLEND_OPT(dest, taa_render_samples);
+    BLEND_OPT(dest, volumetric_start);
+    BLEND_OPT(dest, volumetric_end);
+    BLEND_OPT(dest, volumetric_tile_size);
+    BLEND_OPT(dest, volumetric_samples);
+    BLEND_OPT(dest, volumetric_sample_distribution);
+    BLEND_OPT(dest, volumetric_light_clamp);
+    BLEND_OPT(dest, volumetric_shadow_samples);
+    BLEND_OPT(dest, volumetric_ray_depth);
+    BLEND_OPT(dest, gtao_distance);
+    BLEND_OPT(dest, gtao_thickness);
+    BLEND_OPT(dest, fast_gi_bias);
+    BLEND_OPT(dest, fast_gi_resolution);
+    BLEND_OPT(dest, fast_gi_step_count);
+    BLEND_OPT(dest, fast_gi_ray_count);
+    BLEND_OPT(dest, fast_gi_quality);
+    BLEND_OPT(dest, fast_gi_distance);
+    BLEND_OPT(dest, fast_gi_thickness_near);
+    BLEND_OPT(dest, fast_gi_method);
+    BLEND_OPT(dest, bokeh_overblur);
+    BLEND_OPT(dest, bokeh_max_size);
+    BLEND_OPT(dest, bokeh_threshold);
+    BLEND_OPT(dest, bokeh_neighbor_max);
+    BLEND_OPT(dest, motion_blur_samples);
+    BLEND_OPT(dest, motion_blur_max);
+    BLEND_OPT(dest, motion_blur_steps);
+    BLEND_OPT(dest, motion_blur_position_deprecated);
+    BLEND_OPT(dest, motion_blur_shutter_deprecated);
+    BLEND_OPT(dest, motion_blur_depth_scale);
+    BLEND_OPT(dest, shadow_cube_size_deprecated);
+    BLEND_OPT(dest, shadow_pool_size);
+    BLEND_OPT(dest, shadow_ray_count);
+    BLEND_OPT(dest, shadow_step_count);
+    BLEND_OPT(dest, shadow_resolution_scale);
+    BLEND_OPT(dest, clamp_surface_direct);
+    BLEND_OPT(dest, clamp_surface_indirect);
+    BLEND_OPT(dest, clamp_volume_direct);
+    BLEND_OPT(dest, clamp_volume_indirect);
+    BLEND_OPT(dest, direct_light_intensity);
+    BLEND_OPT(dest, indirect_light_intensity);
+    BLEND_OPT(dest, ray_tracing_method);
+    if (Get("ray_tracing_options") != nullptr) {
+        ReadField<ErrorPolicy_Igno>(dest.ray_tracing_options, "ray_tracing_options", db);
+        dest.present.insert("ray_tracing_options");
     }
-    dest.hasGiDiffuseBounces = (Get("gi_diffuse_bounces") != nullptr);
-    if (dest.hasGiDiffuseBounces) {
-        ReadField<ErrorPolicy_Igno>(dest.gi_diffuse_bounces, "gi_diffuse_bounces", db);
-    }
-    dest.hasTaaSamples = (Get("taa_samples") != nullptr);
-    if (dest.hasTaaSamples) {
-        ReadField<ErrorPolicy_Igno>(dest.taa_samples, "taa_samples", db);
-    }
-    dest.hasTaaRenderSamples = (Get("taa_render_samples") != nullptr);
-    if (dest.hasTaaRenderSamples) {
-        ReadField<ErrorPolicy_Igno>(dest.taa_render_samples, "taa_render_samples", db);
-    }
-    dest.hasVolumetricStart = (Get("volumetric_start") != nullptr);
-    if (dest.hasVolumetricStart) {
-        ReadField<ErrorPolicy_Igno>(dest.volumetric_start, "volumetric_start", db);
-    }
-    dest.hasVolumetricEnd = (Get("volumetric_end") != nullptr);
-    if (dest.hasVolumetricEnd) {
-        ReadField<ErrorPolicy_Igno>(dest.volumetric_end, "volumetric_end", db);
-    }
-    dest.hasVolumetricTileSize = (Get("volumetric_tile_size") != nullptr);
-    if (dest.hasVolumetricTileSize) {
-        ReadField<ErrorPolicy_Igno>(dest.volumetric_tile_size, "volumetric_tile_size", db);
-    }
-    dest.hasVolumetricSamples = (Get("volumetric_samples") != nullptr);
-    if (dest.hasVolumetricSamples) {
-        ReadField<ErrorPolicy_Igno>(dest.volumetric_samples, "volumetric_samples", db);
-    }
-    dest.hasShadowPoolSize = (Get("shadow_pool_size") != nullptr);
-    if (dest.hasShadowPoolSize) {
-        ReadField<ErrorPolicy_Igno>(dest.shadow_pool_size, "shadow_pool_size", db);
-    }
+    BLEND_OPT(dest, overscan);
+    BLEND_OPT(dest, light_threshold);
+    BLEND_OPT(dest, time_limit);
     db.reader->IncPtr(size);
 }
 
@@ -4855,6 +4888,7 @@ void DNA::RegisterConverters() {
     converters["World"] = DNA::FactoryPair(&Structure::Allocate<World>, &Structure::Convert<World>);
     converters["RenderData"] = DNA::FactoryPair(&Structure::Allocate<RenderData>, &Structure::Convert<RenderData>);
     converters["UnitSettings"] = DNA::FactoryPair(&Structure::Allocate<UnitSettings>, &Structure::Convert<UnitSettings>);
+    converters["RaytraceEEVEE"] = DNA::FactoryPair(&Structure::Allocate<RaytraceEEVEE>, &Structure::Convert<RaytraceEEVEE>);
     converters["SceneEEVEE"] = DNA::FactoryPair(&Structure::Allocate<SceneEEVEE>, &Structure::Convert<SceneEEVEE>);
     converters["SceneHydra"] = DNA::FactoryPair(&Structure::Allocate<SceneHydra>, &Structure::Convert<SceneHydra>);
     converters["MLoopCol"] = DNA::FactoryPair(&Structure::Allocate<MLoopCol>, &Structure::Convert<MLoopCol>);

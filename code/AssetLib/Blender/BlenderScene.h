@@ -759,8 +759,7 @@ struct ImageUser final : ElemBase {
     std::string scene;
 
     ImageUser() :
-            framenr(0), frames(0), offset(0), sfra(0), cycl(0), multiview_eye(0), pass(0), tile(0),
-            multi_index(0), view(0), layer(0), flag(0) {}
+            framenr(0), frames(0), offset(0), sfra(0), cycl(0), multiview_eye(0), pass(0), tile(0), multi_index(0), view(0), layer(0), flag(0) {}
 };
 
 /**
@@ -871,9 +870,7 @@ struct NodeTexSky final : ElemBase {
     char sun_disc;
 
     NodeTexSky() :
-            sky_model(0), turbidity(0.f), ground_albedo(0.f), sun_size(0.f), sun_intensity(0.f),
-            sun_elevation(0.f), sun_rotation(0.f), altitude(0.f), air_density(0.f),
-            aerosol_density(0.f), ozone_density(0.f), sun_disc(0) {
+            sky_model(0), turbidity(0.f), ground_albedo(0.f), sun_size(0.f), sun_intensity(0.f), sun_elevation(0.f), sun_rotation(0.f), altitude(0.f), air_density(0.f), aerosol_density(0.f), ozone_density(0.f), sun_disc(0) {
         sun_direction[0] = sun_direction[1] = 0.f;
         sun_direction[2] = 1.f;
     }
@@ -3024,48 +3021,77 @@ struct UnitSettings final : ElemBase {
 };
 
 /**
- * DNA SceneEEVEE subset (Presence per field) — not IDProp; EEVEE lives on Scene.eevee.
- * Host may mirror volumetric / TAA / shadow pools when Present.
+ * DNA RaytraceEEVEE (embedded in SceneEEVEE.ray_tracing_options). Presence per field.
+ */
+struct RaytraceEEVEE final : ElemBase {
+    float screen_trace_quality = 0.f;
+    float screen_trace_thickness = 0.f;
+    float trace_max_roughness = 0.f;
+    int resolution_scale = 0;
+    int flag = 0;
+    int denoise_stages = 0;
+    float backface_radiance_scale = 0.f;
+    BlendFieldSet present;
+};
+
+/**
+ * DNA SceneEEVEE (Presence per field) — not IDProp; EEVEE lives on Scene.eevee.
+ * Host may mirror volumetric / TAA / shadow pools / froxel keys when Present.
  */
 struct SceneEEVEE final : ElemBase {
-    int flag WARN;
-    int gi_diffuse_bounces WARN;
-    int taa_samples WARN;
-    int taa_render_samples WARN;
-    float volumetric_start WARN;
-    float volumetric_end WARN;
-    int volumetric_tile_size WARN;
-    int volumetric_samples WARN;
-    int shadow_pool_size WARN;
-    bool hasFlag WARN;
-    bool hasGiDiffuseBounces WARN;
-    bool hasTaaSamples WARN;
-    bool hasTaaRenderSamples WARN;
-    bool hasVolumetricStart WARN;
-    bool hasVolumetricEnd WARN;
-    bool hasVolumetricTileSize WARN;
-    bool hasVolumetricSamples WARN;
-    bool hasShadowPoolSize WARN;
-
-    SceneEEVEE() :
-            flag(0),
-            gi_diffuse_bounces(0),
-            taa_samples(0),
-            taa_render_samples(0),
-            volumetric_start(0.f),
-            volumetric_end(0.f),
-            volumetric_tile_size(0),
-            volumetric_samples(0),
-            shadow_pool_size(0),
-            hasFlag(false),
-            hasGiDiffuseBounces(false),
-            hasTaaSamples(false),
-            hasTaaRenderSamples(false),
-            hasVolumetricStart(false),
-            hasVolumetricEnd(false),
-            hasVolumetricTileSize(false),
-            hasVolumetricSamples(false),
-            hasShadowPoolSize(false) {}
+    int flag = 0;
+    int gi_diffuse_bounces = 0;
+    int gi_cubemap_resolution = 0;
+    int gi_visibility_resolution = 0;
+    float gi_glossy_clamp = 0.f;
+    int gi_irradiance_pool_size = 0;
+    int taa_samples = 0;
+    int taa_render_samples = 0;
+    float volumetric_start = 0.f;
+    float volumetric_end = 0.f;
+    int volumetric_tile_size = 0;
+    int volumetric_samples = 0;
+    float volumetric_sample_distribution = 0.f;
+    float volumetric_light_clamp = 0.f;
+    int volumetric_shadow_samples = 0;
+    int volumetric_ray_depth = 0;
+    float gtao_distance = 0.f;
+    float gtao_thickness = 0.f;
+    float fast_gi_bias = 0.f;
+    int fast_gi_resolution = 0;
+    int fast_gi_step_count = 0;
+    int fast_gi_ray_count = 0;
+    float fast_gi_quality = 0.f;
+    float fast_gi_distance = 0.f;
+    float fast_gi_thickness_near = 0.f;
+    char fast_gi_method = 0;
+    float bokeh_overblur = 0.f;
+    float bokeh_max_size = 0.f;
+    float bokeh_threshold = 0.f;
+    float bokeh_neighbor_max = 0.f;
+    int motion_blur_samples = 0;
+    int motion_blur_max = 0;
+    int motion_blur_steps = 0;
+    int motion_blur_position_deprecated = 0;
+    float motion_blur_shutter_deprecated = 0.f;
+    float motion_blur_depth_scale = 0.f;
+    int shadow_cube_size_deprecated = 0;
+    int shadow_pool_size = 0;
+    int shadow_ray_count = 0;
+    int shadow_step_count = 0;
+    float shadow_resolution_scale = 0.f;
+    float clamp_surface_direct = 0.f;
+    float clamp_surface_indirect = 0.f;
+    float clamp_volume_direct = 0.f;
+    float clamp_volume_indirect = 0.f;
+    float direct_light_intensity = 0.f;
+    float indirect_light_intensity = 0.f;
+    int ray_tracing_method = 0;
+    RaytraceEEVEE ray_tracing_options;
+    float overscan = 0.f;
+    float light_threshold = 0.f;
+    float time_limit = 0.f;
+    BlendFieldSet present;
 };
 
 /** DNA SceneHydra (Presence) — export_method HYDRA/USD. */
@@ -3499,8 +3525,7 @@ struct BezTriple final : ElemBase {
     float back, amplitude, period;
 
     BezTriple() :
-            ipo(0), tilt(0.f), weight(0.f), radius(0.f), h1(0), h2(0), f1(0), f2(0), f3(0), hide(0),
-            easing(0), auto_handle_type(0), back(0.f), amplitude(0.f), period(0.f) {
+            ipo(0), tilt(0.f), weight(0.f), radius(0.f), h1(0), h2(0), f1(0), f2(0), f3(0), hide(0), easing(0), auto_handle_type(0), back(0.f), amplitude(0.f), period(0.f) {
         memset(vec, 0, sizeof vec);
     }
 };
@@ -3532,8 +3557,7 @@ struct Nurb final : ElemBase {
     int charidx;
 
     Nurb() :
-            type(0), mat_nr(0), hide(0), flag(0), pntsu(0), pntsv(0), resolu(0), resolv(0), orderu(0),
-            orderv(0), flagu(0), flagv(0), tilt_interp(0), radius_interp(0), charidx(0) {}
+            type(0), mat_nr(0), hide(0), flag(0), pntsu(0), pntsv(0), resolu(0), resolv(0), orderu(0), orderv(0), flagu(0), flagv(0), tilt_interp(0), radius_interp(0), charidx(0) {}
 };
 
 /** DNA Curve (legacy Curve / Surface / Font object data, ID code "CU"). */
@@ -3626,13 +3650,7 @@ struct Curve final : ElemBase {
     bool hasCurve{ false };
 
     Curve() :
-            ob_type(0), texspace_flag(0), twist_mode(0), twist_smooth(0.f), smallcaps_scale(0.f),
-            pathlen(0), bevresol(0), totcol(0), flag(0), offset(0.f), extrude(0.f), bevel_radius(0.f),
-            resolu(0), resolv(0), resolu_ren(0), resolv_ren(0), actnu(0), actvert(0), overflow(0),
-            spacemode(0), align_y(0), bevel_mode(0), taper_radius_mode(0), fill_solver(0), fill_rule(0),
-            spacing(0.f), linedist(0.f), shear(0.f), fsize(0.f), wordspace(0.f), ulpos(0.f), ulheight(0.f),
-            xof(0.f), yof(0.f), linewidth(0.f), len_char32(0), len(0), totbox(0), actbox(0), ctime(0.f),
-            bevfac1(0.f), bevfac2(0.f), bevfac1_mapping(0), bevfac2_mapping(0), pos(0), selstart(0), selend(0) {
+            ob_type(0), texspace_flag(0), twist_mode(0), twist_smooth(0.f), smallcaps_scale(0.f), pathlen(0), bevresol(0), totcol(0), flag(0), offset(0.f), extrude(0.f), bevel_radius(0.f), resolu(0), resolv(0), resolu_ren(0), resolv_ren(0), actnu(0), actvert(0), overflow(0), spacemode(0), align_y(0), bevel_mode(0), taper_radius_mode(0), fill_solver(0), fill_rule(0), spacing(0.f), linedist(0.f), shear(0.f), fsize(0.f), wordspace(0.f), ulpos(0.f), ulheight(0.f), xof(0.f), yof(0.f), linewidth(0.f), len_char32(0), len(0), totbox(0), actbox(0), ctime(0.f), bevfac1(0.f), bevfac2(0.f), bevfac1_mapping(0), bevfac2_mapping(0), pos(0), selstart(0), selend(0) {
         texspace_location[0] = texspace_location[1] = texspace_location[2] = 0.f;
         texspace_size[0] = texspace_size[1] = texspace_size[2] = 1.f;
         memset(family, 0, sizeof family);
