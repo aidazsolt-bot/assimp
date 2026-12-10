@@ -1599,6 +1599,17 @@ void Structure::Convert<CurveModifierData>(
 
 //--------------------------------------------------------------------------------
 template <>
+void Structure::Convert<EffectorWeights>(
+        EffectorWeights &dest,
+        const FileDatabase &db) const {
+    BLEND_OPT_ARR(dest, weight);
+    BLEND_OPT(dest, global_gravity);
+    BLEND_OPT(dest, flag);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
 void Structure::Convert<PartDeflect>(
         PartDeflect &dest,
         const FileDatabase &db) const {
@@ -1608,6 +1619,17 @@ void Structure::Convert<PartDeflect>(
     ReadField<ErrorPolicy_Igno>(dest.falloff, "falloff", db);
     ReadField<ErrorPolicy_Igno>(dest.shape, "shape", db);
     ReadField<ErrorPolicy_Igno>(dest.f_strength, "f_strength", db);
+    BLEND_OPT(dest, f_damp);
+    BLEND_OPT(dest, f_flow);
+    BLEND_OPT(dest, f_size);
+    BLEND_OPT(dest, f_power);
+    BLEND_OPT(dest, maxdist);
+    BLEND_OPT(dest, mindist);
+    BLEND_OPT(dest, f_power_r);
+    BLEND_OPT(dest, maxrad);
+    BLEND_OPT(dest, minrad);
+    BLEND_OPT(dest, f_noise);
+    BLEND_OPT(dest, seed);
     ReadField<ErrorPolicy_Igno>(dest.pdef_damp, "pdef_damp", db);
     ReadField<ErrorPolicy_Igno>(dest.pdef_rdamp, "pdef_rdamp", db);
     ReadField<ErrorPolicy_Igno>(dest.pdef_perm, "pdef_perm", db);
@@ -2543,6 +2565,9 @@ void Structure::Convert<ParticleSettings>(
         ReadFieldPtr<ErrorPolicy_Igno>(dest.dup_ob, "*instance_object", db);
     } else {
         ReadFieldPtr<ErrorPolicy_Igno>(dest.dup_ob, "*dup_ob", db);
+    }
+    if (Get("*effector_weights") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.effector_weights, "*effector_weights", db);
     }
     ReadFieldPtr<ErrorPolicy_Igno>(dest.mtex, "*mtex", db);
     db.reader->IncPtr(size);
@@ -4940,6 +4965,7 @@ void DNA::RegisterConverters() {
             converters[dnaName] = DNA::FactoryPair(&Structure::Allocate<GenericModifierData>, &Structure::Convert<GenericModifierData>);
         }
     }
+    converters["EffectorWeights"] = DNA::FactoryPair(&Structure::Allocate<EffectorWeights>, &Structure::Convert<EffectorWeights>);
     converters["PartDeflect"] = DNA::FactoryPair(&Structure::Allocate<PartDeflect>, &Structure::Convert<PartDeflect>);
     converters["SoftBody"] = DNA::FactoryPair(&Structure::Allocate<SoftBody>, &Structure::Convert<SoftBody>);
     converters["RigidBodyOb"] = DNA::FactoryPair(&Structure::Allocate<RigidBodyOb>, &Structure::Convert<RigidBodyOb>);

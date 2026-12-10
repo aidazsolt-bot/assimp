@@ -146,6 +146,11 @@ void Structure::Convert<CurveModifierData>(
         const FileDatabase &db) const;
 
 template <>
+void Structure::Convert<EffectorWeights>(
+        EffectorWeights &dest,
+        const FileDatabase &db) const;
+
+template <>
 void Structure::Convert<PartDeflect>(
         PartDeflect &dest,
         const FileDatabase &db) const;

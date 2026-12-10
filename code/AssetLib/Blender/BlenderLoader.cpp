@@ -8784,6 +8784,39 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
         BlendJsonAddInt(settings, ca, "falloff", static_cast<int>(pd.falloff));
         BlendJsonAddInt(settings, ca, "shape", static_cast<int>(pd.shape));
         BlendJsonAddDouble(settings, ca, "f_strength", pd.f_strength);
+        if (pd.present.count("f_damp") != 0) {
+            BlendJsonAddDouble(settings, ca, "f_damp", pd.f_damp);
+        }
+        if (pd.present.count("f_flow") != 0) {
+            BlendJsonAddDouble(settings, ca, "f_flow", pd.f_flow);
+        }
+        if (pd.present.count("f_size") != 0) {
+            BlendJsonAddDouble(settings, ca, "f_size", pd.f_size);
+        }
+        if (pd.present.count("f_power") != 0) {
+            BlendJsonAddDouble(settings, ca, "f_power", pd.f_power);
+        }
+        if (pd.present.count("maxdist") != 0) {
+            BlendJsonAddDouble(settings, ca, "maxdist", pd.maxdist);
+        }
+        if (pd.present.count("mindist") != 0) {
+            BlendJsonAddDouble(settings, ca, "mindist", pd.mindist);
+        }
+        if (pd.present.count("f_power_r") != 0) {
+            BlendJsonAddDouble(settings, ca, "f_power_r", pd.f_power_r);
+        }
+        if (pd.present.count("maxrad") != 0) {
+            BlendJsonAddDouble(settings, ca, "maxrad", pd.maxrad);
+        }
+        if (pd.present.count("minrad") != 0) {
+            BlendJsonAddDouble(settings, ca, "minrad", pd.minrad);
+        }
+        if (pd.present.count("f_noise") != 0) {
+            BlendJsonAddDouble(settings, ca, "f_noise", pd.f_noise);
+        }
+        if (pd.present.count("seed") != 0) {
+            BlendJsonAddInt(settings, ca, "seed", pd.seed);
+        }
         {
             const char *ffKind = nullptr;
             switch (pd.forcefield) {
@@ -9073,6 +9106,29 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
             }
             if (p.hasRenStep) {
                 BlendJsonAddInt(settings, pa, "ren_step", p.ren_step);
+            }
+            if (p.effector_weights) {
+                const EffectorWeights &ew = *p.effector_weights;
+                rapidjson::Value ewJson(rapidjson::kObjectType);
+                if (ew.present.count("weight") != 0) {
+                    rapidjson::Value warr(rapidjson::kArrayType);
+                    for (float w : ew.weight) {
+                        warr.PushBack(w, pa);
+                    }
+                    BlendJsonAddMember(ewJson, pa, "weight", std::move(warr));
+                    // RNA "All" is DNA weight[0]; Host falloff uses weight[0]*weight[type].
+                    BlendJsonAddDouble(ewJson, pa, "all", ew.weight[0]);
+                    BlendJsonAddDouble(ewJson, pa, "weightAll", ew.weight[0]);
+                }
+                if (ew.present.count("global_gravity") != 0) {
+                    BlendJsonAddDouble(ewJson, pa, "global_gravity", ew.global_gravity);
+                }
+                if (ew.present.count("flag") != 0) {
+                    BlendJsonAddInt(ewJson, pa, "flag", static_cast<int>(ew.flag));
+                }
+                if (!ewJson.ObjectEmpty()) {
+                    BlendJsonAddMember(settings, pa, "effector_weights", std::move(ewJson));
+                }
             }
             // Presence: RNA hair_length = DNA normfac * 4 (rna_PartSetting_hairlength_get).
             if (p.hasNormfac) {

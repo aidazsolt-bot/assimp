@@ -1711,6 +1711,24 @@ struct MeshSeqCacheModifierData final : SharedModifierData {
 };
 
 /**
+ * DNA EffectorWeights (ParticleSettings / SoftBody / Cloth / …).
+ * RNA "All" is weight[0]; Host falloff multiplies weight[0]*weight[type].
+ */
+struct EffectorWeights final : ElemBase {
+    float weight[14] WARN;
+    float global_gravity WARN;
+    short flag WARN;
+    BlendFieldSet present;
+
+    EffectorWeights() :
+            global_gravity(0.f), flag(0) {
+        for (float &w : weight) {
+            w = 0.f;
+        }
+    }
+};
+
+/**
  * DNA PartDeflect (Object.pd) - Collision / Force Field authored settings.
  * deflect!=0 => mesh collides with particles/cloth/softbody.
  */
@@ -1738,6 +1756,17 @@ struct PartDeflect final : ElemBase {
     short falloff WARN;
     short shape WARN;
     float f_strength WARN;
+    float f_damp WARN;
+    float f_flow WARN;
+    float f_size WARN;
+    float f_power WARN;
+    float maxdist WARN;
+    float mindist WARN;
+    float f_power_r WARN;
+    float maxrad WARN;
+    float minrad WARN;
+    float f_noise WARN;
+    int seed WARN;
     float pdef_damp WARN;
     float pdef_rdamp WARN;
     float pdef_perm WARN;
@@ -1748,9 +1777,36 @@ struct PartDeflect final : ElemBase {
     float pdef_sbift WARN;
     float pdef_sboft WARN;
     float pdef_cfrict WARN;
+    BlendFieldSet present;
 
     PartDeflect() :
-            flag(0), deflect(0), forcefield(0), falloff(0), shape(0), f_strength(0.f), pdef_damp(0.f), pdef_rdamp(0.f), pdef_perm(0.f), pdef_frict(0.f), pdef_rfrict(0.f), pdef_stickness(0.f), pdef_sbdamp(0.f), pdef_sbift(0.f), pdef_sboft(0.f), pdef_cfrict(0.f) {}
+            flag(0),
+            deflect(0),
+            forcefield(0),
+            falloff(0),
+            shape(0),
+            f_strength(0.f),
+            f_damp(0.f),
+            f_flow(0.f),
+            f_size(0.f),
+            f_power(0.f),
+            maxdist(0.f),
+            mindist(0.f),
+            f_power_r(0.f),
+            maxrad(0.f),
+            minrad(0.f),
+            f_noise(0.f),
+            seed(0),
+            pdef_damp(0.f),
+            pdef_rdamp(0.f),
+            pdef_perm(0.f),
+            pdef_frict(0.f),
+            pdef_rfrict(0.f),
+            pdef_stickness(0.f),
+            pdef_sbdamp(0.f),
+            pdef_sbift(0.f),
+            pdef_sboft(0.f),
+            pdef_cfrict(0.f) {}
 };
 
 /** Subset of DNA SoftBody (Object.soft). */
@@ -2412,6 +2468,8 @@ struct ParticleSettings final : ElemBase {
     std::shared_ptr<Collection> instance_collection WARN;
     ListBase dupliweights WARN; // ParticleDupliWeight
     std::shared_ptr<Object> dup_ob WARN;
+    /** DNA ParticleSettings.effector_weights - omit when unread. */
+    std::shared_ptr<EffectorWeights> effector_weights WARN;
     /** Particle texture slots (Fur density maps, etc.) - same MAX_MTEX=18 as Material. */
     std::shared_ptr<MTex> mtex[18];
 
