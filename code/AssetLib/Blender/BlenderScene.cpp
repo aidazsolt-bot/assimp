@@ -2391,6 +2391,14 @@ void Structure::Convert<ParticleSettings>(
     if (dest.hasRotmode) {
         ReadField<ErrorPolicy_Igno>(dest.rotmode, "rotmode", db);
     }
+    dest.hasPhasefac = (Get("phasefac") != nullptr);
+    if (dest.hasPhasefac) {
+        ReadField<ErrorPolicy_Igno>(dest.phasefac, "phasefac", db);
+    }
+    dest.hasRandphasefac = (Get("randphasefac") != nullptr);
+    if (dest.hasRandphasefac) {
+        ReadField<ErrorPolicy_Igno>(dest.randphasefac, "randphasefac", db);
+    }
     dest.hasPathStart = (Get("path_start") != nullptr);
     if (dest.hasPathStart) {
         ReadField<ErrorPolicy_Igno>(dest.path_start, "path_start", db);

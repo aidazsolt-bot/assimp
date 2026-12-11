@@ -2304,6 +2304,9 @@ struct ParticleSettings final : ElemBase {
     float normfac WARN;
     /** DNA ParticleSettings.rotmode (PART_ROT_VEL=2, ...). Host path orient. */
     short rotmode WARN;
+    /** DNA ParticleSettings.phasefac / randphasefac — Object Dupli path twist (0al52). */
+    float phasefac WARN;
+    float randphasefac WARN;
     float path_start WARN;
     float path_end WARN;
     /**
@@ -2358,6 +2361,8 @@ struct ParticleSettings final : ElemBase {
     bool hasOmat WARN;
     bool hasNormfac WARN;
     bool hasRotmode WARN;
+    bool hasPhasefac WARN;
+    bool hasRandphasefac WARN;
     bool hasUserjit WARN;
     bool hasGridRes WARN;
     bool hasGridRand WARN;
@@ -2509,6 +2514,8 @@ struct ParticleSettings final : ElemBase {
             ren_step(3),
             normfac(1.f),
             rotmode(0),
+            phasefac(0.f),
+            randphasefac(0.f),
             path_start(0.f),
             path_end(1.f),
             shape(0.f),
@@ -2549,6 +2556,8 @@ struct ParticleSettings final : ElemBase {
             hasOmat(false),
             hasNormfac(false),
             hasRotmode(false),
+            hasPhasefac(false),
+            hasRandphasefac(false),
             hasUserjit(false),
             hasGridRes(false),
             hasGridRand(false),

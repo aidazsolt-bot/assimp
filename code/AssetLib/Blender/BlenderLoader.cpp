@@ -9135,6 +9135,16 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                 BlendJsonAddDouble(settings, pa, "normfac", p.normfac);
                 BlendJsonAddDouble(settings, pa, "hair_length", p.normfac * 4.f);
             }
+            // 0al52: Object Dupli path orient (PART_ROT_VEL + phase twist).
+            if (p.hasRotmode) {
+                BlendJsonAddInt(settings, pa, "rotmode", p.rotmode);
+            }
+            if (p.hasPhasefac) {
+                BlendJsonAddDouble(settings, pa, "phasefac", p.phasefac);
+            }
+            if (p.hasRandphasefac) {
+                BlendJsonAddDouble(settings, pa, "randphasefac", p.randphasefac);
+            }
             if (p.hasPathStart) {
                 BlendJsonAddDouble(settings, pa, "path_start", p.path_start);
             }
@@ -9932,6 +9942,14 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                 if (p.hasRotmode) {
                     pi.rotmode = p.rotmode;
                     pi.hasRotmode = true;
+                }
+                if (p.hasPhasefac) {
+                    pi.phasefac = p.phasefac;
+                    pi.hasPhasefac = true;
+                }
+                if (p.hasRandphasefac) {
+                    pi.randphasefac = p.randphasefac;
+                    pi.hasRandphasefac = true;
                 }
                 if (p.instance_collection && p.instance_collection->id.name[0] != '\0') {
                     pi.collectionName = p.instance_collection->id.name + 2;
@@ -12654,6 +12672,12 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
                 }
                 if (inst.hasRotmode) {
                     BlendJsonAddInt(node, pha, "rotmode", inst.rotmode);
+                }
+                if (inst.hasPhasefac) {
+                    BlendJsonAddDouble(node, pha, "phasefac", inst.phasefac);
+                }
+                if (inst.hasRandphasefac) {
+                    BlendJsonAddDouble(node, pha, "randphasefac", inst.randphasefac);
                 }
                 if (inst.hasEmitterObjectScale) {
                     BlendJsonAddFloat3(node, pha, "emitterObjectScale", inst.emitterObjectScale[0],
