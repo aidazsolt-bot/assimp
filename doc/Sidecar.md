@@ -365,7 +365,7 @@ Missing path → no `cachePath` + optional scene `skipped[]` `BLEND_mesh_cache_n
 | Host-eval DNA Presence (always when PI node emitted) | |
 |---|---|
 | `totpart` `seed` `size` `randsize` `jitfac` `from`/`from_kind` `distr`/`distr_kind` `flag` `flagTrand` `flagEdistr` | emit/distribute |
-| `part_type` `part_kind` `ren_as`/`ren_as_kind` `draw`/`drawRandGr` `rotmode` `phasefac` `randphasefac` | type / pick / orient mode (0al52 path twist Presence) |
+| `part_type` `part_kind` `ren_as`/`ren_as_kind` `draw`/`drawRandGr` `rotmode` `avemode` `phasefac` `randphasefac` `avefac` `randrotfac` `tanphase` | type / pick / orient+phase DNA (omit unread) |
 | `normfac` `hair_length` (`normfac*4`) `hair_step` `draw_step` `ren_step` `randlength` | hair length / path-res Presence |
 | `emitterObjectScale[3]` `emitterMeshIndex` (+ `emitterMeshIndices` if multi) | FACE mesh + area-weight space |
 | `prototypes[]` (`name` `count` `nodeIndex` `meshIndex`) | collection/object instances |

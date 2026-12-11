@@ -9135,15 +9135,27 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                 BlendJsonAddDouble(settings, pa, "normfac", p.normfac);
                 BlendJsonAddDouble(settings, pa, "hair_length", p.normfac * 4.f);
             }
-            // 0al52: Object Dupli path orient (PART_ROT_VEL + phase twist).
+            // Object Dupli / particle rotation-phase DNA (0al52 + siblings).
             if (p.hasRotmode) {
                 BlendJsonAddInt(settings, pa, "rotmode", p.rotmode);
+            }
+            if (p.hasAvemode) {
+                BlendJsonAddInt(settings, pa, "avemode", p.avemode);
             }
             if (p.hasPhasefac) {
                 BlendJsonAddDouble(settings, pa, "phasefac", p.phasefac);
             }
             if (p.hasRandphasefac) {
                 BlendJsonAddDouble(settings, pa, "randphasefac", p.randphasefac);
+            }
+            if (p.hasAvefac) {
+                BlendJsonAddDouble(settings, pa, "avefac", p.avefac);
+            }
+            if (p.hasRandrotfac) {
+                BlendJsonAddDouble(settings, pa, "randrotfac", p.randrotfac);
+            }
+            if (p.hasTanphase) {
+                BlendJsonAddDouble(settings, pa, "tanphase", p.tanphase);
             }
             if (p.hasPathStart) {
                 BlendJsonAddDouble(settings, pa, "path_start", p.path_start);
@@ -9943,6 +9955,10 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                     pi.rotmode = p.rotmode;
                     pi.hasRotmode = true;
                 }
+                if (p.hasAvemode) {
+                    pi.avemode = p.avemode;
+                    pi.hasAvemode = true;
+                }
                 if (p.hasPhasefac) {
                     pi.phasefac = p.phasefac;
                     pi.hasPhasefac = true;
@@ -9950,6 +9966,18 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                 if (p.hasRandphasefac) {
                     pi.randphasefac = p.randphasefac;
                     pi.hasRandphasefac = true;
+                }
+                if (p.hasAvefac) {
+                    pi.avefac = p.avefac;
+                    pi.hasAvefac = true;
+                }
+                if (p.hasRandrotfac) {
+                    pi.randrotfac = p.randrotfac;
+                    pi.hasRandrotfac = true;
+                }
+                if (p.hasTanphase) {
+                    pi.tanphase = p.tanphase;
+                    pi.hasTanphase = true;
                 }
                 if (p.instance_collection && p.instance_collection->id.name[0] != '\0') {
                     pi.collectionName = p.instance_collection->id.name + 2;
@@ -12673,11 +12701,23 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
                 if (inst.hasRotmode) {
                     BlendJsonAddInt(node, pha, "rotmode", inst.rotmode);
                 }
+                if (inst.hasAvemode) {
+                    BlendJsonAddInt(node, pha, "avemode", inst.avemode);
+                }
                 if (inst.hasPhasefac) {
                     BlendJsonAddDouble(node, pha, "phasefac", inst.phasefac);
                 }
                 if (inst.hasRandphasefac) {
                     BlendJsonAddDouble(node, pha, "randphasefac", inst.randphasefac);
+                }
+                if (inst.hasAvefac) {
+                    BlendJsonAddDouble(node, pha, "avefac", inst.avefac);
+                }
+                if (inst.hasRandrotfac) {
+                    BlendJsonAddDouble(node, pha, "randrotfac", inst.randrotfac);
+                }
+                if (inst.hasTanphase) {
+                    BlendJsonAddDouble(node, pha, "tanphase", inst.tanphase);
                 }
                 if (inst.hasEmitterObjectScale) {
                     BlendJsonAddFloat3(node, pha, "emitterObjectScale", inst.emitterObjectScale[0],

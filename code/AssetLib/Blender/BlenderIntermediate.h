@@ -453,8 +453,12 @@ struct ConversionData {
         /** DNA normfac; emit hair_length = normfac*4 when hasHairLength. */
         float normfac{ 1.f };
         short rotmode{ 0 };
+        short avemode{ 0 };
         float phasefac{ 0.f };
         float randphasefac{ 0.f };
+        float avefac{ 0.f };
+        float randrotfac{ 0.f };
+        float tanphase{ 0.f };
         /** DNA Object.scale for Host FACE area-weight (PART_EDISTR object space). */
         float emitterObjectScale[3]{ 1.f, 1.f, 1.f };
         std::string part_kind;
@@ -464,8 +468,12 @@ struct ConversionData {
         bool hasPartType{ false };
         bool hasHairLength{ false };
         bool hasRotmode{ false };
+        bool hasAvemode{ false };
         bool hasPhasefac{ false };
         bool hasRandphasefac{ false };
+        bool hasAvefac{ false };
+        bool hasRandrotfac{ false };
+        bool hasTanphase{ false };
         bool hasEmitterObjectScale{ false };
         bool hasPhystype{ false };
         bool hasDrawAs{ false };
