@@ -58,16 +58,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef GLTF2ASSET_H_INC
 #define GLTF2ASSET_H_INC
 
-//#if !defined(ASSIMP_BUILD_NO_GLTF_IMPORTER) && !defined(ASSIMP_BUILD_NO_GLTF2_IMPORTER)
+// #if !defined(ASSIMP_BUILD_NO_GLTF_IMPORTER) && !defined(ASSIMP_BUILD_NO_GLTF2_IMPORTER)
 
 #include <assimp/Exceptional.h>
 
 #include <algorithm>
 #include <list>
-#include <unordered_map>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 // clang-format off
@@ -115,18 +115,18 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #endif
 // clang-format on
 
+#include <assimp/GltfMaterial.h>
 #include <assimp/StringUtils.h>
 #include <assimp/material.h>
-#include <assimp/GltfMaterial.h>
 
 #include "AssetLib/glTFCommon/glTFCommon.h"
 
 namespace glTF2 {
 
-using glTFCommon::Nullable;
-using glTFCommon::Ref;
 using glTFCommon::IOStream;
 using glTFCommon::IOSystem;
+using glTFCommon::Nullable;
+using glTFCommon::Ref;
 using glTFCommon::shared_ptr;
 
 using rapidjson::Document;
@@ -303,7 +303,9 @@ private:
     };
 
     template <int N>
-    struct data { static const Info infos[NUM_VALUES]; };
+    struct data {
+        static const Info infos[NUM_VALUES];
+    };
 
 public:
     inline static Value FromString(const char *str) {
@@ -330,7 +332,6 @@ const AttribType::Info
         AttribType::data<N>::infos[AttribType::NUM_VALUES] = {
             { "SCALAR", 1 }, { "VEC2", 2 }, { "VEC3", 3 }, { "VEC4", 4 }, { "MAT2", 4 }, { "MAT3", 9 }, { "MAT4", 16 }
         };
-
 
 struct CustomExtension {
 
@@ -367,7 +368,7 @@ struct CustomExtension {
     CustomExtension() = default;
     ~CustomExtension() = default;
     CustomExtension(const CustomExtension &other) = default;
-    CustomExtension& operator=(const CustomExtension&) = default;
+    CustomExtension &operator=(const CustomExtension &) = default;
 };
 
 //! Represents metadata in an glTF2 object
@@ -448,9 +449,9 @@ public:
 
     /******************* Variables *******************/
 
-    //std::string uri; //!< The uri of the buffer. Can be a filepath, a data uri, etc. (required)
+    // std::string uri; //!< The uri of the buffer. Can be a filepath, a data uri, etc. (required)
     size_t byteLength; //!< The length of the buffer in bytes. (default: 0)
-    //std::string type; //!< XMLHttpRequest responseType (default: "arraybuffer")
+    // std::string type; //!< XMLHttpRequest responseType (default: "arraybuffer")
     size_t capacity = 0; //!< The capacity of the buffer in bytes. (default: 0)
 
     Type type;
@@ -531,15 +532,15 @@ public:
 
 //! A view into a buffer generally representing a subset of the buffer.
 struct BufferView : public Object {
-    Ref<Buffer> buffer;         //!< The ID of the buffer. (required)
-    size_t byteOffset;          //!< The offset into the buffer in bytes. (required)
-    size_t byteLength;          //!< The length of the bufferView in bytes. (default: 0)
-    unsigned int byteStride;    //!< The stride, in bytes, between attributes referenced by this accessor. (default: 0)
+    Ref<Buffer> buffer; //!< The ID of the buffer. (required)
+    size_t byteOffset; //!< The offset into the buffer in bytes. (required)
+    size_t byteLength; //!< The length of the bufferView in bytes. (default: 0)
+    unsigned int byteStride; //!< The stride, in bytes, between attributes referenced by this accessor. (default: 0)
 
     BufferViewTarget target; //! The target that the WebGL buffer should be bound to.
 
     void Read(Value &obj, Asset &r);
-    uint8_t *GetPointerAndTailSize(size_t accOffset, size_t& outTailSize);
+    uint8_t *GetPointerAndTailSize(size_t accOffset, size_t &outTailSize);
 };
 
 //! A typed view into a BufferView. A BufferView contains raw binary data.
@@ -548,15 +549,15 @@ struct BufferView : public Object {
 struct Accessor : public Object {
     struct Sparse;
 
-    Ref<BufferView> bufferView;            ///< The ID of the bufferView. (required)
-    size_t byteOffset;                     ///< The offset relative to the start of the bufferView in bytes. (required)
-    ComponentType componentType;           ///< The datatype of components in the attribute. (required)
-    bool normalized{false};                ///< Specifies whether integer data values are normalized before use.
-    size_t count;                          ///< The number of attributes referenced by this accessor. (required)
-    AttribType::Value type;                ///< Specifies if the attribute is a scalar, vector, or matrix. (required)
-    std::vector<double> max;               ///< Maximum value of each component in this attribute.
-    std::vector<double> min;               ///< Minimum value of each component in this attribute.
-    std::unique_ptr<Sparse> sparse;        ///< 
+    Ref<BufferView> bufferView; ///< The ID of the bufferView. (required)
+    size_t byteOffset; ///< The offset relative to the start of the bufferView in bytes. (required)
+    ComponentType componentType; ///< The datatype of components in the attribute. (required)
+    bool normalized{ false }; ///< Specifies whether integer data values are normalized before use.
+    size_t count; ///< The number of attributes referenced by this accessor. (required)
+    AttribType::Value type; ///< Specifies if the attribute is a scalar, vector, or matrix. (required)
+    std::vector<double> max; ///< Maximum value of each component in this attribute.
+    std::vector<double> min; ///< Minimum value of each component in this attribute.
+    std::unique_ptr<Sparse> sparse; ///<
     std::unique_ptr<Buffer> decodedBuffer; ///< Packed decoded data, returned instead of original bufferView if present
 
     unsigned int GetNumComponents();
@@ -611,7 +612,7 @@ struct Accessor : public Object {
     Accessor() = default;
     void Read(Value &obj, Asset &r);
 
-    //sparse
+    // sparse
     struct Sparse {
         size_t count;
         ComponentType indicesType;
@@ -637,9 +638,9 @@ struct Camera : public Object {
 
     union {
         struct {
-            float aspectRatio; //!<The floating - point aspect ratio of the field of view. (0 = undefined = use the canvas one)
-            float yfov; //!<The floating - point vertical field of view in radians. (required)
-            float zfar; //!<The floating - point distance to the far clipping plane. (required)
+            float aspectRatio; //!< The floating - point aspect ratio of the field of view. (0 = undefined = use the canvas one)
+            float yfov; //!< The floating - point vertical field of view in radians. (required)
+            float zfar; //!< The floating - point distance to the far clipping plane. (required)
             float znear; //!< The floating - point distance to the near clipping plane. (required)
         } perspective;
 
@@ -802,6 +803,8 @@ struct MaterialVolume {
 
 struct MaterialIOR {
     float ior = 0.f;
+    /** True only when JSON member "ior" was present under KHR_materials_ior. */
+    bool iorPropertyPresent{ false };
 
     MaterialIOR() { SetDefaults(); }
     void SetDefaults();
@@ -844,10 +847,10 @@ struct MaterialIridescence {
 
 //! The material appearance of a primitive.
 struct Material : public Object {
-    //PBR metallic roughness properties
+    // PBR metallic roughness properties
     PbrMetallicRoughness pbrMetallicRoughness;
 
-    //other basic material properties
+    // other basic material properties
     NormalTextureInfo normalTexture;
     OcclusionTextureInfo occlusionTexture;
     TextureInfo emissiveTexture;
@@ -856,37 +859,37 @@ struct Material : public Object {
     float alphaCutoff;
     bool doubleSided;
 
-    //extension: KHR_materials_pbrSpecularGlossiness
+    // extension: KHR_materials_pbrSpecularGlossiness
     Nullable<PbrSpecularGlossiness> pbrSpecularGlossiness;
 
-    //extension: KHR_materials_specular
+    // extension: KHR_materials_specular
     Nullable<MaterialSpecular> materialSpecular;
 
-    //extension: KHR_materials_sheen
+    // extension: KHR_materials_sheen
     Nullable<MaterialSheen> materialSheen;
 
-    //extension: KHR_materials_clearcoat
+    // extension: KHR_materials_clearcoat
     Nullable<MaterialClearcoat> materialClearcoat;
 
-    //extension: KHR_materials_transmission
+    // extension: KHR_materials_transmission
     Nullable<MaterialTransmission> materialTransmission;
 
-    //extension: KHR_materials_volume
+    // extension: KHR_materials_volume
     Nullable<MaterialVolume> materialVolume;
 
-    //extension: KHR_materials_ior
+    // extension: KHR_materials_ior
     Nullable<MaterialIOR> materialIOR;
 
-    //extension: KHR_materials_emissive_strength
+    // extension: KHR_materials_emissive_strength
     Nullable<MaterialEmissiveStrength> materialEmissiveStrength;
 
-    //extension: KHR_materials_anisotropy
+    // extension: KHR_materials_anisotropy
     Nullable<MaterialAnisotropy> materialAnisotropy;
 
-    //extension: KHR_materials_iridescence (sidecar JSON until typed MATKEYs exist)
+    // extension: KHR_materials_iridescence (sidecar JSON until typed MATKEYs exist)
     Nullable<MaterialIridescence> materialIridescence;
 
-    //extension: KHR_materials_unlit
+    // extension: KHR_materials_unlit
     bool unlit;
 
     Material() { SetDefaults(); }
@@ -1010,11 +1013,11 @@ struct Texture : public Object {
     Ref<Sampler> sampler; //!< The ID of the sampler used by this texture. (required)
     Ref<Image> source; //!< The ID of the image used by this texture. (required)
 
-    //TextureFormat format; //!< The texture's format. (default: TextureFormat_RGBA)
-    //TextureFormat internalFormat; //!< The texture's internal format. (default: TextureFormat_RGBA)
+    // TextureFormat format; //!< The texture's format. (default: TextureFormat_RGBA)
+    // TextureFormat internalFormat; //!< The texture's internal format. (default: TextureFormat_RGBA)
 
-    //TextureTarget target; //!< The target that the WebGL texture should be bound to. (default: TextureTarget_TEXTURE_2D)
-    //TextureType type; //!< Texel datatype. (default: TextureType_UNSIGNED_BYTE)
+    // TextureTarget target; //!< The target that the WebGL texture should be bound to. (default: TextureTarget_TEXTURE_2D)
+    // TextureType type; //!< Texel datatype. (default: TextureType_UNSIGNED_BYTE)
 
     Texture() = default;
     void Read(Value &obj, Asset &r);
@@ -1026,21 +1029,21 @@ struct Animation : public Object {
 
         Ref<Accessor> input; //!< Accessor reference to the buffer storing the key-frame times.
         Ref<Accessor> output; //!< Accessor reference to the buffer storing the key-frame values.
-        Interpolation interpolation{Interpolation_LINEAR}; //!< Type of interpolation algorithm to use between key-frames.
+        Interpolation interpolation{ Interpolation_LINEAR }; //!< Type of interpolation algorithm to use between key-frames.
     };
 
     struct Target {
         Target() = default;
 
         Ref<Node> node; //!< The node to animate (unset for KHR_animation_pointer).
-        AnimationPath path{AnimationPath_TRANSLATION}; //!< The property of the node to animate, or POINTER.
+        AnimationPath path{ AnimationPath_TRANSLATION }; //!< The property of the node to animate, or POINTER.
         std::string pointer; //!< JSON Pointer when path == AnimationPath_POINTER.
     };
 
     struct Channel {
         Channel() = default;
 
-        int sampler{-1}; //!< The sampler index containing the animation data.
+        int sampler{ -1 }; //!< The sampler index containing the animation data.
         Target target; //!< The node and property to animate.
     };
 
@@ -1153,26 +1156,26 @@ class Asset {
 public:
     //! Keeps info about the enabled extensions
     struct Extensions {
-        bool KHR_materials_pbrSpecularGlossiness{false};
-        bool KHR_materials_specular{false};
-        bool KHR_materials_unlit{false};
-        bool KHR_lights_punctual{false};
-        bool KHR_texture_transform{false};
-        bool KHR_materials_sheen{false};
-        bool KHR_materials_clearcoat{false};
-        bool KHR_materials_transmission{false};
-        bool KHR_materials_volume{false};
-        bool KHR_materials_ior{false};
-        bool KHR_materials_emissive_strength{false};
-        bool KHR_materials_anisotropy{false};
-        bool KHR_materials_iridescence{false};
-        bool KHR_animation_pointer{false};
-        bool KHR_implicit_shapes{false};
-        bool KHR_physics_rigid_bodies{false};
-        bool KHR_draco_mesh_compression{false};
-        bool FB_ngon_encoding{false};
-        bool KHR_texture_basisu{false};
-        bool EXT_texture_webp{false};
+        bool KHR_materials_pbrSpecularGlossiness{ false };
+        bool KHR_materials_specular{ false };
+        bool KHR_materials_unlit{ false };
+        bool KHR_lights_punctual{ false };
+        bool KHR_texture_transform{ false };
+        bool KHR_materials_sheen{ false };
+        bool KHR_materials_clearcoat{ false };
+        bool KHR_materials_transmission{ false };
+        bool KHR_materials_volume{ false };
+        bool KHR_materials_ior{ false };
+        bool KHR_materials_emissive_strength{ false };
+        bool KHR_materials_anisotropy{ false };
+        bool KHR_materials_iridescence{ false };
+        bool KHR_animation_pointer{ false };
+        bool KHR_implicit_shapes{ false };
+        bool KHR_physics_rigid_bodies{ false };
+        bool KHR_draco_mesh_compression{ false };
+        bool FB_ngon_encoding{ false };
+        bool KHR_texture_basisu{ false };
+        bool EXT_texture_webp{ false };
 
         Extensions() = default;
         ~Extensions() = default;
@@ -1180,9 +1183,9 @@ public:
 
     //! Keeps info about the required extensions
     struct RequiredExtensions {
-        bool KHR_draco_mesh_compression{false};
-        bool KHR_texture_basisu{false};
-        bool EXT_texture_webp{false};
+        bool KHR_draco_mesh_compression{ false };
+        bool KHR_texture_basisu{ false };
+        bool EXT_texture_webp{ false };
 
         RequiredExtensions() = default;
     } extensionsRequired;
@@ -1232,7 +1235,7 @@ public:
             samplers(*this, "samplers"),
             scenes(*this, "scenes"),
             skins(*this, "skins"),
-            textures(*this, "textures") ,
+            textures(*this, "textures"),
             mIOSystem(io),
             mSchemaDocumentProvider(schemaDocumentProvider) {
         // empty
@@ -1261,7 +1264,7 @@ private:
     /// Obtain a JSON document from the stream.
     /// \param second argument is a buffer used by the document. It must be kept
     /// alive while the document is in use.
-    Document ReadDocument(IOStream& stream, bool isBinary, std::vector<char>& sceneData);
+    Document ReadDocument(IOStream &stream, bool isBinary, std::vector<char> &sceneData);
 
     void ReadExtensionsUsed(Document &doc);
     void ReadExtensionsRequired(Document &doc);
@@ -1292,6 +1295,6 @@ inline std::string getContextForErrorMessages(const std::string &id, const std::
 // Include the implementation of the methods
 #include "glTF2Asset.inl"
 
-//#endif // ASSIMP_BUILD_NO_GLTF_IMPORTER
+// #endif // ASSIMP_BUILD_NO_GLTF_IMPORTER
 
 #endif // GLTF2ASSET_H_INC

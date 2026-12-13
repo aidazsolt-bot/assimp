@@ -571,19 +571,22 @@ static aiMaterial *ImportMaterial(std::vector<int> &embeddedTexIdxs, Asset &r, M
             SetMaterialColorProperty(r, volume.attenuationColor, aimat, AI_MATKEY_VOLUME_ATTENUATION_COLOR);
         }
 
-        // KHR_materials_ior — Presence when authored; else Khronos schema default 1.5 when
-        // transmission and/or volume is Present (CompareVolume / absent-extension case).
-        if (mat.materialIOR.isPresent) {
-            MaterialIOR &ior = mat.materialIOR.value;
-
-            aimat->AddProperty(&ior.ior, 1, AI_MATKEY_REFRACTI);
+        // KHR_materials_ior / core dielectric IOR (Khronos):
+        // - Authored "ior" (incl. 0 legacy SG sentinel) -> REFRACTI + source=authored
+        // - Else dielectric PBR (metallicFactor < 1) uses schema/core default 1.5
+        //   (core MR, omitted "ior", Tx/Volume/Iridescence without authored ior)
+        // - Pure metal (metallicFactor == 1) and unlit: omit (IOR unused)
+        if (!mat.unlit && mat.pbrMetallicRoughness.metallicFactor < 1.0f) {
             static const aiString kRefractiAuthored("authored");
-            aimat->AddProperty(&kRefractiAuthored, AI_MATKEY_REFRACTI_SOURCE);
-        } else if (mat.materialTransmission.isPresent || mat.materialVolume.isPresent) {
-            const float schemaIor = 1.5f;
-            aimat->AddProperty(&schemaIor, 1, AI_MATKEY_REFRACTI);
             static const aiString kRefractiSchemaDefault("schema_default");
-            aimat->AddProperty(&kRefractiSchemaDefault, AI_MATKEY_REFRACTI_SOURCE);
+            if (mat.materialIOR.isPresent && mat.materialIOR.value.iorPropertyPresent) {
+                aimat->AddProperty(&mat.materialIOR.value.ior, 1, AI_MATKEY_REFRACTI);
+                aimat->AddProperty(&kRefractiAuthored, AI_MATKEY_REFRACTI_SOURCE);
+            } else {
+                const float schemaIor = 1.5f;
+                aimat->AddProperty(&schemaIor, 1, AI_MATKEY_REFRACTI);
+                aimat->AddProperty(&kRefractiSchemaDefault, AI_MATKEY_REFRACTI_SOURCE);
+            }
         }
 
         // KHR_materials_emissive_strength

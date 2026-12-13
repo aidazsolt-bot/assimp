@@ -41,15 +41,15 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "AssetLib/glTFCommon/glTFCommon.h"
 
+#include <assimp/MathFunctions.h>
 #include <assimp/MemoryIOWrapper.h>
 #include <assimp/StringUtils.h>
-#include <assimp/DefaultLogger.hpp>
-#include <assimp/Base64.hpp>
-#include <assimp/MathFunctions.h>
 #include <rapidjson/document.h>
 #include <rapidjson/schema.h>
 #include <rapidjson/stringbuffer.h>
 #include <rapidjson/writer.h>
+#include <assimp/Base64.hpp>
+#include <assimp/DefaultLogger.hpp>
 
 #include <cmath>
 #include <set>
@@ -95,20 +95,19 @@ using namespace Assimp;
 
 namespace glTF2 {
 
-using glTFCommon::FindStringInContext;
-using glTFCommon::FindNumberInContext;
-using glTFCommon::FindUIntInContext;
+using glTFCommon::FindArray;
 using glTFCommon::FindArrayInContext;
-using glTFCommon::FindObjectInContext;
 using glTFCommon::FindExtensionInContext;
+using glTFCommon::FindMember;
+using glTFCommon::FindNumberInContext;
+using glTFCommon::FindObject;
+using glTFCommon::FindObjectInContext;
+using glTFCommon::FindString;
+using glTFCommon::FindStringInContext;
+using glTFCommon::FindUInt;
+using glTFCommon::FindUIntInContext;
 using glTFCommon::MemberOrDefault;
 using glTFCommon::ReadMember;
-using glTFCommon::FindMember;
-using glTFCommon::FindObject;
-using glTFCommon::FindString;
-using glTFCommon::FindUInt;
-using glTFCommon::FindArray;
-using glTFCommon::FindArray;
 
 namespace {
 
@@ -451,7 +450,7 @@ unsigned int LazyDict<T>::Remove(const char *id) {
     delete mObjs[index];
     mObjs.erase(mObjs.begin() + index);
 
-    //update index of object in mObjs;
+    // update index of object in mObjs;
     for (unsigned int i = index; i < mObjs.size(); ++i) {
         T *obj = mObjs[i];
 
@@ -571,7 +570,8 @@ inline Buffer::Buffer() :
 }
 
 inline Buffer::~Buffer() {
-    for (SEncodedRegion *reg : EncodedRegion_List) delete reg;
+    for (SEncodedRegion *reg : EncodedRegion_List)
+        delete reg;
 }
 
 inline const char *Buffer::TranslateId(Asset & /*r*/, const char *id) {
@@ -789,12 +789,12 @@ inline void BufferView::Read(Value &obj, Asset &r) {
     }
 }
 
-inline uint8_t *BufferView::GetPointerAndTailSize(size_t accOffset, size_t& outTailSize) {
+inline uint8_t *BufferView::GetPointerAndTailSize(size_t accOffset, size_t &outTailSize) {
     if (!buffer) {
         outTailSize = 0;
         return nullptr;
     }
-    uint8_t * const basePtr = buffer->GetPointer();
+    uint8_t *const basePtr = buffer->GetPointer();
     if (!basePtr) {
         outTailSize = 0;
         return nullptr;
@@ -837,20 +837,20 @@ inline void Accessor::Sparse::PatchData(unsigned int elementSize) {
 
     size_t indicesTailDataSize;
     uint8_t *pIndices = indices->GetPointerAndTailSize(indicesByteOffset, indicesTailDataSize);
-    
+
     // GUARD 1: Block pointer arithmetic if indices data stream fails to resolve
     if (!pIndices) {
         throw DeadlyImportError("Invalid sparse accessor. Incomplete or missing indices data stream.");
     }
 
     const unsigned int indexSize = int(ComponentTypeSize(indicesType));
-    
+
     // Safely compute count * indexSize to prevent integer overflow
     size_t indicesDataSize;
     if (!Assimp::Math::SafeMultiply(count, static_cast<size_t>(indexSize), indicesDataSize)) {
         throw DeadlyImportError("Invalid sparse accessor. Integer overflow in indices size calculation.");
     }
-    
+
     uint8_t *indicesEnd = pIndices + indicesDataSize;
 
     if ((uint64_t)indicesEnd > (uint64_t)pIndices + indicesTailDataSize) {
@@ -858,14 +858,14 @@ inline void Accessor::Sparse::PatchData(unsigned int elementSize) {
     }
 
     size_t valuesTailDataSize;
-    uint8_t* pValues = values->GetPointerAndTailSize(valuesByteOffset, valuesTailDataSize);
+    uint8_t *pValues = values->GetPointerAndTailSize(valuesByteOffset, valuesTailDataSize);
 
     // Safely compute elementSize * count to prevent integer overflow
     size_t requiredValuesSize;
     if (!Assimp::Math::SafeMultiply(static_cast<size_t>(elementSize), count, requiredValuesSize)) {
         throw DeadlyImportError("Invalid sparse accessor. Integer overflow in values size calculation.");
     }
-    
+
     if (requiredValuesSize > valuesTailDataSize) {
         throw DeadlyImportError("Invalid sparse accessor. Values outside allocated memory.");
     }
@@ -896,7 +896,7 @@ inline void Accessor::Sparse::PatchData(unsigned int elementSize) {
         }
 
         // Safely compute offset * elementSize to prevent integer overflow
-        size_t byteOffset_{0};
+        size_t byteOffset_{ 0 };
         if (!Assimp::Math::SafeMultiply(offset, static_cast<size_t>(elementSize), byteOffset_)) {
             throw DeadlyImportError("Invalid sparse accessor. Integer overflow in byte offset calculation.");
         }
@@ -933,9 +933,7 @@ inline void Accessor::Read(Value &obj, Asset &r) {
 
     if (bufferView) {
         // Check length
-        unsigned long long byteLength = count > 0
-            ? (unsigned long long)GetStride() * (unsigned long long)(count - 1) + (unsigned long long)GetElementSize()
-            : 0;
+        unsigned long long byteLength = count > 0 ? (unsigned long long)GetStride() * (unsigned long long)(count - 1) + (unsigned long long)GetElementSize() : 0;
 
         // handle integer overflow
         if (byteLength < count) {
@@ -957,7 +955,7 @@ inline void Accessor::Read(Value &obj, Asset &r) {
         if (!indicesValue) {
             throw DeadlyImportError("Invalid sparse accessor: missing required 'indices' object.");
         }
-        
+
         // indices bufferView
         Value *indiceViewID = FindUInt(*indicesValue, "bufferView");
         if (!indiceViewID) {
@@ -992,7 +990,7 @@ inline void Accessor::Read(Value &obj, Asset &r) {
         const size_t dataSize = count * elementSize;
         if (bufferView) {
             size_t bufferViewTailSize;
-            const uint8_t* bufferViewPointer = bufferView->GetPointerAndTailSize(byteOffset, bufferViewTailSize);
+            const uint8_t *bufferViewPointer = bufferView->GetPointerAndTailSize(byteOffset, bufferViewTailSize);
             if (dataSize > bufferViewTailSize) {
                 throw DeadlyImportError("Invalid buffer when reading ", id.c_str(), name.empty() ? "" : " (" + name + ")");
             }
@@ -1003,7 +1001,6 @@ inline void Accessor::Read(Value &obj, Asset &r) {
         sparse->PatchData(elementSize);
     }
 }
-
 
 inline unsigned int Accessor::GetNumComponents() {
     return AttribType::GetNumComponents(type);
@@ -1161,10 +1158,10 @@ inline void Accessor::WriteSparseIndices(size_t _count, const void *src_idx, siz
 }
 
 inline Accessor::Indexer::Indexer(Accessor &acc) :
-    accessor(acc),
-    data(acc.GetPointer()),
-    elemSize(acc.GetElementSize()),
-    stride(acc.GetStride()) {
+        accessor(acc),
+        data(acc.GetPointer()),
+        elemSize(acc.GetElementSize()),
+        stride(acc.GetStride()) {
 }
 
 //! Accesses the i-th value as defined by the accessor
@@ -1189,7 +1186,7 @@ inline Image::Image() :
 }
 
 inline void Image::Read(Value &obj, Asset &r) {
-    //basisu: no need to handle .ktx2, .basis, load as is
+    // basisu: no need to handle .ktx2, .basis, load as is
     if (!mDataLength) {
         Value *curUri = FindString(obj, "uri");
         if (nullptr != curUri) {
@@ -1262,7 +1259,7 @@ inline void Sampler::Read(Value &obj, Asset & /*r*/) {
 }
 
 inline void Sampler::SetDefaults() {
-    //only wrapping modes have defaults
+    // only wrapping modes have defaults
     wrapS = SamplerWrap::Repeat;
     wrapT = SamplerWrap::Repeat;
     magFilter = SamplerMagFilter::UNSET;
@@ -1286,7 +1283,7 @@ inline void Texture::Read(Value &obj, Asset &r) {
                     source = r.images.Retrieve(sourceVal->GetUint());
                 }
             }
-        } else if(r.extensionsUsed.EXT_texture_webp) {
+        } else if (r.extensionsUsed.EXT_texture_webp) {
             if (Value *curBasisU = FindObject(*extensions, "EXT_texture_webp")) {
 
                 if (Value *sourceVal = FindUInt(*curBasisU, "source")) {
@@ -1459,14 +1456,14 @@ inline void Material::Read(Value &material, Asset &r) {
             }
         }
 
-        if (r.extensionsUsed.KHR_materials_ior) {
-            if (Value *curMaterialIOR = FindObject(*extensions, "KHR_materials_ior")) {
-                MaterialIOR ior;
-
-                ReadMember(*curMaterialIOR, "ior", ior.ior);
-
-                this->materialIOR = Nullable<MaterialIOR>(ior);
+        // Parse IOR when present on the material (even if extensionsUsed omitted it).
+        if (Value *curMaterialIOR = FindObject(*extensions, "KHR_materials_ior")) {
+            MaterialIOR ior;
+            // Authored "ior" (incl. legacy SG sentinel 0). Omitted key -> schema default 1.5.
+            if (ReadMember(*curMaterialIOR, "ior", ior.ior)) {
+                ior.iorPropertyPresent = true;
             }
+            this->materialIOR = Nullable<MaterialIOR>(ior);
         }
 
         if (r.extensionsUsed.KHR_materials_emissive_strength) {
@@ -1551,7 +1548,7 @@ inline void Material::Read(Value &material, Asset &r) {
 }
 
 inline void Material::SetDefaults() {
-    //pbr materials
+    // pbr materials
     SetVector(pbrMetallicRoughness.baseColorFactor, defaultBaseColor);
     pbrMetallicRoughness.metallicFactor = 1.0f;
     pbrMetallicRoughness.roughnessFactor = 1.0f;
@@ -1564,43 +1561,43 @@ inline void Material::SetDefaults() {
 }
 
 inline void PbrSpecularGlossiness::SetDefaults() {
-    //pbrSpecularGlossiness properties
+    // pbrSpecularGlossiness properties
     SetVector(diffuseFactor, defaultDiffuseFactor);
     SetVector(specularFactor, defaultSpecularFactor);
     glossinessFactor = 1.0f;
 }
 
 inline void MaterialSpecular::SetDefaults() {
-    //KHR_materials_specular properties
+    // KHR_materials_specular properties
     SetVector(specularColorFactor, defaultSpecularColorFactor);
     specularFactor = 1.f;
 }
 
 inline void MaterialSheen::SetDefaults() {
-    //KHR_materials_sheen properties
+    // KHR_materials_sheen properties
     SetVector(sheenColorFactor, defaultSheenFactor);
     sheenRoughnessFactor = 0.f;
 }
 
 inline void MaterialVolume::SetDefaults() {
-    //KHR_materials_volume properties
+    // KHR_materials_volume properties
     thicknessFactor = 0.f;
     attenuationDistance = std::numeric_limits<float>::infinity();
     SetVector(attenuationColor, defaultAttenuationColor);
 }
 
 inline void MaterialIOR::SetDefaults() {
-    //KHR_materials_ior properties
+    // KHR_materials_ior properties
     ior = 1.5f;
 }
 
 inline void MaterialEmissiveStrength::SetDefaults() {
-    //KHR_materials_emissive_strength properties
+    // KHR_materials_emissive_strength properties
     emissiveStrength = 0.f;
 }
 
 inline void MaterialAnisotropy::SetDefaults() {
-    //KHR_materials_anisotropy properties
+    // KHR_materials_anisotropy properties
     anisotropyStrength = 0.f;
     anisotropyRotation = 0.f;
 }
@@ -1750,8 +1747,7 @@ inline void Mesh::Read(Value &pJSON_Object, Asset &pAsset_Root) {
                 }
             }
 
-            if(this->targetNames.empty())
-            {
+            if (this->targetNames.empty()) {
                 Value *curExtras = FindObject(primitive, "extras");
                 if (nullptr != curExtras) {
                     if (Value *curTargetNames = FindArray(*curExtras, "targetNames")) {
@@ -1966,7 +1962,7 @@ inline void Skin::Read(Value &obj, Asset &r) {
         // Validate that the fourth row of each matrix is [0, 0, 0, 1]
         uint8_t *ptr = inverseBindMatrices->GetPointer();
         if (ptr) {
-            //const size_t stride = inverseBindMatrices->GetStride();
+            // const size_t stride = inverseBindMatrices->GetStride();
             const size_t elemSize = inverseBindMatrices->GetElementSize();
             const size_t stride = inverseBindMatrices->sparse ? elemSize : inverseBindMatrices->GetStride();
             const size_t requiredSize = inverseBindMatrices->count == 0 ? 0 : (inverseBindMatrices->count - 1) * stride + elemSize;
@@ -2189,8 +2185,7 @@ inline rapidjson::Document Asset::ReadDocument(IOStream &stream, bool isBinary, 
     return doc;
 }
 
-inline void Asset::Load(const std::string &pFile, bool isBinary)
-{
+inline void Asset::Load(const std::string &pFile, bool isBinary) {
     mCurrentAssetDir.clear();
     if (0 != strncmp(pFile.c_str(), AI_MEMORYIO_MAGIC_FILENAME, AI_MEMORYIO_MAGIC_FILENAME_LENGTH)) {
         mCurrentAssetDir = glTFCommon::getCurrentAssetDir(pFile);
@@ -2609,30 +2604,30 @@ inline IOStream *Asset::OpenFile(const std::string &path, const char *mode, bool
 inline std::string Asset::FindUniqueID(const std::string &str, const char *suffix) {
     std::string id = str;
     int n = 1;
-    if(!id.empty()) {
+    if (!id.empty()) {
         n = lastUsedID[id];
-        if(!n) {
-            lastUsedID[id] = n+1;
+        if (!n) {
+            lastUsedID[id] = n + 1;
             return id;
         }
         id += "_";
     }
 
-    if(suffix) {
+    if (suffix) {
         id += suffix;
         n = lastUsedID[id];
-        if(!n) {
-            lastUsedID[id] = n+1;
+        if (!n) {
+            lastUsedID[id] = n + 1;
             return id;
         }
     }
 
-    lastUsedID[id] = n+1;
-    return id + "_" + std::to_string(n-1);
+    lastUsedID[id] = n + 1;
+    return id + "_" + std::to_string(n - 1);
 }
 
 #if _MSC_VER
-#   pragma warning(pop)
+#pragma warning(pop)
 #endif // _MSC_VER
 
 } // namespace glTF2
