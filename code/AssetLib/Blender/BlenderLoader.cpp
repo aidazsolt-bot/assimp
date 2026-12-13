@@ -5017,17 +5017,28 @@ static void BlendEmitImageUser(rapidjson::Value &st, rapidjson::Document::Alloca
     st.AddMember(rapidjson::Value("iuser", a), o, a);
 }
 
-/** Emits the full DNA Curve (also Surface / Font data): scalars, object refs and every Nurb spline. */
-static std::string BlendBuildVolumeJson(const Assimp::Blender::Volume &vo) {
+/** DNA Volume object bag: Presence fields only. filepath uses the Image path normalizer when conv is set. */
+static void BlendFillVolumeJson(rapidjson::Document &doc, const Assimp::Blender::Volume &vo,
+        const Assimp::Blender::ConversionData *conv, const char *objectName) {
     using namespace Assimp::Blender;
-    rapidjson::Document doc;
     doc.SetObject();
     auto &a = doc.GetAllocator();
     BlendJsonAddString(doc, a, "dna", "Volume");
+    BlendJsonAddString(doc, a, "kind", "Volume");
     BlendJsonAddString(doc, a, "name", vo.id.name + 2);
+    if (objectName != nullptr && objectName[0] != '\0') {
+        BlendJsonAddString(doc, a, "object", objectName);
+    }
     const auto &p = vo.present;
     if (p.count("filepath") != 0) {
-        BlendJsonAddString(doc, a, "filepath", vo.filepath);
+        // Keep DNA // path; also emit host-relative path like Image textures (0al54).
+        BlendJsonAddString(doc, a, "filepathDna", vo.filepath);
+        if (conv != nullptr) {
+            const std::string resolved = BlendEmitExternalImagePath(*conv, vo.filepath);
+            BlendJsonAddString(doc, a, "filepath", resolved);
+        } else {
+            BlendJsonAddString(doc, a, "filepath", vo.filepath);
+        }
     }
     if (p.count("packedfile") != 0) {
         BlendJsonAddBool(doc, a, "packed", vo.hasPackedFile);
@@ -5077,6 +5088,12 @@ static std::string BlendBuildVolumeJson(const Assimp::Blender::Volume &vo) {
         if (dp.count("slice_depth") != 0) BlendJsonAddDouble(d, a, "slice_depth", vo.display.slice_depth);
         doc.AddMember(rapidjson::Value("display", a), d, a);
     }
+}
+
+static std::string BlendBuildVolumeJson(const Assimp::Blender::Volume &vo,
+        const Assimp::Blender::ConversionData *conv, const char *objectName) {
+    rapidjson::Document doc;
+    BlendFillVolumeJson(doc, vo, conv, objectName);
     return BlendJsonSerialize(doc);
 }
 
@@ -5867,6 +5884,17 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
                     const auto tx = scDoc.FindMember("text");
                     if (tx != scDoc.MemberEnd()) {
                         rewrite(tx->value);
+                    }
+                }
+                // Host convenience (0al55): mirror DNA Text UTF-8 as script.source when Present.
+                if (scDoc.FindMember("source") == scDoc.MemberEnd()) {
+                    const auto tx = scDoc.FindMember("text");
+                    if (tx != scDoc.MemberEnd() && tx->value.IsObject()) {
+                        const auto src = tx->value.FindMember("source");
+                        if (src != tx->value.MemberEnd() && src->value.IsString() && src->value.GetStringLength() > 0) {
+                            scDoc.AddMember("source", rapidjson::Value(src->value, scDoc.GetAllocator()),
+                                    scDoc.GetAllocator());
+                        }
                     }
                 }
                 node.AddMember("script", rapidjson::Value(scDoc, a), a);
@@ -15842,7 +15870,17 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
             if (node->mMetaData == nullptr) {
                 node->mMetaData = new aiMetadata();
             }
-            node->mMetaData->Add("$node.blend.volume", aiString(BlendBuildVolumeJson(*vo)));
+            {
+                const char *objName = obj->id.name[0] != '\0' ? obj->id.name + 2 : "";
+                node->mMetaData->Add("$node.blend.volume",
+                        aiString(BlendBuildVolumeJson(*vo, &conv_data, objName)));
+                // Also mirror into scene volumes[] so Host finds OB_VOLUME paths next to Principled fog.
+                rapidjson::Document entry;
+                BlendFillVolumeJson(entry, *vo, &conv_data, objName);
+                if (BlendJsonHasContent(entry)) {
+                    conv_data.volumeJsonEntries.push_back(std::move(entry));
+                }
+            }
         } break;
         case Object::Type_MBALL:
             NotSupportedObjectType(obj, "MetaBall");

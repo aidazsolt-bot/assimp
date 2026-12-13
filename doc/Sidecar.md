@@ -673,7 +673,9 @@ Assimp does **not** CPU-eval Brick/ColorRamp into typed maps.
     on `aiMaterial` via the existing flatten path.
   - nodes: idname/name, `procedural`/`kind` (incl. `Mapping`, `UVMap`, `TexCoord`,
     `MixShader`, `Fresnel`, `Principled`/`Glass`/`Glossy`/`Diffuse`), **unlinked input defaults**
-    (`value` / `rgba` / `vector`), **ColorBand** stops for `ShaderNodeValToRGB`
+    (`value` / `rgba` / `vector`), **ColorBand** stops for `ShaderNodeValToRGB`.
+    **ShaderNodeScript:** `script.bytecode` / `bytecode_hash` when Present; `script.source`
+    = DNA Text UTF-8 when resolved (also under `script.text.source`; omit if unread).
   - **UVMap (2026-11-29):** `ShaderNodeUVMap` → `kind:"UVMap"` + `uv_map` from DNA
     `NodeShaderUVMap.uv_map` when non-empty (empty = active/render UV - omit key).
     Vector out stays in `links[]` (e.g. UVMap.UV → Mapping.Vector / TexImage.Vector).
@@ -817,7 +819,7 @@ Test: `utUSDImport.sceneTimingSidecarS0Test` (requires `ASSIMP_BUILD_USD_IMPORTE
 | S4 | `aiSceneSidecar` | `cameras[]`, `lights[]` (RenderScene + stage walk) |
 | S5 | `aiPhysicsSidecar` | `USD_physics_rigid.nodes[]` + optional `mass` from `physics:mass` |
 | S6 | (same physics bag) | Soft/cloth USD schemas recorded when present; else listed under `skipped` |
-| S7 | `aiSceneSidecar` + Physics bag | `volumes[]` / mat `BLEND_shader_volume` … `pointInstancers[]` stub. **BLEND C13** Physics `BLEND_point_instancers.nodes[]`: DNA bind and non-hair particle states when present; hair instance transforms remain unresolved. Optional `pointCache{}` with MDD-like `cachePath` when DNA path non-empty (Host loads `.bphys`; no Assimp invent / no mesh_face_eval). Typed empty `Modifier:*` / `ParticleSystem:*` children under the owning object (DNA list order; after nested object kids). Scene bag heap. |
+| S7 | `aiSceneSidecar` + Physics bag | `volumes[]` = Principled fog mats **and** OB_VOLUME object bags (`kind=Volume`, `$node.blend.volume` twin: `filepathDna` + host-relative `filepath`, `materials[]`; no VDB voxels) … `pointInstancers[]` stub. **BLEND C13** Physics `BLEND_point_instancers.nodes[]`: DNA bind and non-hair particle states when present; hair instance transforms remain unresolved. Optional `pointCache{}` with MDD-like `cachePath` when DNA path non-empty (Host loads `.bphys`; no Assimp invent / no mesh_face_eval). Typed empty `Modifier:*` / `ParticleSystem:*` children under the owning object (DNA list order; after nested object kids). Scene bag heap. |
 | S8 | `aiSceneSidecar` | `composition.defaultPrim/doc`, `skipped[]` (curves, MaterialX, Hydra, payload/reference, USDA sanitize notes) |
 
 **BLEND Host read:** Scene-Cam = `BLEND_scene.camera`/`cameraIndex` + `cameras[].sceneCamera`. C13 = `BLEND_point_instancers`. For non-hair `arraysSource=dna_particles`, `positions[]` and `orients[]` are stored particle state in Blender world space (`positionsSpace` and `orientsSpace` are `world`); `scales[]` is raw `ParticleData.size` (`scalesMeaning=particle_size`), not a complete instance transform. The state is stored data, not necessarily evaluated for the current frame. The Host must convert world state before parenting and handle the prototype transform. Hair object/collection instances need evaluated hair-path transforms; their arrays are unresolved even when `ParticleData` exists. Raw state and hair keys remain in the DNA and particle sidecars. For those systems `hostEval.recipe=hair_path_v1` requests Host hair-path evaluation; if unsupported, it must not be silently treated as a different recipe. Otherwise `hostEval.recipe=face_area_seed_v1` describes a Host proxy, not Blender's exact evaluated result. Optional `pointCache.cachePath` is like MDD. Full guide: RenderAssimp `docs/ASSIMP_REQUEST_sidecars_blend_usd.md` + skill `assimp-c13-host-array-eval`.
