@@ -6269,18 +6269,33 @@ void BlendApplyFlatToMaterial(aiMaterial *mout, const BlendShaderFlat &flat,
     if (flat.hasEmissionStrength) {
         mout->AddProperty(&flat.emissionStrength, 1, AI_MATKEY_EMISSIVE_INTENSITY);
     }
-    const bool hasEmit = flat.mapEmission ||
-                         (flat.hasEmissionColor &&
-                                 (flat.emissionColor[0] + flat.emissionColor[1] + flat.emissionColor[2]) > 1e-4f &&
-                                 (!flat.hasEmissionStrength || flat.emissionStrength > 0.f));
-    if (hasEmit && flat.hasEmissionColor) {
-        aiColor3D emit(flat.emissionColor[0], flat.emissionColor[1], flat.emissionColor[2]);
-        if (flat.hasEmissionStrength) {
-            emit.r *= flat.emissionStrength;
-            emit.g *= flat.emissionStrength;
-            emit.b *= flat.emissionStrength;
+    // 0al57 Image-Emission Presence:
+    // - emission map Present: never publish Ke=(0,0,0) (false Presence / kill-black).
+    //   Linked unread Color -> glTF-aligned factor (1,1,1); Strength stays intensity.
+    // - constant Color without map: Ke = color (* strength when intensity unread).
+    if (flat.mapEmission) {
+        aiColor3D emit(1.f, 1.f, 1.f);
+        if (flat.hasEmissionColor) {
+            const float sum = flat.emissionColor[0] + flat.emissionColor[1] + flat.emissionColor[2];
+            if (sum > 1e-4f) {
+                emit.r = flat.emissionColor[0];
+                emit.g = flat.emissionColor[1];
+                emit.b = flat.emissionColor[2];
+            }
+            // else keep (1,1,1) - unread/zero Color with map is not authored black.
         }
         mout->AddProperty(&emit, 1, AI_MATKEY_COLOR_EMISSIVE);
+    } else if (flat.hasEmissionColor) {
+        const float sum = flat.emissionColor[0] + flat.emissionColor[1] + flat.emissionColor[2];
+        if (sum > 1e-4f && (!flat.hasEmissionStrength || flat.emissionStrength > 0.f)) {
+            aiColor3D emit(flat.emissionColor[0], flat.emissionColor[1], flat.emissionColor[2]);
+            if (flat.hasEmissionStrength) {
+                emit.r *= flat.emissionStrength;
+                emit.g *= flat.emissionStrength;
+                emit.b *= flat.emissionStrength;
+            }
+            mout->AddProperty(&emit, 1, AI_MATKEY_COLOR_EMISSIVE);
+        }
     }
     BlendAttachNodeImage(mout, flat.mapBaseColor, aiTextureType_BASE_COLOR, conv_data, matIndex, "baseColor");
     if (flat.mapBaseColor) {
@@ -6289,7 +6304,9 @@ void BlendApplyFlatToMaterial(aiMaterial *mout, const BlendShaderFlat &flat,
     BlendAttachNodeImage(mout, flat.mapRoughness, aiTextureType_DIFFUSE_ROUGHNESS, conv_data, matIndex, "roughness");
     BlendAttachNodeImage(mout, flat.mapMetallic, aiTextureType_METALNESS, conv_data, matIndex, "metallic");
     BlendAttachNodeImage(mout, flat.mapNormal, aiTextureType_NORMALS, conv_data, matIndex, "normal");
+    // Typed EMISSIVE (+ EMISSION_COLOR twin) for Viewer Looks; usage=emission for HostEval.
     BlendAttachNodeImage(mout, flat.mapEmission, aiTextureType_EMISSIVE, conv_data, matIndex, "emission");
+    BlendAttachNodeImage(mout, flat.mapEmission, aiTextureType_EMISSION_COLOR, conv_data, matIndex, "emission");
 }
 
 static rapidjson::Value BlendMapJson(const BlendTexMap &map, const Assimp::Blender::ConversionData &conv,
