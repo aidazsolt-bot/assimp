@@ -147,7 +147,7 @@ enum aiTextureMapping {
      *  #AI_MATKEY_UVWSRC property specifies from which UV channel
      *  the texture coordinates are to be taken from (remember,
      *  meshes can have more than one UV channel).
-    */
+     */
     aiTextureMapping_UV = 0x0,
 
     /** Spherical mapping */
@@ -245,21 +245,21 @@ enum aiTextureType {
      *  (phong) lighting equation. Usually there is a conversion
      *  function defined to map the linear color values in the
      *  texture to a suitable exponent. Have fun.
-    */
+     */
     aiTextureType_SHININESS = 7,
 
     /** The texture defines per-pixel opacity.
      *
      *  Usually 'white' means opaque and 'black' means
      *  'transparency'. Or quite the opposite. Have fun.
-    */
+     */
     aiTextureType_OPACITY = 8,
 
     /** Displacement texture
      *
      *  The exact purpose and format is application-dependent.
      *  Higher color values stand for higher vertex displacements.
-    */
+     */
     aiTextureType_DISPLACEMENT = 9,
 
     /** Lightmap texture (aka Ambient Occlusion)
@@ -268,14 +268,14 @@ enum aiTextureType {
      *  covered by this material property. The texture contains a
      *  scaling value for the final color value of a pixel. Its
      *  intensity is not affected by incoming light.
-    */
+     */
     aiTextureType_LIGHTMAP = 10,
 
     /** Reflection texture
      *
      * Contains the color of a perfect mirror reflection.
      * Rarely used, almost never for real-time applications.
-    */
+     */
     aiTextureType_REFLECTION = 11,
 
     /** PBR Materials
@@ -297,33 +297,33 @@ enum aiTextureType {
      *  A texture reference that does not match any of the definitions
      *  above is considered to be 'unknown'. It is still imported,
      *  but is excluded from any further post-processing.
-    */
+     */
     aiTextureType_UNKNOWN = 18,
 
     /** PBR Material Modifiers
-    * Some modern renderers have further PBR modifiers that may be overlaid
-    * on top of the 'base' PBR materials for additional realism.
-    * These use multiple texture maps, so only the base type is directly defined
-    */
+     * Some modern renderers have further PBR modifiers that may be overlaid
+     * on top of the 'base' PBR materials for additional realism.
+     * These use multiple texture maps, so only the base type is directly defined
+     */
 
     /** Sheen
-    * Generally used to simulate textiles that are covered in a layer of microfibers
-    * eg velvet
-    * https://github.com/KhronosGroup/glTF/tree/master/extensions/2.0/Khronos/KHR_materials_sheen
-    */
+     * Generally used to simulate textiles that are covered in a layer of microfibers
+     * eg velvet
+     * https://github.com/KhronosGroup/glTF/tree/master/extensions/2.0/Khronos/KHR_materials_sheen
+     */
     aiTextureType_SHEEN = 19,
 
     /** Clearcoat
-    * Simulates a layer of 'polish' or 'lacquer' layered on top of a PBR substrate
-    * https://autodesk.github.io/standard-surface/#closures/coating
-    * https://github.com/KhronosGroup/glTF/tree/master/extensions/2.0/Khronos/KHR_materials_clearcoat
-    */
+     * Simulates a layer of 'polish' or 'lacquer' layered on top of a PBR substrate
+     * https://autodesk.github.io/standard-surface/#closures/coating
+     * https://github.com/KhronosGroup/glTF/tree/master/extensions/2.0/Khronos/KHR_materials_clearcoat
+     */
     aiTextureType_CLEARCOAT = 20,
 
     /** Transmission
-    * Simulates transmission through the surface
-    * May include further information such as wall thickness
-    */
+     * Simulates transmission through the surface
+     * May include further information such as wall thickness
+     */
     aiTextureType_TRANSMISSION = 21,
 
     /**
@@ -335,7 +335,7 @@ enum aiTextureType {
     aiTextureType_MAYA_SPECULAR_ROUGHNESS = 25,
 
     /** Anisotropy
-    * Simulates a surface with directional properties
+     * Simulates a surface with directional properties
      */
     aiTextureType_ANISOTROPY = 26,
 
@@ -427,8 +427,8 @@ enum aiShadingMode {
     aiShadingMode_CookTorrance = 0x8,
 
     /** No shading at all. Constant light influence of 1.0.
-    * Also known as "Unlit"
-    */
+     * Also known as "Unlit"
+     */
     aiShadingMode_NoShading = 0x9,
     aiShadingMode_Unlit = aiShadingMode_NoShading, // Alias
 
@@ -437,16 +437,16 @@ enum aiShadingMode {
     aiShadingMode_Fresnel = 0xa,
 
     /** Physically-Based Rendering (PBR) shading using
-    * Bidirectional scattering/reflectance distribution function (BSDF/BRDF)
-    * There are multiple methods under this banner, and model files may provide
-    * data for more than one PBR-BRDF method.
-    * Applications should use the set of provided properties to determine which
-    * of their preferred PBR rendering methods are likely to be available
-    * eg:
-    * - If AI_MATKEY_METALLIC_FACTOR is set, then a Metallic/Roughness is available
-    * - If AI_MATKEY_GLOSSINESS_FACTOR is set, then a Specular/Glossiness is available
-    * Note that some PBR methods allow layering of techniques
-    */
+     * Bidirectional scattering/reflectance distribution function (BSDF/BRDF)
+     * There are multiple methods under this banner, and model files may provide
+     * data for more than one PBR-BRDF method.
+     * Applications should use the set of provided properties to determine which
+     * of their preferred PBR rendering methods are likely to be available
+     * eg:
+     * - If AI_MATKEY_METALLIC_FACTOR is set, then a Metallic/Roughness is available
+     * - If AI_MATKEY_GLOSSINESS_FACTOR is set, then a Specular/Glossiness is available
+     * Note that some PBR methods allow layering of techniques
+     */
     aiShadingMode_PBR_BRDF = 0xb,
 
 #ifndef SWIG
@@ -465,7 +465,7 @@ enum aiShadingMode {
  *  possible correctly.
  *
  *  This corresponds to the #AI_MATKEY_TEXFLAGS property.
-*/
+ */
 enum aiTextureFlags {
     /** The texture's color values have to be inverted (component-wise 1-n)
      */
@@ -510,7 +510,7 @@ enum aiTextureFlags {
  *  position and SourceColor is the material color before the transparency
  *  calculation.<br>
  *  This corresponds to the #AI_MATKEY_BLEND_FUNC property.
-*/
+ */
 enum aiBlendMode {
     /**
      *  Formula:
@@ -594,7 +594,7 @@ enum aiPropertyTypeInfo {
      *  It is possible to use aiGetMaterialInteger[Array]() (or the C++-API
      *  aiMaterial::Get()) to query properties stored in floating-point format.
      *  The material system performs the type conversion automatically.
-    */
+     */
     aiPTI_Float = 0x1,
 
     /** Array of double-precision (64 Bit) floats
@@ -602,14 +602,14 @@ enum aiPropertyTypeInfo {
      *  It is possible to use aiGetMaterialInteger[Array]() (or the C++-API
      *  aiMaterial::Get()) to query properties stored in floating-point format.
      *  The material system performs the type conversion automatically.
-    */
+     */
     aiPTI_Double = 0x2,
 
     /** The material property is an aiString.
      *
      *  Arrays of strings aren't possible, aiGetMaterialString() (or the
      *  C++-API aiMaterial::Get()) *must* be used to query a string property.
-    */
+     */
     aiPTI_String = 0x3,
 
     /** Array of (32 Bit) integers
@@ -617,16 +617,16 @@ enum aiPropertyTypeInfo {
      *  It is possible to use aiGetMaterialFloat[Array]() (or the C++-API
      *  aiMaterial::Get()) to query properties stored in integer format.
      *  The material system performs the type conversion automatically.
-    */
+     */
     aiPTI_Integer = 0x4,
 
     /** Simple binary buffer, content undefined. Not convertible to anything.
-    */
+     */
     aiPTI_Buffer = 0x5,
 
 /** This value is not used. It is just there to force the
-     *  compiler to map this enum to a 32 Bit integer.
-     */
+ *  compiler to map this enum to a 32 Bit integer.
+ */
 #ifndef SWIG
     _aiPTI_Force32Bit = INT_MAX
 #endif
@@ -714,13 +714,13 @@ struct aiMaterialProperty {
 
 // ---------------------------------------------------------------------------
 /** @brief Data structure for a material
-*
-*  Material data is stored using a key-value structure. A single key-value
-*  pair is called a 'material property'. C++ users should use the provided
-*  member functions of aiMaterial to process material properties, C users
-*  have to stick with the aiGetMaterialXXX family of unbound functions.
-*  The library defines a set of standard keys (AI_MATKEY_XXX).
-*/
+ *
+ *  Material data is stored using a key-value structure. A single key-value
+ *  pair is called a 'material property'. C++ users should use the provided
+ *  member functions of aiMaterial to process material properties, C users
+ *  have to stick with the aiGetMaterialXXX family of unbound functions.
+ *  The library defines a set of standard keys (AI_MATKEY_XXX).
+ */
 #ifdef __cplusplus
 struct ASSIMP_API aiMaterial
 #else
@@ -743,9 +743,9 @@ public:
 
     // -------------------------------------------------------------------
     /**
-      * @brief  Returns the name of the material.
-      * @return The name of the material.
-      */
+     * @brief  Returns the name of the material.
+     * @return The name of the material.
+     */
     // -------------------------------------------------------------------
     aiString GetName() const;
 
@@ -776,9 +776,9 @@ public:
      *  from the material
      *
      * @param pKey Key to search for. One of the AI_MATKEY_XXX constants.
-    * @param type Specifies the type of the texture to be retrieved (
-    *    e.g. diffuse, specular, height map ...)
-    * @param idx Index of the texture to be retrieved.
+     * @param type Specifies the type of the texture to be retrieved (
+     *    e.g. diffuse, specular, height map ...)
+     * @param idx Index of the texture to be retrieved.
      * @param pOut Reference to receive the output value
      */
     template <typename Type>
@@ -993,6 +993,8 @@ extern "C" {
 #define AI_MATKEY_REFLECTIVITY "$mat.reflectivity", 0, 0
 #define AI_MATKEY_SHININESS_STRENGTH "$mat.shinpercent", 0, 0
 #define AI_MATKEY_REFRACTI "$mat.refracti", 0, 0
+/** Optional string marker: "authored" vs "schema_default" (glTF absent KHR_materials_ior). */
+#define AI_MATKEY_REFRACTI_SOURCE "$mat.refracti.source", 0, 0
 #define AI_MATKEY_COLOR_DIFFUSE "$clr.diffuse", 0, 0
 #define AI_MATKEY_COLOR_AMBIENT "$clr.ambient", 0, 0
 #define AI_MATKEY_COLOR_SPECULAR "$clr.specular", 0, 0
@@ -1056,7 +1058,7 @@ extern "C" {
 // Clearcoat
 // ---------
 // Clearcoat layer intensity. 0.0 = none (disabled)
-#define AI_MATKEY_CLEARCOAT_FACTOR           "$mat.clearcoat.factor", 0, 0
+#define AI_MATKEY_CLEARCOAT_FACTOR "$mat.clearcoat.factor", 0, 0
 #define AI_MATKEY_CLEARCOAT_ROUGHNESS_FACTOR "$mat.clearcoat.roughnessFactor", 0, 0
 #define AI_MATKEY_CLEARCOAT_TEXTURE aiTextureType_CLEARCOAT, 0
 #define AI_MATKEY_CLEARCOAT_ROUGHNESS_TEXTURE aiTextureType_CLEARCOAT, 1
@@ -1086,9 +1088,9 @@ extern "C" {
 
 // Emissive
 // --------
-#define AI_MATKEY_USE_EMISSIVE_MAP   "$mat.useEmissiveMap", 0, 0
+#define AI_MATKEY_USE_EMISSIVE_MAP "$mat.useEmissiveMap", 0, 0
 #define AI_MATKEY_EMISSIVE_INTENSITY "$mat.emissiveIntensity", 0, 0
-#define AI_MATKEY_USE_AO_MAP         "$mat.useAOMap", 0, 0
+#define AI_MATKEY_USE_AO_MAP "$mat.useAOMap", 0, 0
 
 // Anisotropy
 // ----------
@@ -1098,16 +1100,16 @@ extern "C" {
 // ---------------------------------------------------------------------------
 // Pure key names for all texture-related properties
 //! @cond MATS_DOC_FULL
-#define _AI_MATKEY_TEXTURE_BASE       "$tex.file"
-#define _AI_MATKEY_UVWSRC_BASE        "$tex.uvwsrc"
-#define _AI_MATKEY_TEXOP_BASE         "$tex.op"
-#define _AI_MATKEY_MAPPING_BASE       "$tex.mapping"
-#define _AI_MATKEY_TEXBLEND_BASE      "$tex.blend"
+#define _AI_MATKEY_TEXTURE_BASE "$tex.file"
+#define _AI_MATKEY_UVWSRC_BASE "$tex.uvwsrc"
+#define _AI_MATKEY_TEXOP_BASE "$tex.op"
+#define _AI_MATKEY_MAPPING_BASE "$tex.mapping"
+#define _AI_MATKEY_TEXBLEND_BASE "$tex.blend"
 #define _AI_MATKEY_MAPPINGMODE_U_BASE "$tex.mapmodeu"
 #define _AI_MATKEY_MAPPINGMODE_V_BASE "$tex.mapmodev"
-#define _AI_MATKEY_TEXMAP_AXIS_BASE   "$tex.mapaxis"
-#define _AI_MATKEY_UVTRANSFORM_BASE   "$tex.uvtrafo"
-#define _AI_MATKEY_TEXFLAGS_BASE      "$tex.flags"
+#define _AI_MATKEY_TEXMAP_AXIS_BASE "$tex.mapaxis"
+#define _AI_MATKEY_UVTRANSFORM_BASE "$tex.uvtrafo"
+#define _AI_MATKEY_TEXFLAGS_BASE "$tex.flags"
 //! @endcond
 
 // ---------------------------------------------------------------------------
@@ -1562,22 +1564,22 @@ ASSIMP_API C_ENUM aiReturn aiGetMaterialFloatArray(
 
 // ---------------------------------------------------------------------------
 /** @brief Retrieve a single float property with a specific key from the material.
-*
-* Pass one of the AI_MATKEY_XXX constants for the last three parameters (the
-* example reads the #AI_MATKEY_SHININESS_STRENGTH property of the first diffuse texture)
-* @code
-* float specStrength = 1.f; // default value, remains unmodified if we fail.
-* aiGetMaterialFloat(mat, AI_MATKEY_SHININESS_STRENGTH,
-*    (float*)&specStrength);
-* @endcode
-*
-* @param pMat Pointer to the input material. May not be NULL
-* @param pKey Key to search for. One of the AI_MATKEY_XXX constants.
-* @param pOut Receives the output float.
-* @param type (see the code sample above)
-* @param index (see the code sample above)
-* @return Specifies whether the key has been found. If not, the output
-*   float remains unmodified.*/
+ *
+ * Pass one of the AI_MATKEY_XXX constants for the last three parameters (the
+ * example reads the #AI_MATKEY_SHININESS_STRENGTH property of the first diffuse texture)
+ * @code
+ * float specStrength = 1.f; // default value, remains unmodified if we fail.
+ * aiGetMaterialFloat(mat, AI_MATKEY_SHININESS_STRENGTH,
+ *    (float*)&specStrength);
+ * @endcode
+ *
+ * @param pMat Pointer to the input material. May not be NULL
+ * @param pKey Key to search for. One of the AI_MATKEY_XXX constants.
+ * @param pOut Receives the output float.
+ * @param type (see the code sample above)
+ * @param index (see the code sample above)
+ * @return Specifies whether the key has been found. If not, the output
+ *   float remains unmodified.*/
 // ---------------------------------------------------------------------------
 static inline aiReturn aiGetMaterialFloat(const C_STRUCT aiMaterial *pMat,
         const char *pKey,
@@ -1614,8 +1616,8 @@ static inline aiReturn aiGetMaterialInteger(const C_STRUCT aiMaterial *pMat,
 
 // ---------------------------------------------------------------------------
 /** @brief Retrieve a color value from the material property table
-*
-* See the sample for aiGetMaterialFloat for more information*/
+ *
+ * See the sample for aiGetMaterialFloat for more information*/
 // ---------------------------------------------------------------------------
 ASSIMP_API C_ENUM aiReturn aiGetMaterialColor(const C_STRUCT aiMaterial *pMat,
         const char *pKey,
@@ -1625,8 +1627,8 @@ ASSIMP_API C_ENUM aiReturn aiGetMaterialColor(const C_STRUCT aiMaterial *pMat,
 
 // ---------------------------------------------------------------------------
 /** @brief Retrieve a aiUVTransform value from the material property table
-*
-* See the sample for aiGetMaterialFloat for more information*/
+ *
+ * See the sample for aiGetMaterialFloat for more information*/
 // ---------------------------------------------------------------------------
 ASSIMP_API C_ENUM aiReturn aiGetMaterialUVTransform(const C_STRUCT aiMaterial *pMat,
         const char *pKey,
@@ -1636,8 +1638,8 @@ ASSIMP_API C_ENUM aiReturn aiGetMaterialUVTransform(const C_STRUCT aiMaterial *p
 
 // ---------------------------------------------------------------------------
 /** @brief Retrieve a string from the material property table
-*
-* See the sample for aiGetMaterialFloat for more information.*/
+ *
+ * See the sample for aiGetMaterialFloat for more information.*/
 // ---------------------------------------------------------------------------
 ASSIMP_API C_ENUM aiReturn aiGetMaterialString(const C_STRUCT aiMaterial *pMat,
         const char *pKey,

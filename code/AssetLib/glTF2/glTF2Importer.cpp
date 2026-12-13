@@ -42,11 +42,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #if !defined(ASSIMP_BUILD_NO_GLTF_IMPORTER) && !defined(ASSIMP_BUILD_NO_GLTF2_IMPORTER)
 
 #include "glTF2Importer.h"
-#include "glTF2Asset.h"
 #include "PostProcessing/MakeVerboseFormat.h"
+#include "glTF2Asset.h"
 
 #if !defined(ASSIMP_BUILD_NO_EXPORT)
-#   include "AssetLib/glTF2/glTF2AssetWriter.h"
+#include "AssetLib/glTF2/glTF2AssetWriter.h"
 #endif
 
 #include <assimp/CreateAnimMesh.h>
@@ -83,206 +83,206 @@ using namespace glTF2;
 using namespace glTFCommon;
 
 namespace {
-    // generate bi-tangents from normals and tangents according to spec
-    struct Tangent {
-        aiVector3D xyz;
-        ai_real w;
-    };
+// generate bi-tangents from normals and tangents according to spec
+struct Tangent {
+    aiVector3D xyz;
+    ai_real w;
+};
 
-    rapidjson::Value SidecarCustomExtensionToJson(const CustomExtension &ext, rapidjson::Document::AllocatorType &al) {
-        if (ext.mStringValue.isPresent) {
-            return rapidjson::Value(ext.mStringValue.value.c_str(), al);
+rapidjson::Value SidecarCustomExtensionToJson(const CustomExtension &ext, rapidjson::Document::AllocatorType &al) {
+    if (ext.mStringValue.isPresent) {
+        return rapidjson::Value(ext.mStringValue.value.c_str(), al);
+    }
+    if (ext.mDoubleValue.isPresent) {
+        return rapidjson::Value(ext.mDoubleValue.value);
+    }
+    if (ext.mUint64Value.isPresent) {
+        return rapidjson::Value(ext.mUint64Value.value);
+    }
+    if (ext.mInt64Value.isPresent) {
+        return rapidjson::Value(ext.mInt64Value.value);
+    }
+    if (ext.mBoolValue.isPresent) {
+        return rapidjson::Value(ext.mBoolValue.value);
+    }
+    if (ext.mValues.isPresent) {
+        bool asArray = !ext.mValues.value.empty();
+        for (const CustomExtension &child : ext.mValues.value) {
+            if (child.name != ext.name) {
+                asArray = false;
+                break;
+            }
         }
-        if (ext.mDoubleValue.isPresent) {
-            return rapidjson::Value(ext.mDoubleValue.value);
-        }
-        if (ext.mUint64Value.isPresent) {
-            return rapidjson::Value(ext.mUint64Value.value);
-        }
-        if (ext.mInt64Value.isPresent) {
-            return rapidjson::Value(ext.mInt64Value.value);
-        }
-        if (ext.mBoolValue.isPresent) {
-            return rapidjson::Value(ext.mBoolValue.value);
-        }
-        if (ext.mValues.isPresent) {
-            bool asArray = !ext.mValues.value.empty();
+        if (asArray) {
+            rapidjson::Value arr(rapidjson::kArrayType);
             for (const CustomExtension &child : ext.mValues.value) {
-                if (child.name != ext.name) {
-                    asArray = false;
-                    break;
-                }
+                arr.PushBack(SidecarCustomExtensionToJson(child, al), al);
             }
-            if (asArray) {
-                rapidjson::Value arr(rapidjson::kArrayType);
-                for (const CustomExtension &child : ext.mValues.value) {
-                    arr.PushBack(SidecarCustomExtensionToJson(child, al), al);
-                }
-                return arr;
-            }
-            rapidjson::Value obj(rapidjson::kObjectType);
-            for (const CustomExtension &child : ext.mValues.value) {
-                rapidjson::Value key(child.name.c_str(), al);
-                obj.AddMember(key, SidecarCustomExtensionToJson(child, al), al);
-            }
-            return obj;
+            return arr;
         }
-        return rapidjson::Value(rapidjson::kNullType);
+        rapidjson::Value obj(rapidjson::kObjectType);
+        for (const CustomExtension &child : ext.mValues.value) {
+            rapidjson::Value key(child.name.c_str(), al);
+            obj.AddMember(key, SidecarCustomExtensionToJson(child, al), al);
+        }
+        return obj;
+    }
+    return rapidjson::Value(rapidjson::kNullType);
+}
+
+void SidecarAddExtrasToObject(rapidjson::Value &obj, const Extras &extras, rapidjson::Document::AllocatorType &al) {
+    for (const CustomExtension &ext : extras.mValues) {
+        rapidjson::Value::MemberIterator it = obj.FindMember(ext.name.c_str());
+        if (it != obj.MemberEnd()) {
+            obj.RemoveMember(it);
+        }
+        rapidjson::Value key(ext.name.c_str(), al);
+        obj.AddMember(key, SidecarCustomExtensionToJson(ext, al), al);
+    }
+}
+
+void SidecarAddExtensionsToObject(rapidjson::Value &obj, const CustomExtension &extensionsRoot, rapidjson::Document::AllocatorType &al) {
+    if (!extensionsRoot.mValues.isPresent) {
+        return;
+    }
+    for (const CustomExtension &ext : extensionsRoot.mValues.value) {
+        rapidjson::Value::MemberIterator it = obj.FindMember(ext.name.c_str());
+        if (it != obj.MemberEnd()) {
+            obj.RemoveMember(it);
+        }
+        rapidjson::Value key(ext.name.c_str(), al);
+        obj.AddMember(key, SidecarCustomExtensionToJson(ext, al), al);
+    }
+}
+
+char *SidecarDupJson(const std::string &json, size_t &outLength) {
+    if (json.empty() || json == "{}") {
+        outLength = 0;
+        return nullptr;
+    }
+    outLength = json.size();
+    char *copy = new char[outLength + 1];
+    memcpy(copy, json.c_str(), outLength + 1);
+    return copy;
+}
+
+std::string SidecarSerializeMergedExtras(const Extras &meshExtras, const Extras &primExtras) {
+    if (!meshExtras.HasExtras() && !primExtras.HasExtras()) {
+        return {};
+    }
+    rapidjson::Document doc;
+    doc.SetObject();
+    SidecarAddExtrasToObject(doc, meshExtras, doc.GetAllocator());
+    SidecarAddExtrasToObject(doc, primExtras, doc.GetAllocator());
+    rapidjson::StringBuffer buffer;
+    rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+    doc.Accept(writer);
+    return buffer.GetString();
+}
+
+std::string SidecarSerializeMergedExtensions(const CustomExtension &meshExt, const CustomExtension &primExt) {
+    if (!meshExt.mValues.isPresent && !primExt.mValues.isPresent) {
+        return {};
+    }
+    if (meshExt.Size() == 0 && primExt.Size() == 0) {
+        return {};
+    }
+    rapidjson::Document doc;
+    doc.SetObject();
+    SidecarAddExtensionsToObject(doc, meshExt, doc.GetAllocator());
+    SidecarAddExtensionsToObject(doc, primExt, doc.GetAllocator());
+    if (doc.ObjectEmpty()) {
+        return {};
+    }
+    rapidjson::StringBuffer buffer;
+    rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+    doc.Accept(writer);
+    return buffer.GetString();
+}
+
+uint8_t *SidecarExtractAccessorBytes(Accessor &acc, const std::vector<unsigned int> *remappingIndices,
+        size_t &outElements, size_t &outByteLength) {
+    uint8_t *data = acc.GetPointer();
+    if (data == nullptr) {
+        throw DeadlyImportError("GLTF2: data is null when extracting sidecar attribute from ",
+                getContextForErrorMessages(acc.id, acc.name));
+    }
+    const size_t usedCount = (remappingIndices != nullptr) ? remappingIndices->size() : acc.count;
+    const size_t elemSize = acc.GetElementSize();
+    const size_t stride = acc.GetStride();
+    uint8_t *outData = new uint8_t[usedCount * elemSize];
+    if (remappingIndices != nullptr) {
+        for (size_t i = 0; i < usedCount; ++i) {
+            const size_t srcIdx = (*remappingIndices)[i];
+            if (srcIdx >= acc.count) {
+                delete[] outData;
+                throw DeadlyImportError("GLTF: sidecar index ", srcIdx, " >= count ", acc.count, " in ",
+                        getContextForErrorMessages(acc.id, acc.name));
+            }
+            memcpy(outData + i * elemSize, data + srcIdx * stride, elemSize);
+        }
+    } else if (stride == elemSize) {
+        memcpy(outData, data, usedCount * elemSize);
+    } else {
+        for (size_t i = 0; i < usedCount; ++i) {
+            memcpy(outData + i * elemSize, data + i * stride, elemSize);
+        }
+    }
+    outElements = usedCount;
+    outByteLength = usedCount * elemSize;
+    return outData;
+}
+
+void SidecarTryAttachForPrimitive(aiScene *scene, unsigned int meshIndex, Mesh &mesh, Mesh::Primitive &prim,
+        const std::vector<unsigned int> *vertexRemappingTable) {
+    const bool hasCustomAttrs = !prim.attributes.custom.empty();
+    const bool hasExtras = mesh.extras.HasExtras() || prim.extras.HasExtras();
+    const bool hasExtensions = (mesh.customExtensions.Size() != 0) || (prim.customExtensions.Size() != 0);
+    if (!hasCustomAttrs && !hasExtras && !hasExtensions) {
+        return;
     }
 
-    void SidecarAddExtrasToObject(rapidjson::Value &obj, const Extras &extras, rapidjson::Document::AllocatorType &al) {
-        for (const CustomExtension &ext : extras.mValues) {
-            rapidjson::Value::MemberIterator it = obj.FindMember(ext.name.c_str());
-            if (it != obj.MemberEnd()) {
-                obj.RemoveMember(it);
-            }
-            rapidjson::Value key(ext.name.c_str(), al);
-            obj.AddMember(key, SidecarCustomExtensionToJson(ext, al), al);
-        }
-    }
+    std::unique_ptr<aiMeshSidecar> sidecar(new aiMeshSidecar());
 
-    void SidecarAddExtensionsToObject(rapidjson::Value &obj, const CustomExtension &extensionsRoot, rapidjson::Document::AllocatorType &al) {
-        if (!extensionsRoot.mValues.isPresent) {
-            return;
-        }
-        for (const CustomExtension &ext : extensionsRoot.mValues.value) {
-            rapidjson::Value::MemberIterator it = obj.FindMember(ext.name.c_str());
-            if (it != obj.MemberEnd()) {
-                obj.RemoveMember(it);
-            }
-            rapidjson::Value key(ext.name.c_str(), al);
-            obj.AddMember(key, SidecarCustomExtensionToJson(ext, al), al);
-        }
-    }
-
-    char *SidecarDupJson(const std::string &json, size_t &outLength) {
-        if (json.empty() || json == "{}") {
-            outLength = 0;
-            return nullptr;
-        }
-        outLength = json.size();
-        char *copy = new char[outLength + 1];
-        memcpy(copy, json.c_str(), outLength + 1);
-        return copy;
-    }
-
-    std::string SidecarSerializeMergedExtras(const Extras &meshExtras, const Extras &primExtras) {
-        if (!meshExtras.HasExtras() && !primExtras.HasExtras()) {
-            return {};
-        }
-        rapidjson::Document doc;
-        doc.SetObject();
-        SidecarAddExtrasToObject(doc, meshExtras, doc.GetAllocator());
-        SidecarAddExtrasToObject(doc, primExtras, doc.GetAllocator());
-        rapidjson::StringBuffer buffer;
-        rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
-        doc.Accept(writer);
-        return buffer.GetString();
-    }
-
-    std::string SidecarSerializeMergedExtensions(const CustomExtension &meshExt, const CustomExtension &primExt) {
-        if (!meshExt.mValues.isPresent && !primExt.mValues.isPresent) {
-            return {};
-        }
-        if (meshExt.Size() == 0 && primExt.Size() == 0) {
-            return {};
-        }
-        rapidjson::Document doc;
-        doc.SetObject();
-        SidecarAddExtensionsToObject(doc, meshExt, doc.GetAllocator());
-        SidecarAddExtensionsToObject(doc, primExt, doc.GetAllocator());
-        if (doc.ObjectEmpty()) {
-            return {};
-        }
-        rapidjson::StringBuffer buffer;
-        rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
-        doc.Accept(writer);
-        return buffer.GetString();
-    }
-
-    uint8_t *SidecarExtractAccessorBytes(Accessor &acc, const std::vector<unsigned int> *remappingIndices,
-            size_t &outElements, size_t &outByteLength) {
-        uint8_t *data = acc.GetPointer();
-        if (data == nullptr) {
-            throw DeadlyImportError("GLTF2: data is null when extracting sidecar attribute from ",
-                    getContextForErrorMessages(acc.id, acc.name));
-        }
-        const size_t usedCount = (remappingIndices != nullptr) ? remappingIndices->size() : acc.count;
-        const size_t elemSize = acc.GetElementSize();
-        const size_t stride = acc.GetStride();
-        uint8_t *outData = new uint8_t[usedCount * elemSize];
-        if (remappingIndices != nullptr) {
-            for (size_t i = 0; i < usedCount; ++i) {
-                const size_t srcIdx = (*remappingIndices)[i];
-                if (srcIdx >= acc.count) {
-                    delete[] outData;
-                    throw DeadlyImportError("GLTF: sidecar index ", srcIdx, " >= count ", acc.count, " in ",
-                            getContextForErrorMessages(acc.id, acc.name));
-                }
-                memcpy(outData + i * elemSize, data + srcIdx * stride, elemSize);
-            }
-        } else if (stride == elemSize) {
-            memcpy(outData, data, usedCount * elemSize);
-        } else {
-            for (size_t i = 0; i < usedCount; ++i) {
-                memcpy(outData + i * elemSize, data + i * stride, elemSize);
+    if (hasCustomAttrs) {
+        unsigned int validCount = 0;
+        for (const std::pair<std::string, Ref<Accessor>> &entry : prim.attributes.custom) {
+            if (entry.second) {
+                ++validCount;
             }
         }
-        outElements = usedCount;
-        outByteLength = usedCount * elemSize;
-        return outData;
-    }
-
-    void SidecarTryAttachForPrimitive(aiScene *scene, unsigned int meshIndex, Mesh &mesh, Mesh::Primitive &prim,
-            const std::vector<unsigned int> *vertexRemappingTable) {
-        const bool hasCustomAttrs = !prim.attributes.custom.empty();
-        const bool hasExtras = mesh.extras.HasExtras() || prim.extras.HasExtras();
-        const bool hasExtensions = (mesh.customExtensions.Size() != 0) || (prim.customExtensions.Size() != 0);
-        if (!hasCustomAttrs && !hasExtras && !hasExtensions) {
-            return;
-        }
-
-        std::unique_ptr<aiMeshSidecar> sidecar(new aiMeshSidecar());
-
-        if (hasCustomAttrs) {
-            unsigned int validCount = 0;
+        if (validCount > 0) {
+            sidecar->mNumBuffers = validCount;
+            sidecar->mBuffers = new aiSidecarBuffer[validCount];
+            unsigned int out = 0;
             for (const std::pair<std::string, Ref<Accessor>> &entry : prim.attributes.custom) {
-                if (entry.second) {
-                    ++validCount;
+                Ref<Accessor> accessor = entry.second;
+                if (!accessor) {
+                    ASSIMP_LOG_WARN("GLTF: Skipping null sidecar attribute \"", entry.first, "\"");
+                    continue;
                 }
-            }
-            if (validCount > 0) {
-                sidecar->mNumBuffers = validCount;
-                sidecar->mBuffers = new aiSidecarBuffer[validCount];
-                unsigned int out = 0;
-                for (const std::pair<std::string, Ref<Accessor>> &entry : prim.attributes.custom) {
-                    Ref<Accessor> accessor = entry.second;
-                    if (!accessor) {
-                        ASSIMP_LOG_WARN("GLTF: Skipping null sidecar attribute \"", entry.first, "\"");
-                        continue;
-                    }
-                    size_t numElements = 0;
-                    size_t byteLength = 0;
-                    uint8_t *bytes = SidecarExtractAccessorBytes(*accessor, vertexRemappingTable, numElements, byteLength);
-                    aiSidecarBuffer &buf = sidecar->mBuffers[out++];
-                    buf.mName.Set(entry.first);
-                    buf.mNumElements = static_cast<unsigned int>(numElements);
-                    buf.mNumComponents = accessor->GetNumComponents();
-                    buf.mComponentType = static_cast<unsigned int>(accessor->componentType);
-                    buf.mData = bytes;
-                    buf.mByteLength = byteLength;
-                }
+                size_t numElements = 0;
+                size_t byteLength = 0;
+                uint8_t *bytes = SidecarExtractAccessorBytes(*accessor, vertexRemappingTable, numElements, byteLength);
+                aiSidecarBuffer &buf = sidecar->mBuffers[out++];
+                buf.mName.Set(entry.first);
+                buf.mNumElements = static_cast<unsigned int>(numElements);
+                buf.mNumComponents = accessor->GetNumComponents();
+                buf.mComponentType = static_cast<unsigned int>(accessor->componentType);
+                buf.mData = bytes;
+                buf.mByteLength = byteLength;
             }
         }
-
-        const std::string extrasJson = SidecarSerializeMergedExtras(mesh.extras, prim.extras);
-        sidecar->mExtrasJson = SidecarDupJson(extrasJson, sidecar->mExtrasJsonLength);
-
-        const std::string extensionsJson = SidecarSerializeMergedExtensions(mesh.customExtensions, prim.customExtensions);
-        sidecar->mExtensionsJson = SidecarDupJson(extensionsJson, sidecar->mExtensionsJsonLength);
-
-        AttachMeshSidecar(scene, meshIndex, sidecar.release());
     }
+
+    const std::string extrasJson = SidecarSerializeMergedExtras(mesh.extras, prim.extras);
+    sidecar->mExtrasJson = SidecarDupJson(extrasJson, sidecar->mExtrasJsonLength);
+
+    const std::string extensionsJson = SidecarSerializeMergedExtensions(mesh.customExtensions, prim.customExtensions);
+    sidecar->mExtensionsJson = SidecarDupJson(extensionsJson, sidecar->mExtensionsJsonLength);
+
+    AttachMeshSidecar(scene, meshIndex, sidecar.release());
+}
 } // namespace
 
 //
@@ -320,10 +320,10 @@ bool glTF2Importer::CanRead(const std::string &filename, IOSystem *pIOHandler, b
     if (pIOHandler) {
         Asset asset(pIOHandler);
         return asset.CanRead(
-            filename,
-            CheckMagicToken(
-                pIOHandler, filename, AI_GLB_MAGIC_NUMBER, 1, 0,
-                static_cast<unsigned int>(strlen(AI_GLB_MAGIC_NUMBER))));
+                filename,
+                CheckMagicToken(
+                        pIOHandler, filename, AI_GLB_MAGIC_NUMBER, 1, 0,
+                        static_cast<unsigned int>(strlen(AI_GLB_MAGIC_NUMBER))));
     }
 
     return false;
@@ -331,16 +331,16 @@ bool glTF2Importer::CanRead(const std::string &filename, IOSystem *pIOHandler, b
 
 static aiTextureMapMode ConvertWrappingMode(SamplerWrap gltfWrapMode) {
     switch (gltfWrapMode) {
-        case SamplerWrap::Mirrored_Repeat:
-            return aiTextureMapMode_Mirror;
+    case SamplerWrap::Mirrored_Repeat:
+        return aiTextureMapMode_Mirror;
 
-        case SamplerWrap::Clamp_To_Edge:
-            return aiTextureMapMode_Clamp;
+    case SamplerWrap::Clamp_To_Edge:
+        return aiTextureMapMode_Clamp;
 
-        case SamplerWrap::UNSET:
-        case SamplerWrap::Repeat:
-        default:
-            break;
+    case SamplerWrap::UNSET:
+    case SamplerWrap::Repeat:
+    default:
+        break;
     }
     return aiTextureMapMode_Wrap;
 }
@@ -571,11 +571,19 @@ static aiMaterial *ImportMaterial(std::vector<int> &embeddedTexIdxs, Asset &r, M
             SetMaterialColorProperty(r, volume.attenuationColor, aimat, AI_MATKEY_VOLUME_ATTENUATION_COLOR);
         }
 
-        // KHR_materials_ior
+        // KHR_materials_ior — Presence when authored; else Khronos schema default 1.5 when
+        // transmission and/or volume is Present (CompareVolume / absent-extension case).
         if (mat.materialIOR.isPresent) {
             MaterialIOR &ior = mat.materialIOR.value;
 
             aimat->AddProperty(&ior.ior, 1, AI_MATKEY_REFRACTI);
+            static const aiString kRefractiAuthored("authored");
+            aimat->AddProperty(&kRefractiAuthored, AI_MATKEY_REFRACTI_SOURCE);
+        } else if (mat.materialTransmission.isPresent || mat.materialVolume.isPresent) {
+            const float schemaIor = 1.5f;
+            aimat->AddProperty(&schemaIor, 1, AI_MATKEY_REFRACTI);
+            static const aiString kRefractiSchemaDefault("schema_default");
+            aimat->AddProperty(&kRefractiSchemaDefault, AI_MATKEY_REFRACTI_SOURCE);
         }
 
         // KHR_materials_emissive_strength
@@ -831,8 +839,7 @@ float *GetMorphWeightsForType(Ref<Accessor> input) {
         for (size_t i = 0; i < input->count; i++) {
             output[i] = std::max(weights[i] / max, -1.0F);
         }
-    }
-    else {
+    } else {
         for (size_t i = 0; i < input->count; i++) {
             output[i] = weights[i] / max;
         }
@@ -945,7 +952,7 @@ void glTF2Importer::ImportMeshes(glTF2::Asset &r) {
             }
 
             if (!attr.normal.empty() && attr.normal[0]) {
-                    if (attr.normal[0]->count != numAllVertices) {
+                if (attr.normal[0]->count != numAllVertices) {
                     DefaultLogger::get()->warn("Normal count in mesh \"", mesh.name, "\" does not match the vertex count, normals ignored.");
                 } else {
                     attr.normal[0]->ExtractData(aim->mNormals, vertexRemappingTable);
@@ -1083,9 +1090,9 @@ void glTF2Importer::ImportMeshes(glTF2::Asset &r) {
                 }
             }
 
-            aiFace *faces{nullptr};
-            aiFace *facePtr{nullptr};
-            size_t nFaces{0};
+            aiFace *faces{ nullptr };
+            aiFace *facePtr{ nullptr };
+            size_t nFaces{ 0 };
 
             if (useIndexBuffer) {
                 size_t count = indexBuffer.size();
@@ -1428,7 +1435,7 @@ static void GetNodeTransform(aiMatrix4x4 &matrix, const glTF2::Node &node) {
     }
 }
 
-static void BuildVertexWeightMapping(Mesh::Primitive &primitive, std::vector<std::vector<aiVertexWeight>> &map, std::vector<unsigned int>* vertexRemappingTablePtr) {
+static void BuildVertexWeightMapping(Mesh::Primitive &primitive, std::vector<std::vector<aiVertexWeight>> &map, std::vector<unsigned int> *vertexRemappingTablePtr) {
     Mesh::Primitive::Attributes &attr = primitive.attributes;
     if (attr.weight.empty() || attr.joint.empty()) {
         return;
@@ -1587,7 +1594,7 @@ void ParseExtensions(aiMetadata *metadata, const CustomExtension &extension) {
     }
 }
 
-void ParseExtras(aiMetadata* metadata, const Extras& extras) {
+void ParseExtras(aiMetadata *metadata, const Extras &extras) {
     for (auto const &value : extras.mValues) {
         ParseExtensions(metadata, value);
     }
@@ -1775,9 +1782,9 @@ struct vec4f {
 
 static aiAnimInterpolation MapInterpolation(Interpolation interp) {
     switch (interp) {
-        case Interpolation_STEP: return aiAnimInterpolation_Step;
-        case Interpolation_CUBICSPLINE: return aiAnimInterpolation_Cubic_Spline;
-        default: return aiAnimInterpolation_Linear;
+    case Interpolation_STEP: return aiAnimInterpolation_Step;
+    case Interpolation_CUBICSPLINE: return aiAnimInterpolation_Cubic_Spline;
+    default: return aiAnimInterpolation_Linear;
     }
 }
 
@@ -1993,7 +2000,7 @@ aiMeshMorphAnim *CreateMeshMorphAnim(glTF2::Asset &, Node &node, AnimationSample
             } else {
                 throw DeadlyImportError("GLTF: Invalid component type for morph weights ", ai_to_string(samplers.weight->output->componentType));
             }
-           
+
             anim->mNumKeys = static_cast<uint32_t>(samplers.weight->input->count);
 
             // for Interpolation_CUBICSPLINE can have more outputs
@@ -2140,12 +2147,12 @@ std::unordered_map<unsigned int, AnimationSamplers> GatherSamplers(Animation &an
 
 static const char *InterpolationToString(Interpolation interp) {
     switch (interp) {
-        case Interpolation_STEP:
-            return "STEP";
-        case Interpolation_CUBICSPLINE:
-            return "CUBICSPLINE";
-        default:
-            return "LINEAR";
+    case Interpolation_STEP:
+        return "STEP";
+    case Interpolation_CUBICSPLINE:
+        return "CUBICSPLINE";
+    default:
+        return "LINEAR";
     }
 }
 
@@ -2187,33 +2194,33 @@ static bool SidecarExtractAccessorFloats(Accessor &acc, std::vector<float> &outF
         const uint8_t *p = bytes.get() + i * bytesPerComp;
         float v = 0.f;
         switch (acc.componentType) {
-            case ComponentType_BYTE: {
-                const int8_t s = *reinterpret_cast<const int8_t *>(p);
-                v = acc.normalized ? (std::max(s / 127.f, -1.f)) : static_cast<float>(s);
-                break;
-            }
-            case ComponentType_UNSIGNED_BYTE: {
-                const uint8_t u = *p;
-                v = acc.normalized ? (u / 255.f) : static_cast<float>(u);
-                break;
-            }
-            case ComponentType_SHORT: {
-                const int16_t s = *reinterpret_cast<const int16_t *>(p);
-                v = acc.normalized ? (std::max(s / 32767.f, -1.f)) : static_cast<float>(s);
-                break;
-            }
-            case ComponentType_UNSIGNED_SHORT: {
-                const uint16_t u = *reinterpret_cast<const uint16_t *>(p);
-                v = acc.normalized ? (u / 65535.f) : static_cast<float>(u);
-                break;
-            }
-            case ComponentType_UNSIGNED_INT: {
-                const uint32_t u = *reinterpret_cast<const uint32_t *>(p);
-                v = static_cast<float>(u);
-                break;
-            }
-            default:
-                return false;
+        case ComponentType_BYTE: {
+            const int8_t s = *reinterpret_cast<const int8_t *>(p);
+            v = acc.normalized ? (std::max(s / 127.f, -1.f)) : static_cast<float>(s);
+            break;
+        }
+        case ComponentType_UNSIGNED_BYTE: {
+            const uint8_t u = *p;
+            v = acc.normalized ? (u / 255.f) : static_cast<float>(u);
+            break;
+        }
+        case ComponentType_SHORT: {
+            const int16_t s = *reinterpret_cast<const int16_t *>(p);
+            v = acc.normalized ? (std::max(s / 32767.f, -1.f)) : static_cast<float>(s);
+            break;
+        }
+        case ComponentType_UNSIGNED_SHORT: {
+            const uint16_t u = *reinterpret_cast<const uint16_t *>(p);
+            v = acc.normalized ? (u / 65535.f) : static_cast<float>(u);
+            break;
+        }
+        case ComponentType_UNSIGNED_INT: {
+            const uint32_t u = *reinterpret_cast<const uint32_t *>(p);
+            v = static_cast<float>(u);
+            break;
+        }
+        default:
+            return false;
         }
         outFloats[i] = v;
     }
@@ -2637,9 +2644,9 @@ void glTF2Importer::InternReadFile(const std::string &pFile, aiScene *pScene, IO
     // read the asset file
     glTF2::Asset asset(pIOHandler, static_cast<rapidjson::IRemoteSchemaDocumentProvider *>(mSchemaDocumentProvider));
     asset.Load(pFile,
-               CheckMagicToken(
-                   pIOHandler, pFile, AI_GLB_MAGIC_NUMBER, 1, 0,
-                   static_cast<unsigned int>(strlen(AI_GLB_MAGIC_NUMBER))));
+            CheckMagicToken(
+                    pIOHandler, pFile, AI_GLB_MAGIC_NUMBER, 1, 0,
+                    static_cast<unsigned int>(strlen(AI_GLB_MAGIC_NUMBER))));
     if (asset.scene) {
         pScene->mName = asset.scene->name;
     }
