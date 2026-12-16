@@ -379,6 +379,54 @@ float BlendRoughnessDnaToRna(float dna, const Assimp::Blender::bNode &n,
     return dna > 0.f ? std::sqrt(dna) : 0.f;
 }
 
+/** Blender versioning_400 version_principled_bsdf_coat gate: !ATLEAST(400, 24). */
+bool BlendFileNeedsPrincipledClearcoatScale(const Assimp::Blender::FileDatabase &db) {
+    const int ver = db.blender_file_version;
+    const int sub = db.has_blender_file_subversion ? db.blender_file_subversion : 0;
+    if (ver < 400) {
+        return true;
+    }
+    if (ver == 400 && sub < 24) {
+        return true;
+    }
+    return false;
+}
+
+bool BlendNodeHasCoatIorInput(const Assimp::Blender::bNode &n) {
+    using namespace Assimp::Blender;
+    for (std::shared_ptr<ElemBase> cur = n.inputs.first; cur;) {
+        const bNodeSocket *sock = BlendCastSocket(cur.get());
+        if (sock == nullptr) {
+            break;
+        }
+        if (BlendSockNameIs(*sock, "Coat IOR")) {
+            return true;
+        }
+        cur = sock->next;
+    }
+    return false;
+}
+
+/**
+ * DNA Clearcoat -> RNA Coat Weight (blender.git versioning_400.cc
+ * version_principled_bsdf_coat): unlinked Clearcoat default_value *= 0.25 when
+ * file < 400.24 and Coat IOR is absent. Modern "Coat" / "Coat Weight" already
+ * store the post-versioning scale - leave unchanged.
+ */
+float BlendPrincipledCoatDnaToRna(float dna, const Assimp::Blender::bNodeSocket &sock,
+        const Assimp::Blender::bNode &n, const Assimp::Blender::FileDatabase *db) {
+    if (!BlendSockNameIs(sock, "Clearcoat")) {
+        return dna;
+    }
+    if (db == nullptr || !BlendFileNeedsPrincipledClearcoatScale(*db)) {
+        return dna;
+    }
+    if (BlendNodeHasCoatIorInput(n)) {
+        return dna;
+    }
+    return dna * 0.25f;
+}
+
 bool BlendNodeIsDiffuse(const Assimp::Blender::bNode &n) {
     if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeBsdfDiffuse") == 0) {
         return true;
@@ -2349,12 +2397,17 @@ BlendShaderFlat BlendFlattenFromNode(const BlendNodeGraph &g, const Assimp::Blen
                 if (BlendReadSocketFloat(sock, flat.transmission)) {
                     flat.hasTransmission = true;
                 }
-            } else if (BlendSockNameIsAny(sock, { "Coat Weight", "Clearcoat" })) {
-                if (BlendReadSocketFloat(sock, flat.coatWeight)) {
+            } else if (BlendSockNameIsAny(sock, { "Coat Weight", "Coat", "Clearcoat" })) {
+                // Linked constants: Blender keeps link (IOR approx); only unlinked
+                // Clearcoat default gets versioning_400 *= 0.25 (see BlendPrincipledCoatDnaToRna).
+                if (BlendReadLinkedOrDefaultFloat(g, sock, flat.coatWeight, nullptr)) {
+                    if (g.FindLinkToSocket(sock) == nullptr) {
+                        flat.coatWeight = BlendPrincipledCoatDnaToRna(flat.coatWeight, sock, node, db);
+                    }
                     flat.hasCoatWeight = true;
                 }
             } else if (BlendSockNameIsAny(sock, { "Coat Roughness", "Clearcoat Roughness" })) {
-                if (BlendReadSocketFloat(sock, flat.coatRoughness)) {
+                if (BlendReadLinkedOrDefaultFloat(g, sock, flat.coatRoughness, nullptr)) {
                     flat.hasCoatRoughness = true;
                 }
             } else if (BlendSockNameIsAny(sock, { "Emission Color", "Emission" })) {
@@ -6021,6 +6074,9 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
                 } else if (gotF) {
                     if (BlendSockNameIs(*sock, "Roughness")) {
                         f = BlendRoughnessDnaToRna(f, *n, db);
+                    } else if (BlendNodeIsPrincipled(*n) && BlendSockNameIs(*sock, "Clearcoat")) {
+                        // blender.git versioning_400: Clearcoat default *= 0.25 (<400.24).
+                        f = BlendPrincipledCoatDnaToRna(f, *sock, *n, db);
                     }
                     BlendJsonAddDouble(inp, a, "value", f);
                 }
