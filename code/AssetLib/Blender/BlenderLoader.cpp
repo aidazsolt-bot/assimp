@@ -4267,6 +4267,152 @@ static bool BlendIdPropToRapidJson(const Assimp::Blender::IDProperty *p, rapidjs
     }
 }
 
+/**
+ * Compare FileGlobal version to Cycles addon version_update.py tuples
+ * (major, minor, subversion) as bpy.data.version.
+ */
+static bool BlendFileVersionLessEqual(const Assimp::Blender::FileDatabase &db, int maj, int min,
+        int sub) {
+    const int ver = db.blender_file_version;
+    const int s = db.has_blender_file_subversion ? db.blender_file_subversion : 0;
+    const int fmaj = ver / 100;
+    const int fmin = ver % 100;
+    if (fmaj != maj) {
+        return fmaj < maj;
+    }
+    if (fmin != min) {
+        return fmin < min;
+    }
+    return s <= sub;
+}
+
+static bool BlendJsonObjectHasMember(const rapidjson::Value &obj, const char *key) {
+    return obj.IsObject() && obj.FindMember(key) != obj.MemberEnd();
+}
+
+/**
+ * 0al62: CyclesRenderSettings that live as RNA (not always in scene["cycles"] IDProp).
+ * Mirror blender.git intern/cycles/blender/addon/version_update.py fills when the
+ * IDProp key is absent - same effective RNA Blender exposes after load. Do not invent
+ * current PropertyGroup defaults for unset keys (e.g. light_sampling_threshold 0.01).
+ */
+static void BlendApplyCyclesRenderSettingsVersioning(rapidjson::Value &cycles,
+        rapidjson::Document::AllocatorType &a, const Assimp::Blender::FileDatabase &db,
+        const Assimp::Blender::RenderData &rd) {
+    using Assimp::Blender::BlendJsonAddBool;
+    using Assimp::Blender::BlendJsonAddDouble;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddString;
+    if (!cycles.IsObject()) {
+        cycles.SetObject();
+    }
+
+    // <= (2, 76, 8): samples / preview_samples default 10 when unset.
+    if (BlendFileVersionLessEqual(db, 2, 76, 8)) {
+        if (!BlendJsonObjectHasMember(cycles, "samples")) {
+            BlendJsonAddInt(cycles, a, "samples", 10);
+        }
+        if (!BlendJsonObjectHasMember(cycles, "preview_samples")) {
+            BlendJsonAddInt(cycles, a, "preview_samples", 10);
+        }
+        if (!BlendJsonObjectHasMember(cycles, "pixel_filter_type") &&
+                !BlendJsonObjectHasMember(cycles, "filter_type")) {
+            BlendJsonAddString(cycles, a, "pixel_filter_type", "GAUSSIAN");
+        }
+    }
+
+    // <= (2, 76, 10): map legacy filter_type int -> pixel_filter_type.
+    if (BlendFileVersionLessEqual(db, 2, 76, 10) &&
+            !BlendJsonObjectHasMember(cycles, "pixel_filter_type")) {
+        auto it = cycles.FindMember("filter_type");
+        if (it != cycles.MemberEnd() && it->value.IsInt()) {
+            const int ft = it->value.GetInt();
+            if (ft == 0) {
+                BlendJsonAddString(cycles, a, "pixel_filter_type", "BOX");
+            } else if (ft == 1) {
+                BlendJsonAddString(cycles, a, "pixel_filter_type", "GAUSSIAN");
+            }
+        }
+    }
+
+    // <= (2, 78, 2): unset light_sampling_threshold -> 0.0 (pre-default-change).
+    if (BlendFileVersionLessEqual(db, 2, 78, 2) &&
+            !BlendJsonObjectHasMember(cycles, "light_sampling_threshold")) {
+        BlendJsonAddDouble(cycles, a, "light_sampling_threshold", 0.0);
+    }
+
+    // <= (3, 0, 25): samples 128 / adaptive false when unset; square-samples expand.
+    if (BlendFileVersionLessEqual(db, 3, 0, 25)) {
+        if (!BlendJsonObjectHasMember(cycles, "samples")) {
+            BlendJsonAddInt(cycles, a, "samples", 128);
+        }
+        if (!BlendJsonObjectHasMember(cycles, "preview_samples")) {
+            BlendJsonAddInt(cycles, a, "preview_samples", 32);
+        }
+        if (!BlendJsonObjectHasMember(cycles, "use_adaptive_sampling")) {
+            BlendJsonAddBool(cycles, a, "use_adaptive_sampling", false);
+        }
+        bool useSquare = false;
+        auto sq = cycles.FindMember("use_square_samples");
+        if (sq != cycles.MemberEnd()) {
+            if (sq->value.IsBool()) {
+                useSquare = sq->value.GetBool();
+            } else if (sq->value.IsInt()) {
+                useSquare = sq->value.GetInt() != 0;
+            }
+        }
+        if (useSquare) {
+            auto mulInt = [&](const char *key) {
+                auto it = cycles.FindMember(key);
+                if (it != cycles.MemberEnd() && it->value.IsInt()) {
+                    const int v = it->value.GetInt();
+                    it->value.SetInt(v * v);
+                }
+            };
+            mulInt("samples");
+            mulInt("preview_samples");
+        }
+    }
+
+    // <= (3, 5, 3): unset use_light_tree -> false for existing scenes.
+    if (BlendFileVersionLessEqual(db, 3, 5, 3) &&
+            !BlendJsonObjectHasMember(cycles, "use_light_tree")) {
+        BlendJsonAddBool(cycles, a, "use_light_tree", false);
+    }
+
+    // DNA RenderData.gauss -> RNA render.filter_size / Cycles filter_width when Present.
+    if (rd.hasGauss) {
+        if (!BlendJsonObjectHasMember(cycles, "filter_width")) {
+            BlendJsonAddDouble(cycles, a, "filter_width", rd.gauss);
+        }
+        if (!BlendJsonObjectHasMember(cycles, "filter_size")) {
+            BlendJsonAddDouble(cycles, a, "filter_size", rd.gauss);
+        }
+    }
+}
+
+/** Ensure BLEND_scene.cycles exists, apply 0al62 versioning fills onto it. */
+static void BlendEmitSceneCyclesWithVersioning(rapidjson::Value &blendScene,
+        rapidjson::Document::AllocatorType &a, const Assimp::Blender::FileDatabase &db,
+        const Assimp::Blender::RenderData &rd) {
+    using Assimp::Blender::BlendJsonAddDouble;
+    rapidjson::Value cycles(rapidjson::kObjectType);
+    auto it = blendScene.FindMember("cycles");
+    if (it != blendScene.MemberEnd() && it->value.IsObject()) {
+        cycles = it->value;
+        blendScene.RemoveMember(it);
+    }
+    BlendApplyCyclesRenderSettingsVersioning(cycles, a, db, rd);
+    if (!cycles.ObjectEmpty()) {
+        rapidjson::Value k("cycles", a);
+        blendScene.AddMember(k, cycles, a);
+    }
+    // Also surface DNA filter_size on BLEND_scene for Host render.filter_size maps.
+    if (rd.hasGauss && !BlendJsonObjectHasMember(blendScene, "filter_size")) {
+        BlendJsonAddDouble(blendScene, a, "filter_size", rd.gauss);
+    }
+}
+
 /** Add whitelisted engine IDProp groups from @p root onto @p dest (Presence only). */
 static void BlendEmitEngineIdPropGroups(const Assimp::Blender::IDProperty *root, rapidjson::Value &dest,
         rapidjson::Document::AllocatorType &a) {
@@ -10060,6 +10206,17 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                                 std::string("BLEND_C14_child_paths_unresolved:") +
                                 (objName ? objName : "?") + "/" + (psName ? psName : "?"));
                     }
+                } else if (p.type == ParticleSettings::Type_Hair && p.hasChildtype &&
+                        p.childtype == ParticleSettings::Child_Faces) {
+                    // 0al64: DNA child[] empty + INTERPOLATED (PART_CHILD_FACES) —
+                    // HostEval recipe tag only (no invent ChildParticle / Depsgraph).
+                    // Omit when meta path above already emitted childHairPaths.
+                    rapidjson::Value childHair(rapidjson::kObjectType);
+                    BlendJsonAddString(childHair, pa, "arraysKind", "hostEval");
+                    BlendJsonAddBool(childHair, pa, "arraysResolved", false);
+                    BlendJsonAddBool(childHair, pa, "pathsResolved", false);
+                    BlendJsonAddString(childHair, pa, "hostEval", "hair_child_faces_v1");
+                    BlendJsonAddMember(settings, pa, "childHairPaths", std::move(childHair));
                 }
             }
             if (p.id.name[0] != '\0') {
@@ -13620,6 +13777,8 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         BlendAppendSceneCyclesCurves(in, blendScene, sa);
         // Engine IDProps (cycles / cycles_curves / hydra_storm / …) + DNA eevee/hydra.
         BlendEmitEngineIdPropGroups(in.id.properties.get(), blendScene, sa);
+        // 0al62: Cycles RNA fills from version_update.py when IDProp keys absent.
+        BlendEmitSceneCyclesWithVersioning(blendScene, sa, conv.db, in.r);
         if (in.hasEevee) {
             BlendEmitSceneEeveeDna(in.eevee, blendScene, sa);
         }

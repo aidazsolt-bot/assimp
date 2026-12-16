@@ -3177,6 +3177,9 @@ struct RenderData final : ElemBase {
     int xsch = 0;
     int ysch = 0;
     bool hasResolution = false;
+    /** DNA RenderData.gauss - RNA render.filter_size / Cycles filter_width source. */
+    float gauss = 0.f;
+    bool hasGauss = false;
     ListBase layers; // SceneRenderLayer (pre-2.8)
     BlendFieldSet present;
 

@@ -4217,6 +4217,11 @@ void Structure::Convert<RenderData>(
         ReadField<ErrorPolicy_Igno>(dest.xsch, "xsch", db);
         ReadField<ErrorPolicy_Igno>(dest.ysch, "ysch", db);
     }
+    dest.hasGauss = (Get("gauss") != nullptr);
+    if (dest.hasGauss) {
+        ReadField<ErrorPolicy_Igno>(dest.gauss, "gauss", db);
+        dest.present.insert("gauss");
+    }
     BLEND_OPT(dest, cfra);
     BLEND_OPT(dest, subframe);
     BLEND_OPT(dest, framelen);

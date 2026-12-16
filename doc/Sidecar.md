@@ -473,11 +473,21 @@ cycles IDProp **key** is Present (no `0.01` / `true` invent). Shader bag Hair BS
 **Engine IDProps / DNA (whitelist Presence):** IDProperty groups named `cycles`,
 `cycles_curves`, `cycles_visibility`, `cycles_custom`, `hydra_storm`, `eevee` dump onto
 `BLEND_scene` (Scene), `worldEngine` (World), lights[]/cameras[] extras (Lamp/Camera),
-material sidecar, particle `settings`, and `$node.blend.engineIdProps` (Object). **EEVEE
+material sidecar, particle `settings`, and `$node.blend.engineIdProps` (Object). **0al62:**
+`BLEND_scene.cycles` also gets Cycles addon `version_update.py` fills when IDProp keys are
+absent (`samples`/`use_adaptive_sampling`/`use_light_tree`/legacy filter/`light_sampling_threshold`
+gates) plus DNA `RenderData.gauss` → `filter_width`/`filter_size` when Present. Unset RNA
+defaults (e.g. modern `light_sampling_threshold` 0.01) are **not** invented. **EEVEE
 is DNA** `Scene.eevee` → `BLEND_scene.eevee{flag, flag-bit bools, taa_*, volumetric_start/end/tile_size/samples/sample_distribution/light_clamp/shadow_samples/ray_depth, …}` when SDNA Present (0al45; omit members the file does not store)
 (not an IDProp). **Hydra DNA** `Scene.hydra` → `BLEND_scene.hydra{export_method,_kind}`;
 Storm addon IDProp is `hydra_storm` when Present. Addon junk (blenderkit/SunPos/…) is not
 dumped.
+
+**0al64 child hair HostEval:** when DNA `ParticleSystem.child[]` is empty and
+`ParticleSettings.childtype` is `PART_CHILD_FACES` (RNA INTERPOLATED), emit
+`childHairPaths{arraysKind:"hostEval", hostEval:"hair_child_faces_v1", arraysResolved:false}` —
+settings Presence only, no invent ChildParticle. Meta `childParticleMeta` wins when DNA
+child Present.
 
 **ViewLayer / RenderLayer / Collection DNA (BLEND):** `BLEND_scene.viewLayers[]` (2.8+ `ViewLayer`):
 `name`, `flag` + `use_render` (bit 0, "Use for Rendering"; Blender renders *all* such layers)
