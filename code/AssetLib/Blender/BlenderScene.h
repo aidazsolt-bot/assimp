@@ -1214,6 +1214,12 @@ struct Lamp final : ElemBase {
 
     float energy = 0.f, dist = 0.f, spotsize = 0.f, spotblend = 0.f;
     bool hasEnergy = false;
+    /**
+     * DNA Light.energy_deprecated (pre-400.9 source for RNA Light.energy).
+     * Presence only when SDNA has the field — legacy Lamp uses `energy` alone.
+     */
+    float energy_deprecated = 0.f;
+    bool hasEnergyDeprecated = false;
     bool hasDist = false;
     bool hasSpotSize = false;
     bool hasSpotBlend = false;

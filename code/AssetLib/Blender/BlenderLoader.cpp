@@ -427,6 +427,110 @@ float BlendPrincipledCoatDnaToRna(float dna, const Assimp::Blender::bNodeSocket 
     return dna * 0.25f;
 }
 
+/** blender.git versioning_280 light_emission_unify: !ATLEAST(280, 64). */
+bool BlendFileNeedsLightEnergyTimes100(const Assimp::Blender::FileDatabase &db) {
+    const int ver = db.blender_file_version;
+    const int sub = db.has_blender_file_subversion ? db.blender_file_subversion : 0;
+    if (ver < 280) {
+        return true;
+    }
+    if (ver == 280 && sub < 64) {
+        return true;
+    }
+    return false;
+}
+
+/** blender.git versioning_400 do_versions_after_linking_400: !ATLEAST(400, 9). */
+bool BlendFileNeedsLightEnergyAreaPi4(const Assimp::Blender::FileDatabase &db) {
+    const int ver = db.blender_file_version;
+    const int sub = db.has_blender_file_subversion ? db.blender_file_subversion : 0;
+    if (ver < 400) {
+        return true;
+    }
+    if (ver == 400 && sub < 9) {
+        return true;
+    }
+    return false;
+}
+
+/**
+ * DNA Light energy -> RNA Light.energy after Blender load versioning
+ * (versioning_280 *=100 non-Sun; versioning_400 energy=deprecated, Area *= pi/4).
+ * Presence only when energy and/or energy_deprecated resolve from DNA.
+ */
+bool BlendLampEnergyDnaToRna(const Assimp::Blender::Lamp &lamp,
+        const Assimp::Blender::FileDatabase &db, float &out) {
+    using Assimp::Blender::Lamp;
+    // File already past 400.9: DNA `energy` is post-versioning RNA.
+    if (!BlendFileNeedsLightEnergyAreaPi4(db)) {
+        if (lamp.hasEnergy) {
+            out = lamp.energy;
+            return true;
+        }
+        if (lamp.hasEnergyDeprecated) {
+            out = lamp.energy_deprecated;
+            return true;
+        }
+        return false;
+    }
+
+    // Pre-400.9: prefer energy_deprecated when Present (modern SDNA rename source).
+    float e = 0.f;
+    bool have = false;
+    if (lamp.hasEnergyDeprecated) {
+        e = lamp.energy_deprecated;
+        have = true;
+    } else if (lamp.hasEnergy) {
+        e = lamp.energy;
+        have = true;
+    }
+    if (!have) {
+        return false;
+    }
+
+    // versioning_280: non-Sun *= 100 when file < 280.64.
+    if (BlendFileNeedsLightEnergyTimes100(db) && lamp.type != Lamp::Type_Sun) {
+        e *= 100.f;
+    }
+    // versioning_400: Area *= M_PI_4.
+    if (lamp.type == Lamp::Type_Area) {
+        e *= static_cast<float>(AI_MATH_PI * 0.25);
+    }
+    out = e;
+    return true;
+}
+
+/** blender.git versioning_300: !ATLEAST(305, 7) copies area_size -> radius. */
+bool BlendFileNeedsLightRadiusFromAreaSize(const Assimp::Blender::FileDatabase &db) {
+    const int ver = db.blender_file_version;
+    const int sub = db.has_blender_file_subversion ? db.blender_file_subversion : 0;
+    if (ver < 305) {
+        return true;
+    }
+    if (ver == 305 && sub < 7) {
+        return true;
+    }
+    return false;
+}
+
+/**
+ * DNA soft size -> RNA Light.shadow_soft_size (DNA radius).
+ * Modern SDNA: radius when Present. Pre-305.7: Blender copies area_size -> radius
+ * (versioning_300.cc) - emit that RNA value. Never map legacy Lamp.soft.
+ */
+bool BlendLampRadiusDnaToRna(const Assimp::Blender::Lamp &lamp,
+        const Assimp::Blender::FileDatabase &db, float &out) {
+    if (lamp.hasRadius) {
+        out = lamp.radius;
+        return true;
+    }
+    if (BlendFileNeedsLightRadiusFromAreaSize(db) && lamp.hasAreaSize) {
+        out = lamp.area_size;
+        return true;
+    }
+    return false;
+}
+
 bool BlendNodeIsDiffuse(const Assimp::Blender::bNode &n) {
     if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeBsdfDiffuse") == 0) {
         return true;
@@ -3772,7 +3876,8 @@ static const char *BlendLampFalloffKind(Assimp::Blender::Lamp::FalloffType t) {
 }
 
 /** Fill aiLight typed fields from DNA Lamp/Light. No invent when SDNA absent. */
-static void BlendFillTypedAiLight(aiLight *out, const Assimp::Blender::Lamp *lamp) {
+static void BlendFillTypedAiLight(aiLight *out, const Assimp::Blender::Lamp *lamp,
+        const Assimp::Blender::FileDatabase &db) {
     using Assimp::Blender::Lamp;
     if (out == nullptr || lamp == nullptr) {
         return;
@@ -3822,10 +3927,11 @@ static void BlendFillTypedAiLight(aiLight *out, const Assimp::Blender::Lamp *lam
 
     if (lamp->hasColor) {
         float r = lamp->r, g = lamp->g, b = lamp->b;
-        if (lamp->hasEnergy) {
-            r *= lamp->energy;
-            g *= lamp->energy;
-            b *= lamp->energy;
+        float rnaEnergy = 0.f;
+        if (BlendLampEnergyDnaToRna(*lamp, db, rnaEnergy)) {
+            r *= rnaEnergy;
+            g *= rnaEnergy;
+            b *= rnaEnergy;
         }
         const aiColor3D col(r, g, b);
         out->mColorAmbient = col;
@@ -3889,8 +3995,11 @@ static void BlendEmitLampDnaToPatch(rapidjson::Document &patch, const Assimp::Bl
     if (lamp->hasColor) {
         BlendJsonAddFloat3(patch, a, "color", lamp->r, lamp->g, lamp->b);
     }
-    if (lamp->hasEnergy) {
-        BlendJsonAddDouble(patch, a, "energy", lamp->energy);
+    {
+        float rnaEnergy = 0.f;
+        if (BlendLampEnergyDnaToRna(*lamp, db, rnaEnergy)) {
+            BlendJsonAddDouble(patch, a, "energy", rnaEnergy);
+        }
     }
     if (lamp->hasK) {
         BlendJsonAddDouble(patch, a, "k", lamp->k);
@@ -3936,16 +4045,18 @@ static void BlendEmitLampDnaToPatch(rapidjson::Document &patch, const Assimp::Bl
         BlendJsonAddDouble(patch, a, "sunAngle", lamp->sun_angle);
     }
     constexpr int kLaUnnormalized = 1 << 25;
-    if (lamp->hasRadius) {
-        BlendJsonAddDouble(patch, a, "radius", lamp->radius);
-        BlendJsonAddDouble(patch, a, "shadow_soft_size", lamp->radius);
+    float rnaRadius = 0.f;
+    const bool haveRnaRadius = BlendLampRadiusDnaToRna(*lamp, db, rnaRadius);
+    if (haveRnaRadius) {
+        BlendJsonAddDouble(patch, a, "radius", rnaRadius);
+        BlendJsonAddDouble(patch, a, "shadow_soft_size", rnaRadius);
     }
     if (lamp->hasExposure) {
         BlendJsonAddDouble(patch, a, "exposure", lamp->exposure);
     }
     if (lamp->hasMode) {
         const bool unnormalized = (lamp->mode & kLaUnnormalized) != 0;
-        if (unnormalized || lamp->hasRadius || lamp->hasExposure) {
+        if (unnormalized || haveRnaRadius || lamp->hasExposure) {
             BlendJsonAddBool(patch, a, "normalize", !unnormalized);
             BlendJsonAddBool(patch, a, "use_normalized", !unnormalized);
         }
@@ -3973,8 +4084,11 @@ static void BlendEmitLampNodeMeta(aiNode *node, const Assimp::Blender::Lamp *lam
     if (lamp->hasColor) {
         node->mMetaData->Add("$light.blend.color", aiVector3D(lamp->r, lamp->g, lamp->b));
     }
-    if (lamp->hasEnergy) {
-        node->mMetaData->Add("$light.blend.energy", lamp->energy);
+    {
+        float rnaEnergy = 0.f;
+        if (BlendLampEnergyDnaToRna(*lamp, db, rnaEnergy)) {
+            node->mMetaData->Add("$light.blend.energy", rnaEnergy);
+        }
     }
     if (lamp->hasDist) {
         node->mMetaData->Add("$light.blend.dist", lamp->dist);
@@ -4005,15 +4119,17 @@ static void BlendEmitLampNodeMeta(aiNode *node, const Assimp::Blender::Lamp *lam
         node->mMetaData->Add("$light.blend.sunAngle", lamp->sun_angle);
     }
     constexpr int kLaUnnormalized = 1 << 25;
-    if (lamp->hasRadius) {
-        node->mMetaData->Add("$light.blend.radius", lamp->radius);
+    float rnaRadius = 0.f;
+    const bool haveRnaRadius = BlendLampRadiusDnaToRna(*lamp, db, rnaRadius);
+    if (haveRnaRadius) {
+        node->mMetaData->Add("$light.blend.radius", rnaRadius);
     }
     if (lamp->hasExposure) {
         node->mMetaData->Add("$light.blend.exposure", lamp->exposure);
     }
     if (lamp->hasMode) {
         const bool unnormalized = (lamp->mode & kLaUnnormalized) != 0;
-        if (unnormalized || lamp->hasRadius || lamp->hasExposure) {
+        if (unnormalized || haveRnaRadius || lamp->hasExposure) {
             node->mMetaData->Add("$light.blend.normalize", !unnormalized);
         }
         const bool castShadow = BlendLampCastShadowRna(lamp, db);
@@ -15191,7 +15307,7 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
 aiLight *BlenderImporter::ConvertLight(const Scene & /*in*/, const Object *obj, const Lamp *lamp, ConversionData &conv_data) {
     std::unique_ptr<aiLight> out(new aiLight());
     out->mName = obj->id.name + 2;
-    BlendFillTypedAiLight(out.get(), lamp);
+    BlendFillTypedAiLight(out.get(), lamp, conv_data.db);
 
     if (lamp->nodetree) {
         rapidjson::Document net = BlendBuildShaderNetworkJson(

@@ -2756,6 +2756,10 @@ void Structure::Convert<Lamp>(
     if (dest.hasEnergy) {
         ReadField<ErrorPolicy_Igno>(dest.energy, "energy", db);
     }
+    dest.hasEnergyDeprecated = (Get("energy_deprecated") != nullptr);
+    if (dest.hasEnergyDeprecated) {
+        ReadField<ErrorPolicy_Igno>(dest.energy_deprecated, "energy_deprecated", db);
+    }
     dest.hasDist = (Get("dist") != nullptr);
     if (dest.hasDist) {
         ReadField<ErrorPolicy_Warn>(dest.dist, "dist", db);
