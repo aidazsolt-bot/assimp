@@ -2486,7 +2486,15 @@ BlendShaderFlat BlendFlattenFromNode(const BlendNodeGraph &g, const Assimp::Blen
                     flat.hasMetallic = true;
                 }
             } else if (BlendSockNameIs(sock, "Roughness")) {
+                // R1: DNA default_value Presence even when linked (Host inventory /
+                // bakery). Linked non-constant still sets mapRoughness when a
+                // TexImage resolves; HostEval owns procedural links.
+                float dna = 0.f;
+                const bool gotDna = BlendReadSocketFloat(sock, dna);
                 if (BlendReadLinkedOrDefaultFloat(g, sock, flat.roughness, &flat.mapRoughness)) {
+                    flat.hasRoughness = true;
+                } else if (gotDna) {
+                    flat.roughness = BlendRoughnessDnaToRna(dna, node, db);
                     flat.hasRoughness = true;
                 }
             } else if (BlendSockNameIs(sock, "IOR")) {
@@ -5619,9 +5627,26 @@ bool BlendEmitNodeStorageJson(rapidjson::Value &nj, rapidjson::Document::Allocat
         BlendJsonAddString(st, a, "dna", "NodeTexWave");
         BlendEmitNodeTexBase(st, a, t->base);
         BlendJsonAddInt(st, a, "wave_type", t->wave_type);
+        // R2 #3: enum names (DNA SHD_WAVE_*) for Host bakery without invent.
+        static const char *kWaveType[] = { "bands", "rings" };
+        if (t->wave_type >= 0 && t->wave_type < 2) {
+            BlendJsonAddString(st, a, "wave_typeName", kWaveType[t->wave_type]);
+        }
         BlendJsonAddInt(st, a, "bands_direction", t->bands_direction);
+        static const char *kBandsDir[] = { "x", "y", "z", "diagonal" };
+        if (t->bands_direction >= 0 && t->bands_direction < 4) {
+            BlendJsonAddString(st, a, "bands_directionName", kBandsDir[t->bands_direction]);
+        }
         BlendJsonAddInt(st, a, "rings_direction", t->rings_direction);
+        static const char *kRingsDir[] = { "x", "y", "z", "spherical" };
+        if (t->rings_direction >= 0 && t->rings_direction < 4) {
+            BlendJsonAddString(st, a, "rings_directionName", kRingsDir[t->rings_direction]);
+        }
         BlendJsonAddInt(st, a, "wave_profile", t->wave_profile);
+        static const char *kWaveProfile[] = { "sine", "saw", "triangle" };
+        if (t->wave_profile >= 0 && t->wave_profile < 3) {
+            BlendJsonAddString(st, a, "wave_profileName", kWaveProfile[t->wave_profile]);
+        }
         return finish();
     }
     if (BlendElemConvertedHullIs(*storage, "NodeTexMagic")) {
@@ -6020,6 +6045,42 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
             // extend_mode, black/white, clip rect). Missing data is flagged, never silent.
             rapidjson::Document cmDoc(&a);
             if (!n->curveMappingJson.empty() && !cmDoc.Parse(n->curveMappingJson.c_str()).HasParseError() && cmDoc.IsObject()) {
+                // R2 #4: file version Presence for legacy CUMA extrapolate bit migrate
+                // (versioning_280 !ATLEAST(282,2): CurveMap.flag bit0 -> CurveMapping.flag bit4).
+                bool needsLegacy = false;
+                if (db != nullptr) {
+                    BlendJsonAddInt(cmDoc, a, "blendFileVersion", db->blender_file_version);
+                    if (db->has_blender_file_subversion) {
+                        BlendJsonAddInt(cmDoc, a, "blendFileSubversion", db->blender_file_subversion);
+                    }
+                    const int ver = db->blender_file_version;
+                    const int sub = db->has_blender_file_subversion ? db->blender_file_subversion : 0;
+                    needsLegacy = (ver < 282) || (ver == 282 && sub < 2);
+                    BlendJsonAddBool(cmDoc, a, "needsLegacyExtrapolateMigrate", needsLegacy);
+                }
+                // RNA extrapolate from DNA CurveMapping.flag CUMA_EXTEND_EXTRAPOLATE (1<<4).
+                // Pre-282.2: also honour legacy CurveMap.flag bit0 when Present in dump.
+                constexpr int kCumaExtendExtrapolate = 1 << 4;
+                constexpr int kCumaExtendExtrapolateOld = 1;
+                bool extrapolate = false;
+                bool haveExtrapolate = false;
+                if (cmDoc.HasMember("flag") && cmDoc["flag"].IsInt()) {
+                    extrapolate = (cmDoc["flag"].GetInt() & kCumaExtendExtrapolate) != 0;
+                    haveExtrapolate = true;
+                }
+                if (needsLegacy && cmDoc.HasMember("cm") && cmDoc["cm"].IsArray()) {
+                    for (const auto &cm : cmDoc["cm"].GetArray()) {
+                        if (cm.IsObject() && cm.HasMember("flag") && cm["flag"].IsInt() &&
+                                (cm["flag"].GetInt() & kCumaExtendExtrapolateOld) != 0) {
+                            extrapolate = true;
+                            haveExtrapolate = true;
+                            break;
+                        }
+                    }
+                }
+                if (haveExtrapolate) {
+                    BlendJsonAddBool(cmDoc, a, "extrapolate", extrapolate);
+                }
                 node.AddMember("curveMapping", rapidjson::Value(cmDoc, a), a);
             } else {
                 BlendJsonAddString(node, a, "curveMappingStatus", n->storageAddr == 0 ? "storageNull" : "unresolved");
@@ -6146,6 +6207,8 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
             }
         } else if (BlendNodeIsGroupInput(*n)) {
             BlendJsonAddString(node, a, "kind", "GroupInput");
+            // R2 #5: leftover GroupInput after expand is HostEval (no Assimp Fac invent).
+            BlendJsonAddString(node, a, "hostEval", "optional");
         } else if (BlendNodeIsGroupOutput(*n)) {
             BlendJsonAddString(node, a, "kind", "GroupOutput");
         }
@@ -6176,6 +6239,23 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
                 BlendJsonAddBool(inp, a, "multiInput", (sock->flag & 2048) != 0);
                 if (linked) {
                     BlendJsonAddBool(inp, a, "linked", true);
+                    // R1: DNA socket default_value remains Present when linked.
+                    float dnaF = 0.f;
+                    float dnaC[4] = { 0, 0, 0, 0 };
+                    if (BlendReadSocketFloat(*sock, dnaF)) {
+                        if (BlendSockNameIs(*sock, "Roughness")) {
+                            dnaF = BlendRoughnessDnaToRna(dnaF, *n, db);
+                        } else if (BlendNodeIsPrincipled(*n) && BlendSockNameIs(*sock, "Clearcoat")) {
+                            dnaF = BlendPrincipledCoatDnaToRna(dnaF, *sock, *n, db);
+                        }
+                        BlendJsonAddDouble(inp, a, "defaultValue", dnaF);
+                    } else if (BlendReadSocketColor(*sock, dnaC)) {
+                        BlendJsonAddFloat4(inp, a, "defaultRgba", dnaC[0], dnaC[1], dnaC[2], dnaC[3]);
+                    }
+                    // R2 #5: Fac / value paths through GroupInput need HostEval.
+                    if (BlendNodeIsGroupInput(*n) || BlendSockNameIs(*sock, "Fac")) {
+                        BlendJsonAddString(inp, a, "hostEval", "optional");
+                    }
                 } else if (gotC) {
                     BlendJsonAddFloat4(inp, a, "rgba", rgba[0], rgba[1], rgba[2], rgba[3]);
                 } else if (gotV) {
@@ -6419,6 +6499,11 @@ void BlendApplyFlatToMaterial(aiMaterial *mout, const BlendShaderFlat &flat,
     }
     if (flat.hasRoughness) {
         mout->AddProperty(&flat.roughness, 1, AI_MATKEY_ROUGHNESS_FACTOR);
+        // R1: Host inventory may see DNA default while bakery HostEvals a linked graph.
+        if (flat.mapRoughness) {
+            const int linked = 1;
+            mout->AddProperty(&linked, 1, "$mat.blend.roughnessMapped", 0, 0);
+        }
     }
     if (flat.hasSpecular) {
         mout->AddProperty(&flat.specular, 1, AI_MATKEY_SPECULAR_FACTOR);
@@ -6820,30 +6905,46 @@ static bool BlendAppendColliderMeshSoup(rapidjson::Value &meshesArr, rapidjson::
 }
 
 // Append mesh indices + material bind for fluid/smoke domain/flow visual meshes.
+// R5: also Object.mat slot Presence when domain has no visual aiMesh (smoke volume).
 static void BlendAppendNodeMeshMaterialBind(rapidjson::Value &obj, rapidjson::Document::AllocatorType &a,
-        const aiNode *node, Assimp::Blender::ConversionData &conv) {
-    if (node == nullptr || node->mNumMeshes == 0) {
-        return;
-    }
-    rapidjson::Value meshes(rapidjson::kArrayType);
-    for (unsigned int i = 0; i < node->mNumMeshes; ++i) {
-        meshes.PushBack(node->mMeshes[i], a);
-    }
-    BlendJsonAddMember(obj, a, "meshes", std::move(meshes));
-
+        const aiNode *node, Assimp::Blender::ConversionData &conv,
+        const Assimp::Blender::Object *objDna = nullptr) {
     std::vector<unsigned int> mats;
-    mats.reserve(node->mNumMeshes);
-    for (unsigned int i = 0; i < node->mNumMeshes; ++i) {
-        const unsigned int mi = node->mMeshes[i];
-        if (mi >= conv.meshes->size()) {
-            continue;
+    if (node != nullptr && node->mNumMeshes > 0) {
+        rapidjson::Value meshes(rapidjson::kArrayType);
+        for (unsigned int i = 0; i < node->mNumMeshes; ++i) {
+            meshes.PushBack(node->mMeshes[i], a);
         }
-        const aiMesh *mesh = conv.meshes[mi];
-        if (mesh == nullptr || mesh->mMaterialIndex == static_cast<unsigned int>(-1)) {
-            continue;
+        BlendJsonAddMember(obj, a, "meshes", std::move(meshes));
+
+        mats.reserve(node->mNumMeshes);
+        for (unsigned int i = 0; i < node->mNumMeshes; ++i) {
+            const unsigned int mi = node->mMeshes[i];
+            if (mi >= conv.meshes->size()) {
+                continue;
+            }
+            const aiMesh *mesh = conv.meshes[mi];
+            if (mesh == nullptr || mesh->mMaterialIndex == static_cast<unsigned int>(-1)) {
+                continue;
+            }
+            if (std::find(mats.begin(), mats.end(), mesh->mMaterialIndex) == mats.end()) {
+                mats.push_back(mesh->mMaterialIndex);
+            }
         }
-        if (std::find(mats.begin(), mats.end(), mesh->mMaterialIndex) == mats.end()) {
-            mats.push_back(mesh->mMaterialIndex);
+    }
+    // Fall back to DNA Object.mat slots (smoke/fluid domain often has no mesh).
+    if (mats.empty() && objDna != nullptr && !objDna->mat.empty()) {
+        for (size_t si = 0; si < objDna->mat.size(); ++si) {
+            const auto &slot = objDna->mat[si];
+            if (!slot) {
+                continue;
+            }
+            for (size_t mi = 0; mi < conv.materials_raw.size(); ++mi) {
+                if (conv.materials_raw[mi].get() == slot.get()) {
+                    mats.push_back(static_cast<unsigned>(mi));
+                    break;
+                }
+            }
         }
     }
     if (mats.empty()) {
@@ -6878,7 +6979,8 @@ static void BlendPushPhysicsInv(std::vector<Assimp::Blender::ConversionData::Phy
  * in external files (`path` is the DNA string, `//` = blend relative); otherwise frames are stored in the
  * .blend (`cachedFramesLen`). Flags are the DNA PTCACHE_* bits.
  */
-static void BlendEmitPointCacheRef(rapidjson::Value &settings, rapidjson::Document::AllocatorType &a, const PointCache &pc) {
+static void BlendEmitPointCacheRef(rapidjson::Value &settings, rapidjson::Document::AllocatorType &a, const PointCache &pc,
+        const Assimp::Blender::ConversionData *conv = nullptr, const char *matrixSpace = nullptr) {
     rapidjson::Value c(rapidjson::kObjectType);
     if (pc.hasFlag) {
         BlendJsonAddInt(c, a, "flag", pc.flag);
@@ -6910,9 +7012,19 @@ static void BlendEmitPointCacheRef(rapidjson::Value &settings, rapidjson::Docume
     if (pc.hasName && pc.name[0] != '\0') {
         BlendJsonAddString(c, a, "name", pc.name);
     }
+    // R4: DNA path Presence + host-relative resolve (no .bphys decode).
     if (pc.hasPath && pc.path[0] != '\0') {
-        BlendJsonAddString(c, a, "path", pc.path);
+        BlendJsonAddString(c, a, "pathDna", pc.path);
         BlendJsonAddBool(c, a, "pathBlendRelative", pc.path[0] == '/' && pc.path[1] == '/');
+        if (conv != nullptr) {
+            const std::string resolved = BlendEmitExternalImagePath(*conv, pc.path);
+            BlendJsonAddString(c, a, "path", resolved);
+            BlendJsonAddString(c, a, "cachePath", resolved);
+        } else {
+            BlendJsonAddString(c, a, "path", pc.path);
+            BlendJsonAddString(c, a, "cachePath", pc.path);
+        }
+        BlendJsonAddString(c, a, "cacheKind", "bphys");
     }
     if (pc.hasCachedFramesLen) {
         BlendJsonAddInt(c, a, "cachedFramesLen", pc.cached_frames_len);
@@ -6922,6 +7034,10 @@ static void BlendEmitPointCacheRef(rapidjson::Value &settings, rapidjson::Docume
     }
     if (pc.info[0] != '\0') {
         BlendJsonAddString(c, a, "info", pc.info);
+    }
+    // R5: label Blender solver space (no coordinate invent).
+    if (matrixSpace != nullptr && matrixSpace[0] != '\0') {
+        BlendJsonAddString(c, a, "matrixSpace", matrixSpace);
     }
     BlendJsonAddMember(settings, a, "pointCache", std::move(c));
 }
@@ -7062,7 +7178,8 @@ static void BlendEmitClothCollSettings(rapidjson::Value &o, rapidjson::Document:
 }
 
 static void BlendEmitClothModifierPresence(rapidjson::Value &settings, rapidjson::Document::AllocatorType &a,
-        const Assimp::Blender::ClothModifierData &cloth) {
+        const Assimp::Blender::ClothModifierData &cloth,
+        const Assimp::Blender::ConversionData *conv = nullptr) {
     using Assimp::Blender::BlendJsonAddMember;
     if (cloth.sim_parms) {
         rapidjson::Value sim(rapidjson::kObjectType);
@@ -7079,7 +7196,7 @@ static void BlendEmitClothModifierPresence(rapidjson::Value &settings, rapidjson
         }
     }
     if (cloth.point_cache) {
-        BlendEmitPointCacheRef(settings, a, *cloth.point_cache);
+        BlendEmitPointCacheRef(settings, a, *cloth.point_cache, conv, "cloth");
     }
 }
 
@@ -7307,8 +7424,11 @@ static void BlendPointCacheRefFromDump(rapidjson::Value &out, rapidjson::Documen
     }
     if (pc.HasMember("path") && pc["path"].IsString() && pc["path"].GetStringLength() > 0) {
         const char *path = pc["path"].GetString();
-        BlendJsonAddString(out, a, "path", path);
+        BlendJsonAddString(out, a, "pathDna", path);
         BlendJsonAddBool(out, a, "pathBlendRelative", path[0] == '/' && path[1] == '/');
+        BlendJsonAddString(out, a, "path", path);
+        BlendJsonAddString(out, a, "cachePath", path);
+        BlendJsonAddString(out, a, "cacheKind", "bphys");
     }
     if (intOf("cached_frames_len", v)) {
         BlendJsonAddInt(out, a, "cachedFramesLen", v);
@@ -7379,6 +7499,10 @@ static void BlendMemCacheFromDump(rapidjson::Value &out, rapidjson::Document::Al
     }
     rapidjson::Value mc(rapidjson::kObjectType);
     BlendJsonAddMember(mc, a, "frames", std::move(frames));
+    // R5: solver-local label (Host must not invent a space; Presence of solver class).
+    if (!out.HasMember("matrixSpace")) {
+        BlendJsonAddString(out, a, "matrixSpace", "solverLocal");
+    }
     BlendJsonAddMember(out, a, "memCache", std::move(mc));
 }
 
@@ -8980,7 +9104,7 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
         BlendJsonAddDouble(settings, sa, "inspring", sb.inspring);
         BlendJsonAddDouble(settings, sa, "infrict", sb.infrict);
         if (sb.pointcache) {
-            BlendEmitPointCacheRef(settings, sa, *sb.pointcache);
+            BlendEmitPointCacheRef(settings, sa, *sb.pointcache, &conv, "softbody");
         }
         BlendJsonAddMember(softJson, sa, "settings", std::move(settings));
         BlendPushPhysicsInv(conv.physicsSoftNodes, objName, std::move(softJson));
@@ -10059,11 +10183,11 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                 psCache = dynamic_cast<const PointCache *>(ps->ptcaches.first.get());
             }
             if (psCache != nullptr) {
-                BlendEmitPointCacheRef(settings, pa, *psCache);
+                BlendEmitPointCacheRef(settings, pa, *psCache, &conv, "particles");
             }
         }
         if (ps->clmd) {
-            BlendEmitClothModifierPresence(settings, pa, *ps->clmd);
+            BlendEmitClothModifierPresence(settings, pa, *ps->clmd, &conv);
         }
         BlendJsonAddMember(partDoc, pa, "settings", std::move(settings));
         BlendPushPhysicsInv(conv.physicsParticleNodes, objName, std::move(partDoc));
@@ -10416,7 +10540,7 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
         BlendJsonAddInt(nodeJson, na, "stackSlot", stackSlot);
         BlendJsonAddString(nodeJson, na, "emitClass", "deferred");
         if (wantMeshMatBind) {
-            BlendAppendNodeMeshMaterialBind(nodeJson, na, node, conv);
+            BlendAppendNodeMeshMaterialBind(nodeJson, na, node, conv, obj);
         }
         rapidjson::Value settings(rapidjson::kObjectType);
         BlendJsonAddInt(settings, na, "mode", dat.mode);
@@ -10432,7 +10556,7 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
             if (cur->dna_type != nullptr &&
                     BlendElemConvertedHullIs(*(cur), "ClothModifierData")) {
                 const auto *cloth = static_cast<const ClothModifierData *>(cur);
-                BlendEmitClothModifierPresence(settings, na, *cloth);
+                BlendEmitClothModifierPresence(settings, na, *cloth, &conv);
             }
         }
         if (dat.type == ModifierData::eModifierType_Explode) {
@@ -13048,12 +13172,17 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
                         BlendJsonAddString(pc, pha, "name", inst.pointCacheName);
                     }
                     if (inst.hasPointCachePath) {
-                        BlendJsonAddString(pc, pha, "cachePath", inst.pointCachePath);
+                        BlendJsonAddString(pc, pha, "pathDna", inst.pointCachePath);
+                        const std::string resolved =
+                                BlendEmitExternalImagePath(conv, inst.pointCachePath.c_str());
+                        BlendJsonAddString(pc, pha, "cachePath", resolved);
+                        BlendJsonAddString(pc, pha, "path", resolved);
                         if (inst.pointCachePath.size() >= 2 && inst.pointCachePath[0] == '/' &&
                                 inst.pointCachePath[1] == '/') {
                             BlendJsonAddBool(pc, pha, "cachePathBlendRelative", true);
                         }
                         BlendJsonAddString(pc, pha, "cacheKind", "bphys");
+                        BlendJsonAddString(pc, pha, "matrixSpace", "particles");
                     } else {
                         conv.skippedCategories.push_back(
                                 std::string("BLEND_point_cache_no_path:") +
@@ -14999,9 +15128,14 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
                 BlendJsonAddString(source, a, "format", "blend");
                 BlendJsonAddMember(json, a, "source", std::move(source));
             }
-            if (mesh->hasFlag || mesh->hasSmoothresh) {
-                // Authored legacy auto-smooth inputs (pre-4.1 normal engine); Presence only.
+            {
+                // R3 / 0al42: corner topology is already unique (one aiMesh vertex per DNA
+                // loop) so sharp_edge fans are Host-ready via sharpEdge + cornerEdge +
+                // faceSmooth buffers. CD_CUSTOMLOOPNORMAL short2 stays raw; Host decodes
+                // with Blender lnor space (or Assimp GenNormals when absent).
                 rapidjson::Value nrm(rapidjson::kObjectType);
+                BlendJsonAddBool(nrm, a, "cornerUnique", true);
+                BlendJsonAddString(nrm, a, "sharpEdgeFanSplit", "corner_unique");
                 if (mesh->hasFlag) {
                     BlendJsonAddInt(nrm, a, "meshFlag", mesh->flag);
                     BlendJsonAddBool(nrm, a, "autoSmoothLegacy", (mesh->flag & (1 << 5)) != 0);
@@ -15009,6 +15143,12 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
                 if (mesh->hasSmoothresh) {
                     BlendJsonAddDouble(nrm, a, "smoothresh", mesh->smoothreshF);
                     BlendJsonAddString(nrm, a, "smoothreshUnit", mesh->smoothreshIsDegrees ? "deg" : "rad");
+                }
+                BlendMeshNormalAttrs naProbe;
+                if (ReadMeshNormalAttrs(*mesh, conv_data.db, naProbe) && naProbe.customNormalKnown) {
+                    BlendJsonAddBool(nrm, a, "customLoopNormalPresent", true);
+                    BlendJsonAddString(nrm, a, "customLoopNormalFormat", "short2_lnor_space");
+                    BlendJsonAddString(nrm, a, "hostEval", "decode_lnor_space_v1");
                 }
                 BlendJsonAddMember(json, a, "BLEND_normals", std::move(nrm));
             }
