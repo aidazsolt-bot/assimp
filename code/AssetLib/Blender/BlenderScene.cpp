@@ -145,6 +145,10 @@ void Structure::Convert<Object>(
     ReadFieldPtr<ErrorPolicy_Igno>(dest.adt, "*adt", db);
     ReadField<ErrorPolicy_Igno>(dest.modifiers, "modifiers", db);
     ReadField<ErrorPolicy_Igno>(dest.particlesystem, "particlesystem", db);
+    dest.hasTransflag = (Get("transflag") != nullptr);
+    if (dest.hasTransflag) {
+        ReadField<ErrorPolicy_Igno>(dest.transflag, "transflag", db);
+    }
     ReadField<ErrorPolicy_Igno>(dest.defbase, "defbase", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.pd, "*pd", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.soft, "*soft", db);
@@ -207,6 +211,11 @@ void Structure::Convert<Object>(
         ReadField<ErrorPolicy_Igno>(dest.visibility_flag, "restrictflag", db);
         dest.hasVisibilityFlag = true;
         dest.visibilityFlagIsModern = (*this)["restrictflag"].type == "short";
+    }
+    // 0al66: DNA duplicator_visibility_flag -> RNA show_instancer_for_*.
+    dest.hasDuplicatorVisibilityFlag = (Get("duplicator_visibility_flag") != nullptr);
+    if (dest.hasDuplicatorVisibilityFlag) {
+        ReadField<ErrorPolicy_Igno>(dest.duplicator_visibility_flag, "duplicator_visibility_flag", db);
     }
     // 0al16: pre-2.8 layer membership (versioning_280 → Collections).
     dest.hasLay = (Get("lay") != nullptr);

@@ -16633,6 +16633,72 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
             node->mMetaData->Add("$node.blend.hideRender", (vf & kHideRender) != 0);
         }
 
+        // 0al66: RNA show_instancer_for_render =
+        // DNA duplicator_visibility_flag & OB_DUPLI_FLAG_RENDER (1<<1).
+        // Pre-280.4 files lack the DNA field: versioning_280.cc maps
+        // ParticleSettings.draw PART_DRAW_EMITTER / OB_DUPLI -> the flag.
+        {
+            constexpr int kDupliViewport = 1 << 0; // OB_DUPLI_FLAG_VIEWPORT
+            constexpr int kDupliRender = 1 << 1; // OB_DUPLI_FLAG_RENDER
+            constexpr int kPartDrawEmitter = 1 << 3; // PART_DRAW_EMITTER (deprecated)
+            constexpr int kObDupliVerts = 1 << 4;
+            constexpr int kObDupliCollection = 1 << 8;
+            constexpr int kObDupliFaces = 1 << 9;
+            constexpr int kObDupliParts = 1 << 11;
+            constexpr int kObDupli =
+                    kObDupliVerts | kObDupliCollection | kObDupliFaces | kObDupliParts;
+
+            int df = 0;
+            bool haveDf = false;
+            if (obj->hasDuplicatorVisibilityFlag) {
+                df = static_cast<unsigned char>(obj->duplicator_visibility_flag);
+                haveDf = true;
+            } else {
+                // !ATLEAST(280, 4) — same gates as BlendFileNeedsLightEnergyTimes100 style.
+                const int ver = conv_data.db.blender_file_version;
+                const int sub = conv_data.db.has_blender_file_subversion ?
+                                        conv_data.db.blender_file_subversion :
+                                        0;
+                const bool needVer = (ver < 280) || (ver == 280 && sub < 4);
+                if (needVer) {
+                    const bool hasPsys = (obj->particlesystem.first != nullptr);
+                    if (hasPsys) {
+                        df = kDupliViewport;
+                        haveDf = true;
+                        for (const ParticleSystem *ps = static_cast<const ParticleSystem *>(
+                                     obj->particlesystem.first.get());
+                                ps != nullptr;
+                                ps = static_cast<const ParticleSystem *>(ps->next.get())) {
+                            if (ps->part && ps->part->hasDraw &&
+                                    (ps->part->draw & kPartDrawEmitter) != 0) {
+                                df |= kDupliRender;
+                                break;
+                            }
+                        }
+                    } else if (obj->hasTransflag && (obj->transflag & kObDupli) != 0) {
+                        df = kDupliViewport;
+                        haveDf = true;
+                    }
+                    // Non-particle / non-dupli: versioning sets VIEWPORT|RENDER (RNA
+                    // default true). Omit — Host unread leaves SELF (same cull result).
+                }
+            }
+            if (haveDf) {
+                const bool showRender = (df & kDupliRender) != 0;
+                const bool showViewport = (df & kDupliViewport) != 0;
+                BlendJsonAddInt(vis, a, "duplicator_visibility_flag", df);
+                BlendJsonAddBool(vis, a, "show_instancer_for_render", showRender);
+                BlendJsonAddBool(vis, a, "showInstancerRender", showRender);
+                BlendJsonAddBool(vis, a, "show_instancer_for_viewport", showViewport);
+                haveVis = true;
+                if (node->mMetaData == nullptr) {
+                    node->mMetaData = new aiMetadata();
+                }
+                node->mMetaData->Add("$node.blend.showInstancerRender", showRender);
+                node->mMetaData->Add("$node.blend.show_instancer_for_render", showRender);
+            }
+        }
+
         if (oci != nullptr && oci->hasRenderable) {
             BlendJsonAddBool(vis, a, "in_render_layer", oci->renderable);
             haveVis = true;

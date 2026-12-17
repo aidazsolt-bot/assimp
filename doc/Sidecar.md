@@ -495,6 +495,14 @@ names normalized to int). Files `<= (3,5,3)` with authored `sample_as_light:fals
 `emission_sampling:0` (Cycles `version_update.py`). Omit when unread — do not invent
 AUTO from absent keys or from `sample_as_light:true`.
 
+**0al66 show instancer:** when DNA `Object.duplicator_visibility_flag` Present, emit
+`$node.blend.showInstancerRender` / `show_instancer_for_render` and
+`$node.blend.visibility.show_instancer_for_render` /
+`show_instancer_for_viewport` (bits `OB_DUPLI_FLAG_RENDER` / `VIEWPORT`). Files
+`< 280.4` without the DNA field: `versioning_280` from particle
+`PART_DRAW_EMITTER` / `OB_DUPLI` (particle/dupli objects only). Omit default-true
+non-emitter objects — Host unread leaves SELF.
+
 **ViewLayer / RenderLayer / Collection DNA (BLEND):** `BLEND_scene.viewLayers[]` (2.8+ `ViewLayer`):
 `name`, `flag` + `use_render` (bit 0, "Use for Rendering"; Blender renders *all* such layers)
 and `use_freestyle`, `layflag` + `use_solid/sky/strand/ao/volumes/motion_blur/grease_pencil`,

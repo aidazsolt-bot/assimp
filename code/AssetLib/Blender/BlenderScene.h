@@ -2922,6 +2922,18 @@ struct Object final : ElemBase {
     bool hasVisibilityFlag;
     /** True when SDNA field was visibility_flag (ray-visibility bits trustworthy). */
     bool visibilityFlagIsModern;
+    /**
+     * DNA Object.duplicator_visibility_flag (eObject_DuplicatorVisibilityFlag).
+     * RNA show_instancer_for_viewport / show_instancer_for_render.
+     */
+    char duplicator_visibility_flag;
+    bool hasDuplicatorVisibilityFlag;
+    /**
+     * DNA Object.transflag (eObject_TransFlag) - OB_DUPLI* for 0al66 versioning
+     * when duplicator_visibility_flag absent (pre-280.4).
+     */
+    short transflag;
+    bool hasTransflag;
     /** DNA Object.lay — pre-2.8 layer bitmask (deprecated; versioning → Collections). */
     int lay;
     bool hasLay;
@@ -2942,6 +2954,10 @@ struct Object final : ElemBase {
             visibility_flag(0),
             hasVisibilityFlag(false),
             visibilityFlagIsModern(false),
+            duplicator_visibility_flag(0),
+            hasDuplicatorVisibilityFlag(false),
+            transflag(0),
+            hasTransflag(false),
             lay(0),
             hasLay(false) {
         // Identity parentinv / unit scale / unit quat (Blender defaults).
