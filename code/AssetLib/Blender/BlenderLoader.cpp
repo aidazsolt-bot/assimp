@@ -4391,6 +4391,111 @@ static void BlendApplyCyclesRenderSettingsVersioning(rapidjson::Value &cycles,
     }
 }
 
+/**
+ * Map Cycles EmissionSampling JSON (int or enum name) to 0..4.
+ * Host readEnum accepts int only (NONE/AUTO/FRONT/BACK/FRONT_BACK).
+ */
+static bool BlendCyclesEmissionSamplingToInt(const rapidjson::Value &v, int &out) {
+    if (v.IsInt()) {
+        const int i = v.GetInt();
+        if (i >= 0 && i <= 4) {
+            out = i;
+            return true;
+        }
+        return false;
+    }
+    if (v.IsString()) {
+        const char *s = v.GetString();
+        if (std::strcmp(s, "NONE") == 0) {
+            out = 0;
+            return true;
+        }
+        if (std::strcmp(s, "AUTO") == 0) {
+            out = 1;
+            return true;
+        }
+        if (std::strcmp(s, "FRONT") == 0) {
+            out = 2;
+            return true;
+        }
+        if (std::strcmp(s, "BACK") == 0) {
+            out = 3;
+            return true;
+        }
+        if (std::strcmp(s, "FRONT_BACK") == 0) {
+            out = 4;
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * 0al65: materials[].cycles.emission_sampling as int 0..4 (Presence).
+ * - Normalize IDProp enum string/int when Present.
+ * - version_update.py <= (3,5,3): sample_as_light false -> NONE (0).
+ * - Omit when unread (do not invent AUTO).
+ */
+static void BlendApplyCyclesMaterialSettingsVersioning(rapidjson::Value &cycles,
+        rapidjson::Document::AllocatorType &a, const Assimp::Blender::FileDatabase &db) {
+    using Assimp::Blender::BlendJsonAddInt;
+    if (!cycles.IsObject()) {
+        cycles.SetObject();
+    }
+
+    auto esIt = cycles.FindMember("emission_sampling");
+    if (esIt != cycles.MemberEnd()) {
+        int es = 0;
+        if (BlendCyclesEmissionSamplingToInt(esIt->value, es)) {
+            if (!esIt->value.IsInt() || esIt->value.GetInt() != es) {
+                esIt->value.SetInt(es);
+            }
+        } else {
+            cycles.RemoveMember(esIt);
+        }
+    }
+
+    // blender.git version_update.py: if version <= (3, 5, 3) and not
+    // cmat.get("sample_as_light", True): emission_sampling = NONE.
+    if (BlendFileVersionLessEqual(db, 3, 5, 3) &&
+            !BlendJsonObjectHasMember(cycles, "emission_sampling")) {
+        auto sal = cycles.FindMember("sample_as_light");
+        if (sal != cycles.MemberEnd()) {
+            bool asLight = true;
+            bool have = false;
+            if (sal->value.IsBool()) {
+                asLight = sal->value.GetBool();
+                have = true;
+            } else if (sal->value.IsInt()) {
+                asLight = sal->value.GetInt() != 0;
+                have = true;
+            }
+            if (have && !asLight) {
+                BlendJsonAddInt(cycles, a, "emission_sampling", 0);
+            }
+        }
+    }
+}
+
+/** Ensure materials[].cycles emission_sampling Presence after engine IDProp dump. */
+static void BlendEmitMaterialCyclesWithVersioning(rapidjson::Value &mjson,
+        rapidjson::Document::AllocatorType &a, const Assimp::Blender::FileDatabase &db) {
+    if (!mjson.IsObject()) {
+        return;
+    }
+    rapidjson::Value cycles(rapidjson::kObjectType);
+    auto it = mjson.FindMember("cycles");
+    if (it != mjson.MemberEnd() && it->value.IsObject()) {
+        cycles = it->value;
+        mjson.RemoveMember(it);
+    }
+    BlendApplyCyclesMaterialSettingsVersioning(cycles, a, db);
+    if (!cycles.ObjectEmpty()) {
+        rapidjson::Value k("cycles", a);
+        mjson.AddMember(k, cycles, a);
+    }
+}
+
 /** Ensure BLEND_scene.cycles exists, apply 0al62 versioning fills onto it. */
 static void BlendEmitSceneCyclesWithVersioning(rapidjson::Value &blendScene,
         rapidjson::Document::AllocatorType &a, const Assimp::Blender::FileDatabase &db,
@@ -6779,6 +6884,8 @@ rapidjson::Document BlendBuildMaterialSidecarJson(const Assimp::Blender::Materia
         if (!eng.ObjectEmpty()) {
             BlendJsonMergeObject(mjson, a, eng);
         }
+        // 0al65: emission_sampling int 0..4 (+ sample_as_light false -> NONE).
+        BlendEmitMaterialCyclesWithVersioning(mjson, a, conv_data.db);
     }
     if (mat.hasBlendMethod) {
         const char *dnaName = nullptr;

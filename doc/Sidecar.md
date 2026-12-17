@@ -489,6 +489,12 @@ dumped.
 settings Presence only, no invent ChildParticle. Meta `childParticleMeta` wins when DNA
 child Present.
 
+**0al65 material Cycles emission_sampling:** `materials[].cycles.emission_sampling` as
+int **0..4** (`NONE`/`AUTO`/`FRONT`/`BACK`/`FRONT_BACK`) when IDProp resolves (string
+names normalized to int). Files `<= (3,5,3)` with authored `sample_as_light:false` get
+`emission_sampling:0` (Cycles `version_update.py`). Omit when unread — do not invent
+AUTO from absent keys or from `sample_as_light:true`.
+
 **ViewLayer / RenderLayer / Collection DNA (BLEND):** `BLEND_scene.viewLayers[]` (2.8+ `ViewLayer`):
 `name`, `flag` + `use_render` (bit 0, "Use for Rendering"; Blender renders *all* such layers)
 and `use_freestyle`, `layflag` + `use_solid/sky/strand/ao/volumes/motion_blur/grease_pencil`,
