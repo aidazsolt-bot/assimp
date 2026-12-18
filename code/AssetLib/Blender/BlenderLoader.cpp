@@ -8602,6 +8602,31 @@ static float BlendVertDeformWeight(const Assimp::Blender::Mesh &mesh, int vertId
     return 0.f;
 }
 
+/**
+ * 0al67: continuous per-vert dens weights from DNA MDeformVert (PSYS_VG_DENSITY).
+ * Size = emitter Mesh.mvert count; verts without a weight entry are 0 (DNA absent).
+ * Omit caller-side when dens VG unread - do not invent an all-zero array without VG.
+ */
+static bool BlendDensByVertFromVgroup(const Assimp::Blender::Mesh &mesh, int defNr, bool invert,
+        std::vector<float> &densByVert) {
+    densByVert.clear();
+    if (defNr < 0 || mesh.mvert.empty() || mesh.dvert.empty()) {
+        return false;
+    }
+    densByVert.resize(mesh.mvert.size(), 0.f);
+    for (size_t vi = 0; vi < mesh.mvert.size(); ++vi) {
+        float w = 0.f;
+        if (vi < mesh.dvert.size()) {
+            w = BlendVertDeformWeight(mesh, static_cast<int>(vi), defNr);
+        }
+        if (invert) {
+            w = 1.f - w;
+        }
+        densByVert[vi] = w;
+    }
+    return true;
+}
+
 /** Area-average poly/face density weight from DNA dvert (Presence; no invent). */
 static bool BlendFaceDensityFromVgroup(const Assimp::Blender::Mesh &mesh, int defNr, bool invert,
         std::vector<int> &faceMask, std::vector<float> &faceDensity) {
@@ -10363,7 +10388,8 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                     if (BlendJsonHasContent(vgs)) {
                         BlendJsonAddMember(settings, pa, "vertexGroups", std::move(vgs));
                     }
-                    // Density VG -> faceMask / faceDensity (Host skip cavity strands).
+                    // Density VG -> faceMask / faceDensity (Host skip cavity strands)
+                    // + 0al67 continuous densByVert for PART_CHILD_FACES HostEval.
                     if (emesh != nullptr && ps->vgroup[ParticleSystem::VG_Density] > 0) {
                         const int defNr = static_cast<int>(ps->vgroup[ParticleSystem::VG_Density]) - 1;
                         const bool invert = ps->hasVgNeg &&
@@ -10374,6 +10400,13 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                             BlendJsonAddIntArray(settings, pa, "faceMask", faceMask);
                             BlendJsonAddFloatArray(settings, pa, "faceDensity", faceDensity);
                             BlendJsonAddString(settings, pa, "faceMaskSource", "vertex_group_density");
+                        }
+                        std::vector<float> densByVert;
+                        if (BlendDensByVertFromVgroup(*emesh, defNr, invert, densByVert)) {
+                            BlendJsonAddFloatArray(settings, pa, "densByVert", densByVert);
+                            BlendJsonAddString(settings, pa, "densByVertSource", "vertex_group_density");
+                            BlendJsonAddUint(settings, pa, "densByVertCount",
+                                    static_cast<unsigned>(densByVert.size()));
                         }
                     }
                 }

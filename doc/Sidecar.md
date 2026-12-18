@@ -267,6 +267,7 @@ Fluid / smoke nodes additionally bind the visual mesh:
 |---|---|
 | `settings.vertexGroups` | Named slots from `ParticleSystem.vgroup[]` → `Object.defbase` / `Mesh.vertex_group_names` (`density`, `length`, …); optional `*Neg` when `vg_neg` bit set |
 | `settings.faceMask` / `faceDensity` | Faces with density-VG avg weight > 0 from DNA `MDeformVert` (`faceMaskSource=vertex_group_density`) |
+| `settings.densByVert` (0al67) | Continuous dens VG weights `float[nEmitterVerts]` (`densByVertSource=vertex_group_density`); omit when dens VG unread. `faceMask` stays binary dens>0 faces |
 | `settings.typedMaterial` | DNA `ParticleSettings` ID name — Host finds typed `aiMaterial` with that `?mat.name` carrying Particle MTex maps |
 | `hairPaths.birthFace[]` | Per-strand DNA `ParticleData.num` when resolved (tessellated face index) |
 | `hairPaths.fuv[]` | Per-strand DNA `ParticleData.fuv[4]` (birth bary on face) — **0al9** dens sample UV |
