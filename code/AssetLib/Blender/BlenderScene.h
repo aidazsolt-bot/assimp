@@ -2350,6 +2350,15 @@ struct ParticleSettings final : ElemBase {
     float childflat WARN;
     float clumpfac WARN;
     float clumppow WARN;
+    /** 0al68: DNA child clump noise / roughness floats (Presence omit when unread). */
+    float clump_noise_size WARN;
+    float rough1 WARN;
+    float rough1_size WARN;
+    float rough2 WARN;
+    float rough2_size WARN;
+    float rough2_thres WARN;
+    float rough_end WARN;
+    float rough_end_shape WARN;
     short kink WARN;
     float kink_amp WARN;
     float kink_freq WARN;
@@ -2411,6 +2420,14 @@ struct ParticleSettings final : ElemBase {
     bool hasChildflat WARN;
     bool hasClumpfac WARN;
     bool hasClumppow WARN;
+    bool hasClumpNoiseSize WARN;
+    bool hasRough1 WARN;
+    bool hasRough1Size WARN;
+    bool hasRough2 WARN;
+    bool hasRough2Size WARN;
+    bool hasRough2Thres WARN;
+    bool hasRoughEnd WARN;
+    bool hasRoughEndShape WARN;
     bool hasKink WARN;
     bool hasKinkAmp WARN;
     bool hasKinkFreq WARN;
@@ -2557,6 +2574,14 @@ struct ParticleSettings final : ElemBase {
             childflat(0.f),
             clumpfac(0.f),
             clumppow(0.f),
+            clump_noise_size(0.f),
+            rough1(0.f),
+            rough1_size(0.f),
+            rough2(0.f),
+            rough2_size(0.f),
+            rough2_thres(0.f),
+            rough_end(0.f),
+            rough_end_shape(0.f),
             kink(0),
             kink_amp(0.f),
             kink_freq(0.f),
@@ -2614,6 +2639,14 @@ struct ParticleSettings final : ElemBase {
             hasChildflat(false),
             hasClumpfac(false),
             hasClumppow(false),
+            hasClumpNoiseSize(false),
+            hasRough1(false),
+            hasRough1Size(false),
+            hasRough2(false),
+            hasRough2Size(false),
+            hasRough2Thres(false),
+            hasRoughEnd(false),
+            hasRoughEndShape(false),
             hasKink(false),
             hasKinkAmp(false),
             hasKinkFreq(false),

@@ -9880,6 +9880,31 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
             if (p.hasClumppow) {
                 BlendJsonAddDouble(settings, pa, "clumppow", p.clumppow);
             }
+            // 0al68: DNA clump_noise_size + rough1/2/end floats (Host do_clump/do_rough).
+            if (p.hasClumpNoiseSize) {
+                BlendJsonAddDouble(settings, pa, "clump_noise_size", p.clump_noise_size);
+            }
+            if (p.hasRough1) {
+                BlendJsonAddDouble(settings, pa, "rough1", p.rough1);
+            }
+            if (p.hasRough1Size) {
+                BlendJsonAddDouble(settings, pa, "rough1_size", p.rough1_size);
+            }
+            if (p.hasRough2) {
+                BlendJsonAddDouble(settings, pa, "rough2", p.rough2);
+            }
+            if (p.hasRough2Size) {
+                BlendJsonAddDouble(settings, pa, "rough2_size", p.rough2_size);
+            }
+            if (p.hasRough2Thres) {
+                BlendJsonAddDouble(settings, pa, "rough2_thres", p.rough2_thres);
+            }
+            if (p.hasRoughEnd) {
+                BlendJsonAddDouble(settings, pa, "rough_end", p.rough_end);
+            }
+            if (p.hasRoughEndShape) {
+                BlendJsonAddDouble(settings, pa, "rough_end_shape", p.rough_end_shape);
+            }
             if (p.hasKink) {
                 BlendJsonAddInt(settings, pa, "kink", static_cast<int>(p.kink));
                 const char *kinkKind = nullptr;

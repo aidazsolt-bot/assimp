@@ -2510,6 +2510,39 @@ void Structure::Convert<ParticleSettings>(
     if (dest.hasClumppow) {
         ReadField<ErrorPolicy_Igno>(dest.clumppow, "clumppow", db);
     }
+    // 0al68: clump noise size + roughness 1/2/end (DNA names).
+    dest.hasClumpNoiseSize = (Get("clump_noise_size") != nullptr);
+    if (dest.hasClumpNoiseSize) {
+        ReadField<ErrorPolicy_Igno>(dest.clump_noise_size, "clump_noise_size", db);
+    }
+    dest.hasRough1 = (Get("rough1") != nullptr);
+    if (dest.hasRough1) {
+        ReadField<ErrorPolicy_Igno>(dest.rough1, "rough1", db);
+    }
+    dest.hasRough1Size = (Get("rough1_size") != nullptr);
+    if (dest.hasRough1Size) {
+        ReadField<ErrorPolicy_Igno>(dest.rough1_size, "rough1_size", db);
+    }
+    dest.hasRough2 = (Get("rough2") != nullptr);
+    if (dest.hasRough2) {
+        ReadField<ErrorPolicy_Igno>(dest.rough2, "rough2", db);
+    }
+    dest.hasRough2Size = (Get("rough2_size") != nullptr);
+    if (dest.hasRough2Size) {
+        ReadField<ErrorPolicy_Igno>(dest.rough2_size, "rough2_size", db);
+    }
+    dest.hasRough2Thres = (Get("rough2_thres") != nullptr);
+    if (dest.hasRough2Thres) {
+        ReadField<ErrorPolicy_Igno>(dest.rough2_thres, "rough2_thres", db);
+    }
+    dest.hasRoughEnd = (Get("rough_end") != nullptr);
+    if (dest.hasRoughEnd) {
+        ReadField<ErrorPolicy_Igno>(dest.rough_end, "rough_end", db);
+    }
+    dest.hasRoughEndShape = (Get("rough_end_shape") != nullptr);
+    if (dest.hasRoughEndShape) {
+        ReadField<ErrorPolicy_Igno>(dest.rough_end_shape, "rough_end_shape", db);
+    }
     dest.hasKink = (Get("kink") != nullptr);
     if (dest.hasKink) {
         ReadField<ErrorPolicy_Igno>(dest.kink, "kink", db);
