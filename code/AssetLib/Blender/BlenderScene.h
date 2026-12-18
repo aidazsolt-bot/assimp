@@ -1137,18 +1137,129 @@ struct GPUDOFSettings final : ElemBase {
 };
 
 /** Subset of DNA CameraDOFSettings (Camera.dof, Blender 2.8+). */
-struct CameraDOFSettings final : ElemBase {
-    enum Flag {
-        Flag_Enabled = 1 << 0
-    };
-    std::shared_ptr<Object> focus_object WARN;
-    float focus_distance WARN;
-    float aperture_fstop WARN;
-    int aperture_blades WARN;
-    short flag WARN;
+/** DNA CameraDOFSettings — full scalar/array Presence (0al70). */
+/** DNA SPHFluidSettings — Presence via present set (file SDNA). */
+struct SPHFluidSettings final : ElemBase {
+    float radius = 0.f;
+    float spring_k = 0.f;
+    float rest_length = 0.f;
+    float plasticity_constant = 0.f;
+    float yield_ratio = 0.f;
+    float plasticity_balance = 0.f;
+    float yield_balance = 0.f;
+    float viscosity_omega = 0.f;
+    float viscosity_beta = 0.f;
+    float stiffness_k = 0.f;
+    float stiffness_knear = 0.f;
+    float rest_density = 0.f;
+    float buoyancy = 0.f;
+    int flag = 0;
+    int spring_frames = 0;
+    short solver = 0;
+    BlendFieldSet present;
+};
 
-    CameraDOFSettings() :
-            focus_distance(0.f), aperture_fstop(0.f), aperture_blades(0), flag(0) {}
+/** DNA BoidSettings — Presence via present set (file SDNA). */
+struct BoidSettings final : ElemBase {
+    int options = 0;
+    int last_state_id = 0;
+    float landing_smoothness = 0.f;
+    float height = 0.f;
+    float banking = 0.f;
+    float pitch = 0.f;
+    float health = 0.f;
+    float aggression = 0.f;
+    float strength = 0.f;
+    float accuracy = 0.f;
+    float range = 0.f;
+    float air_min_speed = 0.f;
+    float air_max_speed = 0.f;
+    float air_max_acc = 0.f;
+    float air_max_ave = 0.f;
+    float air_personal_space = 0.f;
+    float land_jump_speed = 0.f;
+    float land_max_speed = 0.f;
+    float land_max_acc = 0.f;
+    float land_max_ave = 0.f;
+    float land_personal_space = 0.f;
+    float land_stick_force = 0.f;
+    BlendFieldSet present;
+};
+
+/** DNA PhysicsSettings — Presence via present set (file SDNA). */
+struct PhysicsSettings final : ElemBase {
+    float gravity[3] = {};
+    int flag = 0;
+    int quick_cache_step = 0;
+    BlendFieldSet present;
+};
+
+/** DNA CameraStereoSettings — Presence via present set (file SDNA). */
+struct CameraStereoSettings final : ElemBase {
+    float interocular_distance = 0.f;
+    float convergence_distance = 0.f;
+    short convergence_mode = 0;
+    short pivot = 0;
+    short flag = 0;
+    float pole_merge_angle_from = 0.f;
+    float pole_merge_angle_to = 0.f;
+    BlendFieldSet present;
+};
+
+/** DNA ColorManagedDisplaySettings — Presence via present set (file SDNA). */
+struct ColorManagedDisplaySettings final : ElemBase {
+    char display_device[64] = {};
+    char emulation = '\0';
+    BlendFieldSet present;
+};
+
+/** DNA ColorManagedColorspaceSettings — Presence via present set (file SDNA). */
+struct ColorManagedColorspaceSettings final : ElemBase {
+    char name[64] = {};
+    BlendFieldSet present;
+};
+
+/** DNA DynamicPaintBrushSettings — Presence via present set (file SDNA). */
+struct DynamicPaintBrushSettings final : ElemBase {
+    int flags = 0;
+    int collision = 0;
+    float r = 0.f;
+    float g = 0.f;
+    float b = 0.f;
+    float alpha = 0.f;
+    float wetness = 0.f;
+    float particle_radius = 0.f;
+    float particle_smooth = 0.f;
+    float paint_distance = 0.f;
+    short proximity_falloff = 0;
+    short wave_type = 0;
+    short ray_dir = 0;
+    float wave_factor = 0.f;
+    float wave_clamp = 0.f;
+    float max_velocity = 0.f;
+    float smudge_strength = 0.f;
+    BlendFieldSet present;
+};
+
+/** DNA DynamicPaintCanvasSettings — Presence via present set (file SDNA). */
+struct DynamicPaintCanvasSettings final : ElemBase {
+    short active_sur = 0;
+    short flags = 0;
+    char error[64] = {};
+    BlendFieldSet present;
+};
+
+struct CameraDOFSettings final : ElemBase {
+    enum Flag { Flag_Enabled = (1 << 0) };
+    std::shared_ptr<Object> focus_object WARN;
+    char focus_subtarget[64] = {};
+    float focus_distance = 0.f;
+    float aperture_fstop = 0.f;
+    float aperture_rotation = 0.f;
+    float aperture_ratio = 0.f;
+    int aperture_blades = 0;
+    short flag = 0;
+    BlendFieldSet present;
 };
 
 struct Camera : ElemBase {
@@ -1172,6 +1283,8 @@ struct Camera : ElemBase {
     std::shared_ptr<Object> dof_ob WARN;
     GPUDOFSettings gpu_dof WARN;
     CameraDOFSettings dof WARN;
+    CameraStereoSettings stereo WARN;
+    bool hasStereo = false;
 
     Camera() :
             type(Type_PERSP), flag(Type_PERSP), lens(0.f), sensor_x(0.f), sensor_y(0.f), ortho_scale(0.f), shiftx(0.f), shifty(0.f), sensor_fit(0), clipsta(0.f), clipend(0.f) {}
@@ -1339,122 +1452,204 @@ struct ArmatureModifierData final : SharedModifierData {
 };
 
 /** Subset of blender DNA FluidDomainSettings - cache paths for Host Flow/VDB. */
+/** DNA FluidDomainSettings — full scalar/array Presence (0al70). */
 struct FluidDomainSettings final : ElemBase {
-    enum DomainType {
-        Domain_Gas = 0,
-        Domain_Liquid = 1
-    };
-    /** DNA eFluidDomain_FileFormat - OpenVDB = typical cache_data_format. */
-    enum FileFormat {
-        File_Uni = 0,
-        File_OpenVdb = 1,
-        File_Raw = 2
-    };
-    /** DNA eFluidDomain_OpenVDBDepth. */
-    enum OpenVdbDepth {
-        Vdb_Full = 0,
-        Vdb_Half = 1,
-        Vdb_Mini = 2
-    };
-
-    int type WARN; // eFluidDomain_Type: gas/liquid
-    int cache_frame_start WARN;
-    int cache_frame_end WARN;
-    int cache_type WARN;
-    char cache_directory[1024] WARN;
-    /** Resolution / adaptive / OpenVDB Presence (omit when SDNA absent). */
-    int maxres WARN;
-    int adapt_margin WARN;
-    int adapt_res WARN;
-    float adapt_threshold WARN;
-    int res[3] WARN;
-    int base_res[3] WARN;
-    int flags WARN;
-    int cache_data_format WARN;
-    int openvdb_data_depth WARN;
-    bool hasMaxres WARN;
-    bool hasAdaptMargin WARN;
-    bool hasAdaptRes WARN;
-    bool hasAdaptThreshold WARN;
-    bool hasRes WARN;
-    bool hasBaseRes WARN;
-    bool hasFlags WARN;
-    bool hasCacheDataFormat WARN;
-    bool hasOpenvdbDataDepth WARN;
-
-    FluidDomainSettings() :
-            type(Domain_Gas),
-            cache_frame_start(1),
-            cache_frame_end(250),
-            cache_type(0),
-            maxres(32),
-            adapt_margin(4),
-            adapt_res(0),
-            adapt_threshold(0.002f),
-            flags(0),
-            cache_data_format(File_OpenVdb),
-            openvdb_data_depth(Vdb_Half),
-            hasMaxres(false),
-            hasAdaptMargin(false),
-            hasAdaptRes(false),
-            hasAdaptThreshold(false),
-            hasRes(false),
-            hasBaseRes(false),
-            hasFlags(false),
-            hasCacheDataFormat(false),
-            hasOpenvdbDataDepth(false) {
-        cache_directory[0] = '\0';
-        res[0] = res[1] = res[2] = 0;
-        base_res[0] = base_res[1] = base_res[2] = 0;
-    }
+    enum DomainType { Domain_Gas = 0, Domain_Liquid = 1 };
+    enum FileFormat { File_Uni = 0, File_OpenVdb = 1, File_Raw = 2 };
+    enum OpenVdbDepth { Vdb_Full = 0, Vdb_Half = 1, Vdb_Mini = 2 };
+    float p0[3] = {};
+    float p1[3] = {};
+    float dp0[3] = {};
+    float cell_size[3] = {};
+    float global_size[3] = {};
+    float prev_loc[3] = {};
+    int shift[3] = {};
+    float shift_f[3] = {};
+    float obj_shift_f[3] = {};
+    float imat[4][4] = {};
+    float obmat[4][4] = {};
+    float fluidmat[4][4] = {};
+    float fluidmat_wt[4][4] = {};
+    int base_res[3] = {};
+    int res_min[3] = {};
+    int res_max[3] = {};
+    int res[3] = {};
+    int total_cells = 0;
+    float dx = 0.f;
+    float scale = 0.f;
+    int boundary_width = 0;
+    float gravity_final[3] = {};
+    int adapt_margin = 0;
+    int adapt_res = 0;
+    float adapt_threshold = 0.f;
+    int maxres = 0;
+    int solver_res = 0;
+    int border_collisions = 0;
+    int flags = 0;
+    float gravity[3] = {};
+    int active_fields = 0;
+    short type = 0;
+    float alpha = 0.f;
+    float beta = 0.f;
+    int diss_speed = 0;
+    float vorticity = 0.f;
+    float active_color[3] = {};
+    int highres_sampling = 0;
+    float burning_rate = 0.f;
+    float flame_smoke = 0.f;
+    float flame_vorticity = 0.f;
+    float flame_ignition = 0.f;
+    float flame_max_temp = 0.f;
+    float flame_smoke_color[3] = {};
+    float noise_strength = 0.f;
+    float noise_pos_scale = 0.f;
+    float noise_time_anim = 0.f;
+    int res_noise[3] = {};
+    int noise_scale = 0;
+    float particle_randomness = 0.f;
+    int particle_number = 0;
+    int particle_minimum = 0;
+    int particle_maximum = 0;
+    float particle_radius = 0.f;
+    float particle_band_width = 0.f;
+    float fractions_threshold = 0.f;
+    float fractions_distance = 0.f;
+    float flip_ratio = 0.f;
+    int sys_particle_maximum = 0;
+    short simulation_method = 0;
+    float viscosity_value = 0.f;
+    float surface_tension = 0.f;
+    float viscosity_base = 0.f;
+    int viscosity_exponent = 0;
+    float mesh_concave_upper = 0.f;
+    float mesh_concave_lower = 0.f;
+    float mesh_particle_radius = 0.f;
+    int mesh_smoothen_pos = 0;
+    int mesh_smoothen_neg = 0;
+    int mesh_scale = 0;
+    short mesh_generator = 0;
+    int particle_type = 0;
+    int particle_scale = 0;
+    float sndparticle_tau_min_wc = 0.f;
+    float sndparticle_tau_max_wc = 0.f;
+    float sndparticle_tau_min_ta = 0.f;
+    float sndparticle_tau_max_ta = 0.f;
+    float sndparticle_tau_min_k = 0.f;
+    float sndparticle_tau_max_k = 0.f;
+    int sndparticle_k_wc = 0;
+    int sndparticle_k_ta = 0;
+    float sndparticle_k_b = 0.f;
+    float sndparticle_k_d = 0.f;
+    float sndparticle_l_min = 0.f;
+    float sndparticle_l_max = 0.f;
+    int sndparticle_potential_radius = 0;
+    int sndparticle_update_radius = 0;
+    char sndparticle_boundary = '\0';
+    char sndparticle_combined_export = '\0';
+    float guide_alpha = 0.f;
+    int guide_beta = 0;
+    float guide_vel_factor = 0.f;
+    int guide_res[3] = {};
+    short guide_source = 0;
+    int cache_frame_start = 0;
+    int cache_frame_end = 0;
+    int cache_frame_pause_data = 0;
+    int cache_frame_pause_noise = 0;
+    int cache_frame_pause_mesh = 0;
+    int cache_frame_pause_particles = 0;
+    int cache_frame_pause_guide = 0;
+    int cache_frame_offset = 0;
+    int cache_flag = 0;
+    char cache_mesh_format = '\0';
+    char cache_data_format = '\0';
+    char cache_particle_format = '\0';
+    char cache_noise_format = '\0';
+    char cache_directory[1024] = {};
+    char error[64] = {};
+    short cache_type = 0;
+    char cache_id[4] = {};
+    float dt = 0.f;
+    float time_total = 0.f;
+    float time_per_frame = 0.f;
+    float frame_length = 0.f;
+    float time_scale = 0.f;
+    float cfl_condition = 0.f;
+    int timesteps_minimum = 0;
+    int timesteps_maximum = 0;
+    float slice_per_voxel = 0.f;
+    float slice_depth = 0.f;
+    float display_thickness = 0.f;
+    float grid_scale = 0.f;
+    float vector_scale = 0.f;
+    float gridlines_lower_bound = 0.f;
+    float gridlines_upper_bound = 0.f;
+    float gridlines_range_color[4] = {};
+    char axis_slice_method = '\0';
+    char slice_axis = '\0';
+    char show_gridlines = '\0';
+    char draw_velocity = '\0';
+    char vector_draw_type = '\0';
+    char vector_field = '\0';
+    char vector_scale_with_magnitude = '\0';
+    char vector_draw_mac_components = '\0';
+    char use_coba = '\0';
+    char coba_field = '\0';
+    char interp_method = '\0';
+    char gridlines_color_field = '\0';
+    char gridlines_cell_filter = '\0';
+    float velocity_scale = 0.f;
+    int openvdb_compression = 0;
+    float clipping = 0.f;
+    char openvdb_data_depth = '\0';
+    int viewsettings = 0;
+    int cache_comp = 0;
+    int cache_high_comp = 0;
+    char cache_file_format = '\0';
+    BlendFieldSet present;
 };
 
 /** Subset of DNA FluidFlowSettings (inflow / fire / liquid emitter). */
+/** DNA FluidFlowSettings — full scalar/array Presence (0al70). */
 struct FluidFlowSettings final : ElemBase {
-    enum FlowType {
-        Flow_Smoke = 1,
-        Flow_Fire = 2,
-        Flow_SmokeFire = 3,
-        Flow_Liquid = 4
-    };
-    enum FlowBehavior {
-        Behavior_Inflow = 0,
-        Behavior_Outflow = 1,
-        Behavior_Geometry = 2
-    };
-
-    float density WARN;
-    float fuel_amount WARN;
-    float temperature WARN;
-    short type WARN;
-    short behavior WARN;
-
-    FluidFlowSettings() :
-            density(1.f), fuel_amount(1.f), temperature(1.f), type(Flow_Smoke), behavior(Behavior_Geometry) {}
+    enum FlowType { Flow_Smoke = 1, Flow_Fire = 2, Flow_SmokeFire = 3, Flow_Liquid = 4 };
+    enum FlowBehavior { Behavior_Inflow = 0, Behavior_Outflow = 1, Behavior_Geometry = 2 };
+    int numverts = 0;
+    float vel_multi = 0.f;
+    float vel_normal = 0.f;
+    float vel_random = 0.f;
+    float vel_coord[3] = {};
+    float density = 0.f;
+    float color[3] = {};
+    float fuel_amount = 0.f;
+    float temperature = 0.f;
+    float volume_density = 0.f;
+    float surface_distance = 0.f;
+    float particle_size = 0.f;
+    int subframes = 0;
+    float texture_size = 0.f;
+    float texture_offset = 0.f;
+    char uvlayer_name[68] = {};
+    short vgroup_density = 0;
+    short type = 0;
+    short behavior = 0;
+    short source = 0;
+    short texture_type = 0;
+    int flags = 0;
+    BlendFieldSet present;
 };
 
 /** Subset of DNA FluidEffectorSettings (fluid collision / guiding). */
+/** DNA FluidEffectorSettings — full scalar/array Presence (0al70). */
 struct FluidEffectorSettings final : ElemBase {
-    enum EffectorType {
-        Type_Collision = 0,
-        Type_Guide = 1
-    };
-    enum GuideMode {
-        Guide_Max = 0,
-        Guide_Min = 1,
-        Guide_Override = 2,
-        Guide_Averaged = 3
-    };
-
-    float surface_distance WARN;
-    int flags WARN;
-    int subframes WARN;
-    short type WARN; // eFluidEffector_Type
-    float vel_multi WARN;
-    short guide_mode WARN;
-
-    FluidEffectorSettings() :
-            surface_distance(0.f), flags(0), subframes(0), type(Type_Collision), vel_multi(1.f), guide_mode(Guide_Override) {}
+    enum EffectorType { Type_Collision = 0, Type_Guide = 1 };
+    int numverts = 0;
+    float surface_distance = 0.f;
+    int flags = 0;
+    int subframes = 0;
+    short type = 0;
+    float vel_multi = 0.f;
+    short guide_mode = 0;
+    BlendFieldSet present;
 };
 
 struct FluidModifierData final : SharedModifierData {
@@ -1488,6 +1683,7 @@ struct SmokeModifierData final : SharedModifierData {
  * Legacy Elbeem FluidsimSettings (Blender <=2.8 Fluidsim modifier).
  * type bits: OB_FLUIDSIM_DOMAIN/FLUID/OBSTACLE/INFLOW/OUTFLOW/…
  */
+/** DNA FluidsimSettings — full scalar/array Presence (0al70). */
 struct FluidsimSettings final : ElemBase {
     enum FluidsimType {
         Type_Enable = 1,
@@ -1499,26 +1695,54 @@ struct FluidsimSettings final : ElemBase {
         Type_Particle = 1 << 6,
         Type_Control = 1 << 7
     };
-
-    short type WARN;
-    short resolutionxyz WARN;
-    short previewresxyz WARN;
-    float realsize WARN;
-    float viscosityValue WARN;
-    float animStart WARN;
-    float animEnd WARN;
-    int bakeStart WARN;
-    int bakeEnd WARN;
-    int frameOffset WARN;
-    float iniVelx WARN, iniVely WARN, iniVelz WARN;
-    char surfdataPath[1024] WARN;
-    short typeFlags WARN;
-    int flag WARN;
-
-    FluidsimSettings() :
-            type(0), resolutionxyz(0), previewresxyz(0), realsize(0.f), viscosityValue(0.f), animStart(0.f), animEnd(0.f), bakeStart(0), bakeEnd(0), frameOffset(0), iniVelx(0.f), iniVely(0.f), iniVelz(0.f), typeFlags(0), flag(0) {
-        surfdataPath[0] = '\0';
-    }
+    int threads = 0;
+    short type = 0;
+    short show_advancedoptions = 0;
+    short resolutionxyz = 0;
+    short previewresxyz = 0;
+    float realsize = 0.f;
+    short guiDisplayMode = 0;
+    short renderDisplayMode = 0;
+    float viscosityValue = 0.f;
+    short viscosityMode = 0;
+    short viscosityExponent = 0;
+    float grav[3] = {};
+    float animStart = 0.f;
+    float animEnd = 0.f;
+    int bakeStart = 0;
+    int bakeEnd = 0;
+    int frameOffset = 0;
+    float gstar = 0.f;
+    int maxRefine = 0;
+    float iniVelx = 0.f;
+    float iniVely = 0.f;
+    float iniVelz = 0.f;
+    char surfdataPath[1024] = {};
+    float bbStart[3] = {};
+    float bbSize[3] = {};
+    short typeFlags = 0;
+    char domainNovecgen = '\0';
+    char volumeInitType = '\0';
+    float partSlipValue = 0.f;
+    int generateTracers = 0;
+    float generateParticles = 0.f;
+    float surfaceSmoothing = 0.f;
+    int surfaceSubdivs = 0;
+    int flag = 0;
+    float particleInfSize = 0.f;
+    float particleInfAlpha = 0.f;
+    float farFieldSize = 0.f;
+    int totvert = 0;
+    float cpsTimeStart = 0.f;
+    float cpsTimeEnd = 0.f;
+    float cpsQuality = 0.f;
+    float attractforceStrength = 0.f;
+    float attractforceRadius = 0.f;
+    float velocityforceStrength = 0.f;
+    float velocityforceRadius = 0.f;
+    int lastgoodframe = 0;
+    float animRate = 0.f;
+    BlendFieldSet present;
 };
 
 /** DEPRECATED DNA FluidsimModifierData - Elbeem; settings in *fss. */
@@ -1624,7 +1848,8 @@ struct DynamicPaintModifierData final : SharedModifierData {
     };
     int type WARN; // canvas / brush UI
     bool hasType WARN;
-    // canvas/brush are pointers to DynamicPaintCanvasSettings/BrushSettings: presence of the pointer only.
+    std::shared_ptr<DynamicPaintCanvasSettings> canvas WARN;
+    std::shared_ptr<DynamicPaintBrushSettings> brush WARN;
     bool hasCanvas = false, hasBrush = false;
 
     DynamicPaintModifierData() :
@@ -1944,6 +2169,7 @@ struct RigidBodyCon final : ElemBase {
  * DNA ClothSimSettings (*ClothModifierData.sim_parms / ParticleSystem.clmd.sim_parms).
  * Presence per field via `present`; constructor does not invent RNA defaults.
  */
+/** DNA ClothSimSettings — full scalar/array Presence (0al70). */
 struct ClothSimSettings final : ElemBase {
     float mingoal = 0.f;
     float Cdis = 0.f;
@@ -2014,6 +2240,7 @@ struct ClothSimSettings final : ElemBase {
 };
 
 /** DNA ClothCollSettings (*ClothModifierData.coll_parms). */
+/** DNA ClothCollSettings — full scalar/array Presence (0al70). */
 struct ClothCollSettings final : ElemBase {
     float epsilon = 0.f;
     float self_friction = 0.f;
@@ -2432,6 +2659,10 @@ struct ParticleSettings final : ElemBase {
      */
     short omat WARN;
     bool hasOmat WARN;
+    /** DNA ParticleSettings.boids / fluid (SPH) — Presence when pointer resolves. */
+    std::shared_ptr<BoidSettings> boids WARN;
+    std::shared_ptr<SPHFluidSettings> fluid WARN;
+
     bool hasNormfac WARN;
     bool hasRotmode WARN;
     bool hasAvemode WARN;
@@ -3455,13 +3686,17 @@ struct RenderData final : ElemBase {
 
 // -------------------------------------------------------------------------------
 /** Subset of DNA UnitSettings - scale_length for metersPerUnit mapping. */
+/** DNA UnitSettings — full scalar/array Presence (0al70). */
 struct UnitSettings final : ElemBase {
-    float scale_length WARN;
-    bool hasScaleLength WARN;
-
-    UnitSettings() :
-            scale_length(0.f),
-            hasScaleLength(false) {}
+    float scale_length = 0.f;
+    char system = '\0';
+    char system_rotation = '\0';
+    short flag = 0;
+    char length_unit = '\0';
+    char mass_unit = '\0';
+    char time_unit = '\0';
+    char temperature_unit = '\0';
+    BlendFieldSet present;
 };
 
 /**
@@ -3681,6 +3916,8 @@ struct Scene final : ElemBase {
 
     RenderData r WARN;
     UnitSettings unit WARN;
+    PhysicsSettings physics_settings WARN;
+    bool hasPhysicsSettings WARN;
     /** DNA Scene.eevee — Present when SDNA has member (not Cycles IDProp). */
     SceneEEVEE eevee WARN;
     bool hasEevee WARN;
@@ -3693,16 +3930,26 @@ struct Scene final : ElemBase {
     /** DNA Scene.view_settings — color management display transform. */
     ColorManagedViewSettings view_settings WARN;
     bool hasViewSettings WARN;
+    ColorManagedDisplaySettings display_settings WARN;
+    bool hasDisplaySettings WARN;
+    ColorManagedColorspaceSettings sequencer_colorspace_settings WARN;
+    bool hasSequencerColorspaceSettings WARN;
+    ColorManagedColorspaceSettings linear_colorspace_settings WARN;
+    bool hasLinearColorspaceSettings WARN;
     /** DNA Scene.view_layers (2.8+). */
     ListBase view_layers; // ViewLayer
     bool hasViewLayers = false;
 
     Scene() :
+            hasPhysicsSettings(false),
             hasEevee(false),
             hasHydra(false),
             lay(0),
             hasLay(false),
-            hasViewSettings(false) {}
+            hasViewSettings(false),
+            hasDisplaySettings(false),
+            hasSequencerColorspaceSettings(false),
+            hasLinearColorspaceSettings(false) {}
 };
 
 /** DNA FileGlobal (GLOB block) — active scene + file subversion Presence. */

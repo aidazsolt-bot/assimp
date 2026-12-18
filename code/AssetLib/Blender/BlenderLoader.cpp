@@ -7306,138 +7306,634 @@ static void BlendEmitPointCacheRef(rapidjson::Value &settings, rapidjson::Docume
 }
 
 /** DNA ClothSimSettings / ClothCollSettings Presence (object Cloth modifier or ParticleSystem.clmd). */
-static void BlendEmitClothSimSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
-        const Assimp::Blender::ClothSimSettings &cs) {
+/** 0al70: full DNA Settings Presence emitters (blender.git 2.x-5.x). */
+static void BlendEmitSPHFluidSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::SPHFluidSettings &s) {
     using Assimp::Blender::BlendJsonAddBool;
     using Assimp::Blender::BlendJsonAddDouble;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddString;
+    using Assimp::Blender::BlendJsonAddMember;
     using Assimp::Blender::BlendJsonAddFloat3;
-    using Assimp::Blender::BlendJsonAddInt;
-    const auto &p = cs.present;
-    auto addI = [&](const char *k, int v) {
-        if (p.count(k) != 0) {
-            BlendJsonAddInt(o, a, k, v);
-        }
-    };
-    auto addF = [&](const char *k, float v) {
-        if (p.count(k) != 0) {
-            BlendJsonAddDouble(o, a, k, v);
-        }
-    };
-    addF("mingoal", cs.mingoal);
-    addF("Cdis", cs.Cdis);
-    addF("Cvi", cs.Cvi);
-    if (p.count("gravity") != 0) {
-        BlendJsonAddFloat3(o, a, "gravity", cs.gravity[0], cs.gravity[1], cs.gravity[2]);
-    }
-    addF("dt", cs.dt);
-    addF("mass", cs.mass);
-    addF("structural", cs.structural);
-    addF("shear", cs.shear);
-    addF("bending", cs.bending);
-    addF("max_bend", cs.max_bend);
-    addF("max_struct", cs.max_struct);
-    addF("max_shear", cs.max_shear);
-    addF("max_sewing", cs.max_sewing);
-    addF("avg_spring_len", cs.avg_spring_len);
-    addF("timescale", cs.timescale);
-    addF("time_scale", cs.time_scale);
-    addF("maxgoal", cs.maxgoal);
-    addF("eff_force_scale", cs.eff_force_scale);
-    addF("eff_wind_scale", cs.eff_wind_scale);
-    addF("sim_time_old", cs.sim_time_old);
-    addF("defgoal", cs.defgoal);
-    addF("goalspring", cs.goalspring);
-    addF("goalfrict", cs.goalfrict);
-    addF("velocity_smooth", cs.velocity_smooth);
-    addF("density_target", cs.density_target);
-    addF("density_strength", cs.density_strength);
-    addF("collider_friction", cs.collider_friction);
-    addF("vel_damping", cs.vel_damping);
-    addF("shrink_min", cs.shrink_min);
-    addF("shrink_max", cs.shrink_max);
-    addF("uniform_pressure_force", cs.uniform_pressure_force);
-    addF("target_volume", cs.target_volume);
-    addF("pressure_factor", cs.pressure_factor);
-    addF("fluid_density", cs.fluid_density);
-    addI("vgroup_pressure", cs.vgroup_pressure);
-    addF("bending_damping", cs.bending_damping);
-    addF("voxel_cell_size", cs.voxel_cell_size);
-    addI("stepsPerFrame", cs.stepsPerFrame);
-    addI("flags", cs.flags);
-    if (p.count("flags") != 0) {
-        BlendJsonAddBool(o, a, "collobj", (cs.flags & (1 << 2)) != 0);
-        BlendJsonAddBool(o, a, "goal", (cs.flags & (1 << 3)) != 0);
-        BlendJsonAddBool(o, a, "tearing", (cs.flags & (1 << 4)) != 0);
-        BlendJsonAddBool(o, a, "pressure", (cs.flags & (1 << 5)) != 0);
-        BlendJsonAddBool(o, a, "pressure_vol", (cs.flags & (1 << 6)) != 0);
-        BlendJsonAddBool(o, a, "internal_springs", (cs.flags & (1 << 7)) != 0);
-        BlendJsonAddBool(o, a, "internal_springs_normal", (cs.flags & (1 << 9)) != 0);
-        BlendJsonAddBool(o, a, "resist_spring_compress", (cs.flags & (1 << 13)) != 0);
-        BlendJsonAddBool(o, a, "sew", (cs.flags & (1 << 14)) != 0);
-        BlendJsonAddBool(o, a, "dynamic_basemesh", (cs.flags & (1 << 15)) != 0);
-    }
-    addI("preroll", cs.preroll);
-    addI("maxspringlen", cs.maxspringlen);
-    addI("solver_type", cs.solver_type);
-    addI("vgroup_bend", cs.vgroup_bend);
-    addI("vgroup_mass", cs.vgroup_mass);
-    addI("vgroup_struct", cs.vgroup_struct);
-    addI("vgroup_shrink", cs.vgroup_shrink);
-    addI("shapekey_rest", cs.shapekey_rest);
-    addI("presets", cs.presets);
-    addI("reset", cs.reset);
-    addI("bending_model", cs.bending_model);
-    addI("vgroup_shear", cs.vgroup_shear);
-    addF("tension", cs.tension);
-    addF("compression", cs.compression);
-    addF("max_tension", cs.max_tension);
-    addF("max_compression", cs.max_compression);
-    addF("tension_damp", cs.tension_damp);
-    addF("compression_damp", cs.compression_damp);
-    addF("shear_damp", cs.shear_damp);
-    addF("internal_spring_max_length", cs.internal_spring_max_length);
-    addF("internal_spring_max_diversion", cs.internal_spring_max_diversion);
-    addI("vgroup_intern", cs.vgroup_intern);
-    addF("internal_tension", cs.internal_tension);
-    addF("internal_compression", cs.internal_compression);
-    addF("max_internal_tension", cs.max_internal_tension);
-    addF("max_internal_compression", cs.max_internal_compression);
+    const auto &p = s.present;
+    if (p.count("radius") != 0) { BlendJsonAddDouble(o, a, "radius", s.radius); }
+    if (p.count("spring_k") != 0) { BlendJsonAddDouble(o, a, "spring_k", s.spring_k); }
+    if (p.count("rest_length") != 0) { BlendJsonAddDouble(o, a, "rest_length", s.rest_length); }
+    if (p.count("plasticity_constant") != 0) { BlendJsonAddDouble(o, a, "plasticity_constant", s.plasticity_constant); }
+    if (p.count("yield_ratio") != 0) { BlendJsonAddDouble(o, a, "yield_ratio", s.yield_ratio); }
+    if (p.count("plasticity_balance") != 0) { BlendJsonAddDouble(o, a, "plasticity_balance", s.plasticity_balance); }
+    if (p.count("yield_balance") != 0) { BlendJsonAddDouble(o, a, "yield_balance", s.yield_balance); }
+    if (p.count("viscosity_omega") != 0) { BlendJsonAddDouble(o, a, "viscosity_omega", s.viscosity_omega); }
+    if (p.count("viscosity_beta") != 0) { BlendJsonAddDouble(o, a, "viscosity_beta", s.viscosity_beta); }
+    if (p.count("stiffness_k") != 0) { BlendJsonAddDouble(o, a, "stiffness_k", s.stiffness_k); }
+    if (p.count("stiffness_knear") != 0) { BlendJsonAddDouble(o, a, "stiffness_knear", s.stiffness_knear); }
+    if (p.count("rest_density") != 0) { BlendJsonAddDouble(o, a, "rest_density", s.rest_density); }
+    if (p.count("buoyancy") != 0) { BlendJsonAddDouble(o, a, "buoyancy", s.buoyancy); }
+    if (p.count("flag") != 0) { BlendJsonAddInt(o, a, "flag", static_cast<int>(s.flag)); }
+    if (p.count("spring_frames") != 0) { BlendJsonAddInt(o, a, "spring_frames", static_cast<int>(s.spring_frames)); }
+    if (p.count("solver") != 0) { BlendJsonAddInt(o, a, "solver", static_cast<int>(s.solver)); }
 }
-
-static void BlendEmitClothCollSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
-        const Assimp::Blender::ClothCollSettings &cc) {
+static void BlendEmitBoidSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::BoidSettings &s) {
     using Assimp::Blender::BlendJsonAddBool;
     using Assimp::Blender::BlendJsonAddDouble;
     using Assimp::Blender::BlendJsonAddInt;
-    const auto &p = cc.present;
-    auto addI = [&](const char *k, int v) {
-        if (p.count(k) != 0) {
-            BlendJsonAddInt(o, a, k, v);
-        }
-    };
-    auto addF = [&](const char *k, float v) {
-        if (p.count(k) != 0) {
-            BlendJsonAddDouble(o, a, k, v);
-        }
-    };
-    addF("epsilon", cc.epsilon);
-    addF("self_friction", cc.self_friction);
-    addF("friction", cc.friction);
-    addF("damping", cc.damping);
-    addF("selfepsilon", cc.selfepsilon);
-    addF("repel_force", cc.repel_force);
-    addF("distance_repel", cc.distance_repel);
-    addI("flags", cc.flags);
-    if (p.count("flags") != 0) {
-        BlendJsonAddBool(o, a, "object_collisions", (cc.flags & (1 << 1)) != 0);
-        BlendJsonAddBool(o, a, "self_collisions", (cc.flags & (1 << 2)) != 0);
+    using Assimp::Blender::BlendJsonAddString;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddFloat3;
+    const auto &p = s.present;
+    if (p.count("options") != 0) { BlendJsonAddInt(o, a, "options", static_cast<int>(s.options)); }
+    if (p.count("last_state_id") != 0) { BlendJsonAddInt(o, a, "last_state_id", static_cast<int>(s.last_state_id)); }
+    if (p.count("landing_smoothness") != 0) { BlendJsonAddDouble(o, a, "landing_smoothness", s.landing_smoothness); }
+    if (p.count("height") != 0) { BlendJsonAddDouble(o, a, "height", s.height); }
+    if (p.count("banking") != 0) { BlendJsonAddDouble(o, a, "banking", s.banking); }
+    if (p.count("pitch") != 0) { BlendJsonAddDouble(o, a, "pitch", s.pitch); }
+    if (p.count("health") != 0) { BlendJsonAddDouble(o, a, "health", s.health); }
+    if (p.count("aggression") != 0) { BlendJsonAddDouble(o, a, "aggression", s.aggression); }
+    if (p.count("strength") != 0) { BlendJsonAddDouble(o, a, "strength", s.strength); }
+    if (p.count("accuracy") != 0) { BlendJsonAddDouble(o, a, "accuracy", s.accuracy); }
+    if (p.count("range") != 0) { BlendJsonAddDouble(o, a, "range", s.range); }
+    if (p.count("air_min_speed") != 0) { BlendJsonAddDouble(o, a, "air_min_speed", s.air_min_speed); }
+    if (p.count("air_max_speed") != 0) { BlendJsonAddDouble(o, a, "air_max_speed", s.air_max_speed); }
+    if (p.count("air_max_acc") != 0) { BlendJsonAddDouble(o, a, "air_max_acc", s.air_max_acc); }
+    if (p.count("air_max_ave") != 0) { BlendJsonAddDouble(o, a, "air_max_ave", s.air_max_ave); }
+    if (p.count("air_personal_space") != 0) { BlendJsonAddDouble(o, a, "air_personal_space", s.air_personal_space); }
+    if (p.count("land_jump_speed") != 0) { BlendJsonAddDouble(o, a, "land_jump_speed", s.land_jump_speed); }
+    if (p.count("land_max_speed") != 0) { BlendJsonAddDouble(o, a, "land_max_speed", s.land_max_speed); }
+    if (p.count("land_max_acc") != 0) { BlendJsonAddDouble(o, a, "land_max_acc", s.land_max_acc); }
+    if (p.count("land_max_ave") != 0) { BlendJsonAddDouble(o, a, "land_max_ave", s.land_max_ave); }
+    if (p.count("land_personal_space") != 0) { BlendJsonAddDouble(o, a, "land_personal_space", s.land_personal_space); }
+    if (p.count("land_stick_force") != 0) { BlendJsonAddDouble(o, a, "land_stick_force", s.land_stick_force); }
+}
+static void BlendEmitPhysicsSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::PhysicsSettings &s) {
+    using Assimp::Blender::BlendJsonAddBool;
+    using Assimp::Blender::BlendJsonAddDouble;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddString;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddFloat3;
+    const auto &p = s.present;
+    if (p.count("gravity") != 0) { BlendJsonAddFloat3(o, a, "gravity", s.gravity[0], s.gravity[1], s.gravity[2]); }
+    if (p.count("flag") != 0) { BlendJsonAddInt(o, a, "flag", static_cast<int>(s.flag)); }
+    if (p.count("quick_cache_step") != 0) { BlendJsonAddInt(o, a, "quick_cache_step", static_cast<int>(s.quick_cache_step)); }
+}
+static void BlendEmitCameraStereoSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::CameraStereoSettings &s) {
+    using Assimp::Blender::BlendJsonAddBool;
+    using Assimp::Blender::BlendJsonAddDouble;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddString;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddFloat3;
+    const auto &p = s.present;
+    if (p.count("interocular_distance") != 0) { BlendJsonAddDouble(o, a, "interocular_distance", s.interocular_distance); }
+    if (p.count("convergence_distance") != 0) { BlendJsonAddDouble(o, a, "convergence_distance", s.convergence_distance); }
+    if (p.count("convergence_mode") != 0) { BlendJsonAddInt(o, a, "convergence_mode", static_cast<int>(s.convergence_mode)); }
+    if (p.count("pivot") != 0) { BlendJsonAddInt(o, a, "pivot", static_cast<int>(s.pivot)); }
+    if (p.count("flag") != 0) { BlendJsonAddInt(o, a, "flag", static_cast<int>(s.flag)); }
+    if (p.count("pole_merge_angle_from") != 0) { BlendJsonAddDouble(o, a, "pole_merge_angle_from", s.pole_merge_angle_from); }
+    if (p.count("pole_merge_angle_to") != 0) { BlendJsonAddDouble(o, a, "pole_merge_angle_to", s.pole_merge_angle_to); }
+}
+static void BlendEmitColorManagedDisplaySettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::ColorManagedDisplaySettings &s) {
+    using Assimp::Blender::BlendJsonAddBool;
+    using Assimp::Blender::BlendJsonAddDouble;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddString;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddFloat3;
+    const auto &p = s.present;
+    if (p.count("display_device") != 0 && s.display_device[0] != '\0') { BlendJsonAddString(o, a, "display_device", s.display_device); }
+    if (p.count("emulation") != 0) { BlendJsonAddInt(o, a, "emulation", static_cast<int>(s.emulation)); }
+}
+static void BlendEmitColorManagedColorspaceSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::ColorManagedColorspaceSettings &s) {
+    using Assimp::Blender::BlendJsonAddString;
+    const auto &p = s.present;
+    if (p.count("name") != 0 && s.name[0] != '\0') {
+        BlendJsonAddString(o, a, "name", s.name);
     }
-    addI("self_loop_count", cc.self_loop_count);
-    addI("loop_count", cc.loop_count);
-    addI("vgroup_selfcol", cc.vgroup_selfcol);
-    addI("vgroup_objcol", cc.vgroup_objcol);
-    addF("clamp", cc.clamp);
-    addF("self_clamp", cc.self_clamp);
+}
+static void BlendEmitDynamicPaintBrushSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::DynamicPaintBrushSettings &s) {
+    using Assimp::Blender::BlendJsonAddBool;
+    using Assimp::Blender::BlendJsonAddDouble;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddString;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddFloat3;
+    const auto &p = s.present;
+    if (p.count("flags") != 0) { BlendJsonAddInt(o, a, "flags", static_cast<int>(s.flags)); }
+    if (p.count("collision") != 0) { BlendJsonAddInt(o, a, "collision", static_cast<int>(s.collision)); }
+    if (p.count("r") != 0) { BlendJsonAddDouble(o, a, "r", s.r); }
+    if (p.count("g") != 0) { BlendJsonAddDouble(o, a, "g", s.g); }
+    if (p.count("b") != 0) { BlendJsonAddDouble(o, a, "b", s.b); }
+    if (p.count("alpha") != 0) { BlendJsonAddDouble(o, a, "alpha", s.alpha); }
+    if (p.count("wetness") != 0) { BlendJsonAddDouble(o, a, "wetness", s.wetness); }
+    if (p.count("particle_radius") != 0) { BlendJsonAddDouble(o, a, "particle_radius", s.particle_radius); }
+    if (p.count("particle_smooth") != 0) { BlendJsonAddDouble(o, a, "particle_smooth", s.particle_smooth); }
+    if (p.count("paint_distance") != 0) { BlendJsonAddDouble(o, a, "paint_distance", s.paint_distance); }
+    if (p.count("proximity_falloff") != 0) { BlendJsonAddInt(o, a, "proximity_falloff", static_cast<int>(s.proximity_falloff)); }
+    if (p.count("wave_type") != 0) { BlendJsonAddInt(o, a, "wave_type", static_cast<int>(s.wave_type)); }
+    if (p.count("ray_dir") != 0) { BlendJsonAddInt(o, a, "ray_dir", static_cast<int>(s.ray_dir)); }
+    if (p.count("wave_factor") != 0) { BlendJsonAddDouble(o, a, "wave_factor", s.wave_factor); }
+    if (p.count("wave_clamp") != 0) { BlendJsonAddDouble(o, a, "wave_clamp", s.wave_clamp); }
+    if (p.count("max_velocity") != 0) { BlendJsonAddDouble(o, a, "max_velocity", s.max_velocity); }
+    if (p.count("smudge_strength") != 0) { BlendJsonAddDouble(o, a, "smudge_strength", s.smudge_strength); }
+}
+static void BlendEmitDynamicPaintCanvasSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::DynamicPaintCanvasSettings &s) {
+    using Assimp::Blender::BlendJsonAddBool;
+    using Assimp::Blender::BlendJsonAddDouble;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddString;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddFloat3;
+    const auto &p = s.present;
+    if (p.count("active_sur") != 0) { BlendJsonAddInt(o, a, "active_sur", static_cast<int>(s.active_sur)); }
+    if (p.count("flags") != 0) { BlendJsonAddInt(o, a, "flags", static_cast<int>(s.flags)); }
+    if (p.count("error") != 0 && s.error[0] != '\0') { BlendJsonAddString(o, a, "error", s.error); }
+}
+static void BlendEmitFluidDomainSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::FluidDomainSettings &s) {
+    if (s.present.count("cache_directory") != 0 && s.cache_directory[0] != '\0') { Assimp::Blender::BlendJsonAddString(o, a, "cache_directory", s.cache_directory); }
+    if (s.present.count("cache_id") != 0 && s.cache_id[0] != '\0') { Assimp::Blender::BlendJsonAddString(o, a, "cache_id", s.cache_id); }
+    if (s.present.count("error") != 0 && s.error[0] != '\0') { Assimp::Blender::BlendJsonAddString(o, a, "error", s.error); }
+    using Assimp::Blender::BlendJsonAddBool;
+    using Assimp::Blender::BlendJsonAddDouble;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddString;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddFloat3;
+    const auto &p = s.present;
+    if (p.count("p0") != 0) { BlendJsonAddFloat3(o, a, "p0", s.p0[0], s.p0[1], s.p0[2]); }
+    if (p.count("p1") != 0) { BlendJsonAddFloat3(o, a, "p1", s.p1[0], s.p1[1], s.p1[2]); }
+    if (p.count("dp0") != 0) { BlendJsonAddFloat3(o, a, "dp0", s.dp0[0], s.dp0[1], s.dp0[2]); }
+    if (p.count("cell_size") != 0) { BlendJsonAddFloat3(o, a, "cell_size", s.cell_size[0], s.cell_size[1], s.cell_size[2]); }
+    if (p.count("global_size") != 0) { BlendJsonAddFloat3(o, a, "global_size", s.global_size[0], s.global_size[1], s.global_size[2]); }
+    if (p.count("prev_loc") != 0) { BlendJsonAddFloat3(o, a, "prev_loc", s.prev_loc[0], s.prev_loc[1], s.prev_loc[2]); }
+    if (p.count("shift") != 0) {
+        rapidjson::Value arr(rapidjson::kArrayType);
+        for (int i = 0; i < 3; ++i) {
+            arr.PushBack(s.shift[i], a);
+        }
+        BlendJsonAddMember(o, a, "shift", std::move(arr));
+    }
+    if (p.count("shift_f") != 0) { BlendJsonAddFloat3(o, a, "shift_f", s.shift_f[0], s.shift_f[1], s.shift_f[2]); }
+    if (p.count("obj_shift_f") != 0) { BlendJsonAddFloat3(o, a, "obj_shift_f", s.obj_shift_f[0], s.obj_shift_f[1], s.obj_shift_f[2]); }
+    if (p.count("imat") != 0) {
+        rapidjson::Value mat(rapidjson::kArrayType);
+        for (int r = 0; r < 4; ++r) {
+            rapidjson::Value row(rapidjson::kArrayType);
+            for (int c = 0; c < 4; ++c) row.PushBack(s.imat[r][c], a);
+            mat.PushBack(row, a);
+        }
+        BlendJsonAddMember(o, a, "imat", std::move(mat));
+    }
+    if (p.count("obmat") != 0) {
+        rapidjson::Value mat(rapidjson::kArrayType);
+        for (int r = 0; r < 4; ++r) {
+            rapidjson::Value row(rapidjson::kArrayType);
+            for (int c = 0; c < 4; ++c) row.PushBack(s.obmat[r][c], a);
+            mat.PushBack(row, a);
+        }
+        BlendJsonAddMember(o, a, "obmat", std::move(mat));
+    }
+    if (p.count("fluidmat") != 0) {
+        rapidjson::Value mat(rapidjson::kArrayType);
+        for (int r = 0; r < 4; ++r) {
+            rapidjson::Value row(rapidjson::kArrayType);
+            for (int c = 0; c < 4; ++c) row.PushBack(s.fluidmat[r][c], a);
+            mat.PushBack(row, a);
+        }
+        BlendJsonAddMember(o, a, "fluidmat", std::move(mat));
+    }
+    if (p.count("fluidmat_wt") != 0) {
+        rapidjson::Value mat(rapidjson::kArrayType);
+        for (int r = 0; r < 4; ++r) {
+            rapidjson::Value row(rapidjson::kArrayType);
+            for (int c = 0; c < 4; ++c) row.PushBack(s.fluidmat_wt[r][c], a);
+            mat.PushBack(row, a);
+        }
+        BlendJsonAddMember(o, a, "fluidmat_wt", std::move(mat));
+    }
+    if (p.count("base_res") != 0) {
+        rapidjson::Value arr(rapidjson::kArrayType);
+        for (int i = 0; i < 3; ++i) {
+            arr.PushBack(s.base_res[i], a);
+        }
+        BlendJsonAddMember(o, a, "base_res", std::move(arr));
+    }
+    if (p.count("res_min") != 0) {
+        rapidjson::Value arr(rapidjson::kArrayType);
+        for (int i = 0; i < 3; ++i) {
+            arr.PushBack(s.res_min[i], a);
+        }
+        BlendJsonAddMember(o, a, "res_min", std::move(arr));
+    }
+    if (p.count("res_max") != 0) {
+        rapidjson::Value arr(rapidjson::kArrayType);
+        for (int i = 0; i < 3; ++i) {
+            arr.PushBack(s.res_max[i], a);
+        }
+        BlendJsonAddMember(o, a, "res_max", std::move(arr));
+    }
+    if (p.count("res") != 0) {
+        rapidjson::Value arr(rapidjson::kArrayType);
+        for (int i = 0; i < 3; ++i) {
+            arr.PushBack(s.res[i], a);
+        }
+        BlendJsonAddMember(o, a, "res", std::move(arr));
+    }
+    if (p.count("total_cells") != 0) { BlendJsonAddInt(o, a, "total_cells", static_cast<int>(s.total_cells)); }
+    if (p.count("dx") != 0) { BlendJsonAddDouble(o, a, "dx", s.dx); }
+    if (p.count("scale") != 0) { BlendJsonAddDouble(o, a, "scale", s.scale); }
+    if (p.count("boundary_width") != 0) { BlendJsonAddInt(o, a, "boundary_width", static_cast<int>(s.boundary_width)); }
+    if (p.count("gravity_final") != 0) { BlendJsonAddFloat3(o, a, "gravity_final", s.gravity_final[0], s.gravity_final[1], s.gravity_final[2]); }
+    if (p.count("adapt_margin") != 0) { BlendJsonAddInt(o, a, "adapt_margin", static_cast<int>(s.adapt_margin)); }
+    if (p.count("adapt_res") != 0) { BlendJsonAddInt(o, a, "adapt_res", static_cast<int>(s.adapt_res)); }
+    if (p.count("adapt_threshold") != 0) { BlendJsonAddDouble(o, a, "adapt_threshold", s.adapt_threshold); }
+    if (p.count("maxres") != 0) { BlendJsonAddInt(o, a, "maxres", static_cast<int>(s.maxres)); }
+    if (p.count("solver_res") != 0) { BlendJsonAddInt(o, a, "solver_res", static_cast<int>(s.solver_res)); }
+    if (p.count("border_collisions") != 0) { BlendJsonAddInt(o, a, "border_collisions", static_cast<int>(s.border_collisions)); }
+    if (p.count("flags") != 0) { BlendJsonAddInt(o, a, "flags", static_cast<int>(s.flags)); }
+    if (p.count("gravity") != 0) { BlendJsonAddFloat3(o, a, "gravity", s.gravity[0], s.gravity[1], s.gravity[2]); }
+    if (p.count("active_fields") != 0) { BlendJsonAddInt(o, a, "active_fields", static_cast<int>(s.active_fields)); }
+    if (p.count("type") != 0) { BlendJsonAddInt(o, a, "type", static_cast<int>(s.type)); }
+    if (p.count("alpha") != 0) { BlendJsonAddDouble(o, a, "alpha", s.alpha); }
+    if (p.count("beta") != 0) { BlendJsonAddDouble(o, a, "beta", s.beta); }
+    if (p.count("diss_speed") != 0) { BlendJsonAddInt(o, a, "diss_speed", static_cast<int>(s.diss_speed)); }
+    if (p.count("vorticity") != 0) { BlendJsonAddDouble(o, a, "vorticity", s.vorticity); }
+    if (p.count("active_color") != 0) { BlendJsonAddFloat3(o, a, "active_color", s.active_color[0], s.active_color[1], s.active_color[2]); }
+    if (p.count("highres_sampling") != 0) { BlendJsonAddInt(o, a, "highres_sampling", static_cast<int>(s.highres_sampling)); }
+    if (p.count("burning_rate") != 0) { BlendJsonAddDouble(o, a, "burning_rate", s.burning_rate); }
+    if (p.count("flame_smoke") != 0) { BlendJsonAddDouble(o, a, "flame_smoke", s.flame_smoke); }
+    if (p.count("flame_vorticity") != 0) { BlendJsonAddDouble(o, a, "flame_vorticity", s.flame_vorticity); }
+    if (p.count("flame_ignition") != 0) { BlendJsonAddDouble(o, a, "flame_ignition", s.flame_ignition); }
+    if (p.count("flame_max_temp") != 0) { BlendJsonAddDouble(o, a, "flame_max_temp", s.flame_max_temp); }
+    if (p.count("flame_smoke_color") != 0) { BlendJsonAddFloat3(o, a, "flame_smoke_color", s.flame_smoke_color[0], s.flame_smoke_color[1], s.flame_smoke_color[2]); }
+    if (p.count("noise_strength") != 0) { BlendJsonAddDouble(o, a, "noise_strength", s.noise_strength); }
+    if (p.count("noise_pos_scale") != 0) { BlendJsonAddDouble(o, a, "noise_pos_scale", s.noise_pos_scale); }
+    if (p.count("noise_time_anim") != 0) { BlendJsonAddDouble(o, a, "noise_time_anim", s.noise_time_anim); }
+    if (p.count("res_noise") != 0) {
+        rapidjson::Value arr(rapidjson::kArrayType);
+        for (int i = 0; i < 3; ++i) {
+            arr.PushBack(s.res_noise[i], a);
+        }
+        BlendJsonAddMember(o, a, "res_noise", std::move(arr));
+    }
+    if (p.count("noise_scale") != 0) { BlendJsonAddInt(o, a, "noise_scale", static_cast<int>(s.noise_scale)); }
+    if (p.count("particle_randomness") != 0) { BlendJsonAddDouble(o, a, "particle_randomness", s.particle_randomness); }
+    if (p.count("particle_number") != 0) { BlendJsonAddInt(o, a, "particle_number", static_cast<int>(s.particle_number)); }
+    if (p.count("particle_minimum") != 0) { BlendJsonAddInt(o, a, "particle_minimum", static_cast<int>(s.particle_minimum)); }
+    if (p.count("particle_maximum") != 0) { BlendJsonAddInt(o, a, "particle_maximum", static_cast<int>(s.particle_maximum)); }
+    if (p.count("particle_radius") != 0) { BlendJsonAddDouble(o, a, "particle_radius", s.particle_radius); }
+    if (p.count("particle_band_width") != 0) { BlendJsonAddDouble(o, a, "particle_band_width", s.particle_band_width); }
+    if (p.count("fractions_threshold") != 0) { BlendJsonAddDouble(o, a, "fractions_threshold", s.fractions_threshold); }
+    if (p.count("fractions_distance") != 0) { BlendJsonAddDouble(o, a, "fractions_distance", s.fractions_distance); }
+    if (p.count("flip_ratio") != 0) { BlendJsonAddDouble(o, a, "flip_ratio", s.flip_ratio); }
+    if (p.count("sys_particle_maximum") != 0) { BlendJsonAddInt(o, a, "sys_particle_maximum", static_cast<int>(s.sys_particle_maximum)); }
+    if (p.count("simulation_method") != 0) { BlendJsonAddInt(o, a, "simulation_method", static_cast<int>(s.simulation_method)); }
+    if (p.count("viscosity_value") != 0) { BlendJsonAddDouble(o, a, "viscosity_value", s.viscosity_value); }
+    if (p.count("surface_tension") != 0) { BlendJsonAddDouble(o, a, "surface_tension", s.surface_tension); }
+    if (p.count("viscosity_base") != 0) { BlendJsonAddDouble(o, a, "viscosity_base", s.viscosity_base); }
+    if (p.count("viscosity_exponent") != 0) { BlendJsonAddInt(o, a, "viscosity_exponent", static_cast<int>(s.viscosity_exponent)); }
+    if (p.count("mesh_concave_upper") != 0) { BlendJsonAddDouble(o, a, "mesh_concave_upper", s.mesh_concave_upper); }
+    if (p.count("mesh_concave_lower") != 0) { BlendJsonAddDouble(o, a, "mesh_concave_lower", s.mesh_concave_lower); }
+    if (p.count("mesh_particle_radius") != 0) { BlendJsonAddDouble(o, a, "mesh_particle_radius", s.mesh_particle_radius); }
+    if (p.count("mesh_smoothen_pos") != 0) { BlendJsonAddInt(o, a, "mesh_smoothen_pos", static_cast<int>(s.mesh_smoothen_pos)); }
+    if (p.count("mesh_smoothen_neg") != 0) { BlendJsonAddInt(o, a, "mesh_smoothen_neg", static_cast<int>(s.mesh_smoothen_neg)); }
+    if (p.count("mesh_scale") != 0) { BlendJsonAddInt(o, a, "mesh_scale", static_cast<int>(s.mesh_scale)); }
+    if (p.count("mesh_generator") != 0) { BlendJsonAddInt(o, a, "mesh_generator", static_cast<int>(s.mesh_generator)); }
+    if (p.count("particle_type") != 0) { BlendJsonAddInt(o, a, "particle_type", static_cast<int>(s.particle_type)); }
+    if (p.count("particle_scale") != 0) { BlendJsonAddInt(o, a, "particle_scale", static_cast<int>(s.particle_scale)); }
+    if (p.count("sndparticle_tau_min_wc") != 0) { BlendJsonAddDouble(o, a, "sndparticle_tau_min_wc", s.sndparticle_tau_min_wc); }
+    if (p.count("sndparticle_tau_max_wc") != 0) { BlendJsonAddDouble(o, a, "sndparticle_tau_max_wc", s.sndparticle_tau_max_wc); }
+    if (p.count("sndparticle_tau_min_ta") != 0) { BlendJsonAddDouble(o, a, "sndparticle_tau_min_ta", s.sndparticle_tau_min_ta); }
+    if (p.count("sndparticle_tau_max_ta") != 0) { BlendJsonAddDouble(o, a, "sndparticle_tau_max_ta", s.sndparticle_tau_max_ta); }
+    if (p.count("sndparticle_tau_min_k") != 0) { BlendJsonAddDouble(o, a, "sndparticle_tau_min_k", s.sndparticle_tau_min_k); }
+    if (p.count("sndparticle_tau_max_k") != 0) { BlendJsonAddDouble(o, a, "sndparticle_tau_max_k", s.sndparticle_tau_max_k); }
+    if (p.count("sndparticle_k_wc") != 0) { BlendJsonAddInt(o, a, "sndparticle_k_wc", static_cast<int>(s.sndparticle_k_wc)); }
+    if (p.count("sndparticle_k_ta") != 0) { BlendJsonAddInt(o, a, "sndparticle_k_ta", static_cast<int>(s.sndparticle_k_ta)); }
+    if (p.count("sndparticle_k_b") != 0) { BlendJsonAddDouble(o, a, "sndparticle_k_b", s.sndparticle_k_b); }
+    if (p.count("sndparticle_k_d") != 0) { BlendJsonAddDouble(o, a, "sndparticle_k_d", s.sndparticle_k_d); }
+    if (p.count("sndparticle_l_min") != 0) { BlendJsonAddDouble(o, a, "sndparticle_l_min", s.sndparticle_l_min); }
+    if (p.count("sndparticle_l_max") != 0) { BlendJsonAddDouble(o, a, "sndparticle_l_max", s.sndparticle_l_max); }
+    if (p.count("sndparticle_potential_radius") != 0) { BlendJsonAddInt(o, a, "sndparticle_potential_radius", static_cast<int>(s.sndparticle_potential_radius)); }
+    if (p.count("sndparticle_update_radius") != 0) { BlendJsonAddInt(o, a, "sndparticle_update_radius", static_cast<int>(s.sndparticle_update_radius)); }
+    if (p.count("sndparticle_boundary") != 0) { BlendJsonAddInt(o, a, "sndparticle_boundary", static_cast<int>(s.sndparticle_boundary)); }
+    if (p.count("sndparticle_combined_export") != 0) { BlendJsonAddInt(o, a, "sndparticle_combined_export", static_cast<int>(s.sndparticle_combined_export)); }
+    if (p.count("guide_alpha") != 0) { BlendJsonAddDouble(o, a, "guide_alpha", s.guide_alpha); }
+    if (p.count("guide_beta") != 0) { BlendJsonAddInt(o, a, "guide_beta", static_cast<int>(s.guide_beta)); }
+    if (p.count("guide_vel_factor") != 0) { BlendJsonAddDouble(o, a, "guide_vel_factor", s.guide_vel_factor); }
+    if (p.count("guide_res") != 0) {
+        rapidjson::Value arr(rapidjson::kArrayType);
+        for (int i = 0; i < 3; ++i) {
+            arr.PushBack(s.guide_res[i], a);
+        }
+        BlendJsonAddMember(o, a, "guide_res", std::move(arr));
+    }
+    if (p.count("guide_source") != 0) { BlendJsonAddInt(o, a, "guide_source", static_cast<int>(s.guide_source)); }
+    if (p.count("cache_frame_start") != 0) { BlendJsonAddInt(o, a, "cache_frame_start", static_cast<int>(s.cache_frame_start)); }
+    if (p.count("cache_frame_end") != 0) { BlendJsonAddInt(o, a, "cache_frame_end", static_cast<int>(s.cache_frame_end)); }
+    if (p.count("cache_frame_pause_data") != 0) { BlendJsonAddInt(o, a, "cache_frame_pause_data", static_cast<int>(s.cache_frame_pause_data)); }
+    if (p.count("cache_frame_pause_noise") != 0) { BlendJsonAddInt(o, a, "cache_frame_pause_noise", static_cast<int>(s.cache_frame_pause_noise)); }
+    if (p.count("cache_frame_pause_mesh") != 0) { BlendJsonAddInt(o, a, "cache_frame_pause_mesh", static_cast<int>(s.cache_frame_pause_mesh)); }
+    if (p.count("cache_frame_pause_particles") != 0) { BlendJsonAddInt(o, a, "cache_frame_pause_particles", static_cast<int>(s.cache_frame_pause_particles)); }
+    if (p.count("cache_frame_pause_guide") != 0) { BlendJsonAddInt(o, a, "cache_frame_pause_guide", static_cast<int>(s.cache_frame_pause_guide)); }
+    if (p.count("cache_frame_offset") != 0) { BlendJsonAddInt(o, a, "cache_frame_offset", static_cast<int>(s.cache_frame_offset)); }
+    if (p.count("cache_flag") != 0) { BlendJsonAddInt(o, a, "cache_flag", static_cast<int>(s.cache_flag)); }
+    if (p.count("cache_mesh_format") != 0) { BlendJsonAddInt(o, a, "cache_mesh_format", static_cast<int>(s.cache_mesh_format)); }
+    if (p.count("cache_data_format") != 0) { BlendJsonAddInt(o, a, "cache_data_format", static_cast<int>(s.cache_data_format)); }
+    if (p.count("cache_particle_format") != 0) { BlendJsonAddInt(o, a, "cache_particle_format", static_cast<int>(s.cache_particle_format)); }
+    if (p.count("cache_noise_format") != 0) { BlendJsonAddInt(o, a, "cache_noise_format", static_cast<int>(s.cache_noise_format)); }
+    if (p.count("error") != 0 && s.error[0] != '\0') { BlendJsonAddString(o, a, "error", s.error); }
+    if (p.count("cache_type") != 0) { BlendJsonAddInt(o, a, "cache_type", static_cast<int>(s.cache_type)); }
+    if (p.count("cache_id") != 0 && s.cache_id[0] != '\0') { BlendJsonAddString(o, a, "cache_id", s.cache_id); }
+    if (p.count("dt") != 0) { BlendJsonAddDouble(o, a, "dt", s.dt); }
+    if (p.count("time_total") != 0) { BlendJsonAddDouble(o, a, "time_total", s.time_total); }
+    if (p.count("time_per_frame") != 0) { BlendJsonAddDouble(o, a, "time_per_frame", s.time_per_frame); }
+    if (p.count("frame_length") != 0) { BlendJsonAddDouble(o, a, "frame_length", s.frame_length); }
+    if (p.count("time_scale") != 0) { BlendJsonAddDouble(o, a, "time_scale", s.time_scale); }
+    if (p.count("cfl_condition") != 0) { BlendJsonAddDouble(o, a, "cfl_condition", s.cfl_condition); }
+    if (p.count("timesteps_minimum") != 0) { BlendJsonAddInt(o, a, "timesteps_minimum", static_cast<int>(s.timesteps_minimum)); }
+    if (p.count("timesteps_maximum") != 0) { BlendJsonAddInt(o, a, "timesteps_maximum", static_cast<int>(s.timesteps_maximum)); }
+    if (p.count("slice_per_voxel") != 0) { BlendJsonAddDouble(o, a, "slice_per_voxel", s.slice_per_voxel); }
+    if (p.count("slice_depth") != 0) { BlendJsonAddDouble(o, a, "slice_depth", s.slice_depth); }
+    if (p.count("display_thickness") != 0) { BlendJsonAddDouble(o, a, "display_thickness", s.display_thickness); }
+    if (p.count("grid_scale") != 0) { BlendJsonAddDouble(o, a, "grid_scale", s.grid_scale); }
+    if (p.count("vector_scale") != 0) { BlendJsonAddDouble(o, a, "vector_scale", s.vector_scale); }
+    if (p.count("gridlines_lower_bound") != 0) { BlendJsonAddDouble(o, a, "gridlines_lower_bound", s.gridlines_lower_bound); }
+    if (p.count("gridlines_upper_bound") != 0) { BlendJsonAddDouble(o, a, "gridlines_upper_bound", s.gridlines_upper_bound); }
+    if (p.count("gridlines_range_color") != 0) {
+        rapidjson::Value arr(rapidjson::kArrayType);
+        for (int i = 0; i < 4; ++i) {
+            arr.PushBack(s.gridlines_range_color[i], a);
+        }
+        BlendJsonAddMember(o, a, "gridlines_range_color", std::move(arr));
+    }
+    if (p.count("axis_slice_method") != 0) { BlendJsonAddInt(o, a, "axis_slice_method", static_cast<int>(s.axis_slice_method)); }
+    if (p.count("slice_axis") != 0) { BlendJsonAddInt(o, a, "slice_axis", static_cast<int>(s.slice_axis)); }
+    if (p.count("show_gridlines") != 0) { BlendJsonAddInt(o, a, "show_gridlines", static_cast<int>(s.show_gridlines)); }
+    if (p.count("draw_velocity") != 0) { BlendJsonAddInt(o, a, "draw_velocity", static_cast<int>(s.draw_velocity)); }
+    if (p.count("vector_draw_type") != 0) { BlendJsonAddInt(o, a, "vector_draw_type", static_cast<int>(s.vector_draw_type)); }
+    if (p.count("vector_field") != 0) { BlendJsonAddInt(o, a, "vector_field", static_cast<int>(s.vector_field)); }
+    if (p.count("vector_scale_with_magnitude") != 0) { BlendJsonAddInt(o, a, "vector_scale_with_magnitude", static_cast<int>(s.vector_scale_with_magnitude)); }
+    if (p.count("vector_draw_mac_components") != 0) { BlendJsonAddInt(o, a, "vector_draw_mac_components", static_cast<int>(s.vector_draw_mac_components)); }
+    if (p.count("use_coba") != 0) { BlendJsonAddInt(o, a, "use_coba", static_cast<int>(s.use_coba)); }
+    if (p.count("coba_field") != 0) { BlendJsonAddInt(o, a, "coba_field", static_cast<int>(s.coba_field)); }
+    if (p.count("interp_method") != 0) { BlendJsonAddInt(o, a, "interp_method", static_cast<int>(s.interp_method)); }
+    if (p.count("gridlines_color_field") != 0) { BlendJsonAddInt(o, a, "gridlines_color_field", static_cast<int>(s.gridlines_color_field)); }
+    if (p.count("gridlines_cell_filter") != 0) { BlendJsonAddInt(o, a, "gridlines_cell_filter", static_cast<int>(s.gridlines_cell_filter)); }
+    if (p.count("velocity_scale") != 0) { BlendJsonAddDouble(o, a, "velocity_scale", s.velocity_scale); }
+    if (p.count("openvdb_compression") != 0) { BlendJsonAddInt(o, a, "openvdb_compression", static_cast<int>(s.openvdb_compression)); }
+    if (p.count("clipping") != 0) { BlendJsonAddDouble(o, a, "clipping", s.clipping); }
+    if (p.count("openvdb_data_depth") != 0) { BlendJsonAddInt(o, a, "openvdb_data_depth", static_cast<int>(s.openvdb_data_depth)); }
+    if (p.count("viewsettings") != 0) { BlendJsonAddInt(o, a, "viewsettings", static_cast<int>(s.viewsettings)); }
+    if (p.count("cache_comp") != 0) { BlendJsonAddInt(o, a, "cache_comp", static_cast<int>(s.cache_comp)); }
+    if (p.count("cache_high_comp") != 0) { BlendJsonAddInt(o, a, "cache_high_comp", static_cast<int>(s.cache_high_comp)); }
+    if (p.count("cache_file_format") != 0) { BlendJsonAddInt(o, a, "cache_file_format", static_cast<int>(s.cache_file_format)); }
+}
+static void BlendEmitFluidFlowSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::FluidFlowSettings &s) {
+    if (s.present.count("uvlayer_name") != 0 && s.uvlayer_name[0] != '\0') { Assimp::Blender::BlendJsonAddString(o, a, "uvlayer_name", s.uvlayer_name); }
+    using Assimp::Blender::BlendJsonAddBool;
+    using Assimp::Blender::BlendJsonAddDouble;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddString;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddFloat3;
+    const auto &p = s.present;
+    if (p.count("numverts") != 0) { BlendJsonAddInt(o, a, "numverts", static_cast<int>(s.numverts)); }
+    if (p.count("vel_multi") != 0) { BlendJsonAddDouble(o, a, "vel_multi", s.vel_multi); }
+    if (p.count("vel_normal") != 0) { BlendJsonAddDouble(o, a, "vel_normal", s.vel_normal); }
+    if (p.count("vel_random") != 0) { BlendJsonAddDouble(o, a, "vel_random", s.vel_random); }
+    if (p.count("vel_coord") != 0) { BlendJsonAddFloat3(o, a, "vel_coord", s.vel_coord[0], s.vel_coord[1], s.vel_coord[2]); }
+    if (p.count("density") != 0) { BlendJsonAddDouble(o, a, "density", s.density); }
+    if (p.count("color") != 0) { BlendJsonAddFloat3(o, a, "color", s.color[0], s.color[1], s.color[2]); }
+    if (p.count("fuel_amount") != 0) { BlendJsonAddDouble(o, a, "fuel_amount", s.fuel_amount); }
+    if (p.count("temperature") != 0) { BlendJsonAddDouble(o, a, "temperature", s.temperature); }
+    if (p.count("volume_density") != 0) { BlendJsonAddDouble(o, a, "volume_density", s.volume_density); }
+    if (p.count("surface_distance") != 0) { BlendJsonAddDouble(o, a, "surface_distance", s.surface_distance); }
+    if (p.count("particle_size") != 0) { BlendJsonAddDouble(o, a, "particle_size", s.particle_size); }
+    if (p.count("subframes") != 0) { BlendJsonAddInt(o, a, "subframes", static_cast<int>(s.subframes)); }
+    if (p.count("texture_size") != 0) { BlendJsonAddDouble(o, a, "texture_size", s.texture_size); }
+    if (p.count("texture_offset") != 0) { BlendJsonAddDouble(o, a, "texture_offset", s.texture_offset); }
+    if (p.count("vgroup_density") != 0) { BlendJsonAddInt(o, a, "vgroup_density", static_cast<int>(s.vgroup_density)); }
+    if (p.count("type") != 0) { BlendJsonAddInt(o, a, "type", static_cast<int>(s.type)); }
+    if (p.count("behavior") != 0) { BlendJsonAddInt(o, a, "behavior", static_cast<int>(s.behavior)); }
+    if (p.count("source") != 0) { BlendJsonAddInt(o, a, "source", static_cast<int>(s.source)); }
+    if (p.count("texture_type") != 0) { BlendJsonAddInt(o, a, "texture_type", static_cast<int>(s.texture_type)); }
+    if (p.count("flags") != 0) { BlendJsonAddInt(o, a, "flags", static_cast<int>(s.flags)); }
+}
+static void BlendEmitFluidEffectorSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::FluidEffectorSettings &s) {
+    using Assimp::Blender::BlendJsonAddBool;
+    using Assimp::Blender::BlendJsonAddDouble;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddString;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddFloat3;
+    const auto &p = s.present;
+    if (p.count("numverts") != 0) { BlendJsonAddInt(o, a, "numverts", static_cast<int>(s.numverts)); }
+    if (p.count("surface_distance") != 0) { BlendJsonAddDouble(o, a, "surface_distance", s.surface_distance); }
+    if (p.count("flags") != 0) { BlendJsonAddInt(o, a, "flags", static_cast<int>(s.flags)); }
+    if (p.count("subframes") != 0) { BlendJsonAddInt(o, a, "subframes", static_cast<int>(s.subframes)); }
+    if (p.count("type") != 0) { BlendJsonAddInt(o, a, "type", static_cast<int>(s.type)); }
+    if (p.count("vel_multi") != 0) { BlendJsonAddDouble(o, a, "vel_multi", s.vel_multi); }
+    if (p.count("guide_mode") != 0) { BlendJsonAddInt(o, a, "guide_mode", static_cast<int>(s.guide_mode)); }
+}
+static void BlendEmitFluidsimSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::FluidsimSettings &s) {
+    using Assimp::Blender::BlendJsonAddBool;
+    using Assimp::Blender::BlendJsonAddDouble;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddString;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddFloat3;
+    const auto &p = s.present;
+    if (p.count("threads") != 0) { BlendJsonAddInt(o, a, "threads", static_cast<int>(s.threads)); }
+    if (p.count("type") != 0) { BlendJsonAddInt(o, a, "type", static_cast<int>(s.type)); }
+    if (p.count("show_advancedoptions") != 0) { BlendJsonAddInt(o, a, "show_advancedoptions", static_cast<int>(s.show_advancedoptions)); }
+    if (p.count("resolutionxyz") != 0) { BlendJsonAddInt(o, a, "resolutionxyz", static_cast<int>(s.resolutionxyz)); }
+    if (p.count("previewresxyz") != 0) { BlendJsonAddInt(o, a, "previewresxyz", static_cast<int>(s.previewresxyz)); }
+    if (p.count("realsize") != 0) { BlendJsonAddDouble(o, a, "realsize", s.realsize); }
+    if (p.count("guiDisplayMode") != 0) { BlendJsonAddInt(o, a, "guiDisplayMode", static_cast<int>(s.guiDisplayMode)); }
+    if (p.count("renderDisplayMode") != 0) { BlendJsonAddInt(o, a, "renderDisplayMode", static_cast<int>(s.renderDisplayMode)); }
+    if (p.count("viscosityValue") != 0) { BlendJsonAddDouble(o, a, "viscosityValue", s.viscosityValue); }
+    if (p.count("viscosityMode") != 0) { BlendJsonAddInt(o, a, "viscosityMode", static_cast<int>(s.viscosityMode)); }
+    if (p.count("viscosityExponent") != 0) { BlendJsonAddInt(o, a, "viscosityExponent", static_cast<int>(s.viscosityExponent)); }
+    if (p.count("grav") != 0) { BlendJsonAddFloat3(o, a, "grav", s.grav[0], s.grav[1], s.grav[2]); }
+    if (p.count("animStart") != 0) { BlendJsonAddDouble(o, a, "animStart", s.animStart); }
+    if (p.count("animEnd") != 0) { BlendJsonAddDouble(o, a, "animEnd", s.animEnd); }
+    if (p.count("bakeStart") != 0) { BlendJsonAddInt(o, a, "bakeStart", static_cast<int>(s.bakeStart)); }
+    if (p.count("bakeEnd") != 0) { BlendJsonAddInt(o, a, "bakeEnd", static_cast<int>(s.bakeEnd)); }
+    if (p.count("frameOffset") != 0) { BlendJsonAddInt(o, a, "frameOffset", static_cast<int>(s.frameOffset)); }
+    if (p.count("gstar") != 0) { BlendJsonAddDouble(o, a, "gstar", s.gstar); }
+    if (p.count("maxRefine") != 0) { BlendJsonAddInt(o, a, "maxRefine", static_cast<int>(s.maxRefine)); }
+    if (p.count("iniVelx") != 0) { BlendJsonAddDouble(o, a, "iniVelx", s.iniVelx); }
+    if (p.count("iniVely") != 0) { BlendJsonAddDouble(o, a, "iniVely", s.iniVely); }
+    if (p.count("iniVelz") != 0) { BlendJsonAddDouble(o, a, "iniVelz", s.iniVelz); }
+    if (p.count("surfdataPath") != 0 && s.surfdataPath[0] != '\0') { BlendJsonAddString(o, a, "surfdataPath", s.surfdataPath); }
+    if (p.count("bbStart") != 0) { BlendJsonAddFloat3(o, a, "bbStart", s.bbStart[0], s.bbStart[1], s.bbStart[2]); }
+    if (p.count("bbSize") != 0) { BlendJsonAddFloat3(o, a, "bbSize", s.bbSize[0], s.bbSize[1], s.bbSize[2]); }
+    if (p.count("typeFlags") != 0) { BlendJsonAddInt(o, a, "typeFlags", static_cast<int>(s.typeFlags)); }
+    if (p.count("domainNovecgen") != 0) { BlendJsonAddInt(o, a, "domainNovecgen", static_cast<int>(s.domainNovecgen)); }
+    if (p.count("volumeInitType") != 0) { BlendJsonAddInt(o, a, "volumeInitType", static_cast<int>(s.volumeInitType)); }
+    if (p.count("partSlipValue") != 0) { BlendJsonAddDouble(o, a, "partSlipValue", s.partSlipValue); }
+    if (p.count("generateTracers") != 0) { BlendJsonAddInt(o, a, "generateTracers", static_cast<int>(s.generateTracers)); }
+    if (p.count("generateParticles") != 0) { BlendJsonAddDouble(o, a, "generateParticles", s.generateParticles); }
+    if (p.count("surfaceSmoothing") != 0) { BlendJsonAddDouble(o, a, "surfaceSmoothing", s.surfaceSmoothing); }
+    if (p.count("surfaceSubdivs") != 0) { BlendJsonAddInt(o, a, "surfaceSubdivs", static_cast<int>(s.surfaceSubdivs)); }
+    if (p.count("flag") != 0) { BlendJsonAddInt(o, a, "flag", static_cast<int>(s.flag)); }
+    if (p.count("particleInfSize") != 0) { BlendJsonAddDouble(o, a, "particleInfSize", s.particleInfSize); }
+    if (p.count("particleInfAlpha") != 0) { BlendJsonAddDouble(o, a, "particleInfAlpha", s.particleInfAlpha); }
+    if (p.count("farFieldSize") != 0) { BlendJsonAddDouble(o, a, "farFieldSize", s.farFieldSize); }
+    if (p.count("totvert") != 0) { BlendJsonAddInt(o, a, "totvert", static_cast<int>(s.totvert)); }
+    if (p.count("cpsTimeStart") != 0) { BlendJsonAddDouble(o, a, "cpsTimeStart", s.cpsTimeStart); }
+    if (p.count("cpsTimeEnd") != 0) { BlendJsonAddDouble(o, a, "cpsTimeEnd", s.cpsTimeEnd); }
+    if (p.count("cpsQuality") != 0) { BlendJsonAddDouble(o, a, "cpsQuality", s.cpsQuality); }
+    if (p.count("attractforceStrength") != 0) { BlendJsonAddDouble(o, a, "attractforceStrength", s.attractforceStrength); }
+    if (p.count("attractforceRadius") != 0) { BlendJsonAddDouble(o, a, "attractforceRadius", s.attractforceRadius); }
+    if (p.count("velocityforceStrength") != 0) { BlendJsonAddDouble(o, a, "velocityforceStrength", s.velocityforceStrength); }
+    if (p.count("velocityforceRadius") != 0) { BlendJsonAddDouble(o, a, "velocityforceRadius", s.velocityforceRadius); }
+    if (p.count("lastgoodframe") != 0) { BlendJsonAddInt(o, a, "lastgoodframe", static_cast<int>(s.lastgoodframe)); }
+    if (p.count("animRate") != 0) { BlendJsonAddDouble(o, a, "animRate", s.animRate); }
+}
+static void BlendEmitUnitSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::UnitSettings &s) {
+    using Assimp::Blender::BlendJsonAddBool;
+    using Assimp::Blender::BlendJsonAddDouble;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddString;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddFloat3;
+    const auto &p = s.present;
+    if (p.count("scale_length") != 0) { BlendJsonAddDouble(o, a, "scale_length", s.scale_length); }
+    if (p.count("system") != 0) { BlendJsonAddInt(o, a, "system", static_cast<int>(s.system)); }
+    if (p.count("system_rotation") != 0) { BlendJsonAddInt(o, a, "system_rotation", static_cast<int>(s.system_rotation)); }
+    if (p.count("flag") != 0) { BlendJsonAddInt(o, a, "flag", static_cast<int>(s.flag)); }
+    if (p.count("length_unit") != 0) { BlendJsonAddInt(o, a, "length_unit", static_cast<int>(s.length_unit)); }
+    if (p.count("mass_unit") != 0) { BlendJsonAddInt(o, a, "mass_unit", static_cast<int>(s.mass_unit)); }
+    if (p.count("time_unit") != 0) { BlendJsonAddInt(o, a, "time_unit", static_cast<int>(s.time_unit)); }
+    if (p.count("temperature_unit") != 0) { BlendJsonAddInt(o, a, "temperature_unit", static_cast<int>(s.temperature_unit)); }
+}
+static void BlendEmitCameraDOFSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::CameraDOFSettings &s) {
+    using Assimp::Blender::BlendJsonAddBool;
+    using Assimp::Blender::BlendJsonAddDouble;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddString;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddFloat3;
+    const auto &p = s.present;
+    if (p.count("focus_subtarget") != 0 && s.focus_subtarget[0] != '\0') { BlendJsonAddString(o, a, "focus_subtarget", s.focus_subtarget); }
+    if (p.count("focus_distance") != 0) { BlendJsonAddDouble(o, a, "focus_distance", s.focus_distance); }
+    if (p.count("aperture_fstop") != 0) { BlendJsonAddDouble(o, a, "aperture_fstop", s.aperture_fstop); }
+    if (p.count("aperture_rotation") != 0) { BlendJsonAddDouble(o, a, "aperture_rotation", s.aperture_rotation); }
+    if (p.count("aperture_ratio") != 0) { BlendJsonAddDouble(o, a, "aperture_ratio", s.aperture_ratio); }
+    if (p.count("aperture_blades") != 0) { BlendJsonAddInt(o, a, "aperture_blades", static_cast<int>(s.aperture_blades)); }
+    if (p.count("flag") != 0) { BlendJsonAddInt(o, a, "flag", static_cast<int>(s.flag)); }
+}
+static void BlendEmitClothSimSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::ClothSimSettings &s) {
+    using Assimp::Blender::BlendJsonAddBool;
+    using Assimp::Blender::BlendJsonAddDouble;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddString;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddFloat3;
+    const auto &p = s.present;
+    if (p.count("mingoal") != 0) { BlendJsonAddDouble(o, a, "mingoal", s.mingoal); }
+    if (p.count("Cdis") != 0) { BlendJsonAddDouble(o, a, "Cdis", s.Cdis); }
+    if (p.count("Cvi") != 0) { BlendJsonAddDouble(o, a, "Cvi", s.Cvi); }
+    if (p.count("gravity") != 0) { BlendJsonAddFloat3(o, a, "gravity", s.gravity[0], s.gravity[1], s.gravity[2]); }
+    if (p.count("dt") != 0) { BlendJsonAddDouble(o, a, "dt", s.dt); }
+    if (p.count("mass") != 0) { BlendJsonAddDouble(o, a, "mass", s.mass); }
+    if (p.count("structural") != 0) { BlendJsonAddDouble(o, a, "structural", s.structural); }
+    if (p.count("shear") != 0) { BlendJsonAddDouble(o, a, "shear", s.shear); }
+    if (p.count("bending") != 0) { BlendJsonAddDouble(o, a, "bending", s.bending); }
+    if (p.count("max_bend") != 0) { BlendJsonAddDouble(o, a, "max_bend", s.max_bend); }
+    if (p.count("max_struct") != 0) { BlendJsonAddDouble(o, a, "max_struct", s.max_struct); }
+    if (p.count("max_shear") != 0) { BlendJsonAddDouble(o, a, "max_shear", s.max_shear); }
+    if (p.count("max_sewing") != 0) { BlendJsonAddDouble(o, a, "max_sewing", s.max_sewing); }
+    if (p.count("avg_spring_len") != 0) { BlendJsonAddDouble(o, a, "avg_spring_len", s.avg_spring_len); }
+    if (p.count("timescale") != 0) { BlendJsonAddDouble(o, a, "timescale", s.timescale); }
+    if (p.count("time_scale") != 0) { BlendJsonAddDouble(o, a, "time_scale", s.time_scale); }
+    if (p.count("maxgoal") != 0) { BlendJsonAddDouble(o, a, "maxgoal", s.maxgoal); }
+    if (p.count("eff_force_scale") != 0) { BlendJsonAddDouble(o, a, "eff_force_scale", s.eff_force_scale); }
+    if (p.count("eff_wind_scale") != 0) { BlendJsonAddDouble(o, a, "eff_wind_scale", s.eff_wind_scale); }
+    if (p.count("sim_time_old") != 0) { BlendJsonAddDouble(o, a, "sim_time_old", s.sim_time_old); }
+    if (p.count("defgoal") != 0) { BlendJsonAddDouble(o, a, "defgoal", s.defgoal); }
+    if (p.count("goalspring") != 0) { BlendJsonAddDouble(o, a, "goalspring", s.goalspring); }
+    if (p.count("goalfrict") != 0) { BlendJsonAddDouble(o, a, "goalfrict", s.goalfrict); }
+    if (p.count("velocity_smooth") != 0) { BlendJsonAddDouble(o, a, "velocity_smooth", s.velocity_smooth); }
+    if (p.count("density_target") != 0) { BlendJsonAddDouble(o, a, "density_target", s.density_target); }
+    if (p.count("density_strength") != 0) { BlendJsonAddDouble(o, a, "density_strength", s.density_strength); }
+    if (p.count("collider_friction") != 0) { BlendJsonAddDouble(o, a, "collider_friction", s.collider_friction); }
+    if (p.count("vel_damping") != 0) { BlendJsonAddDouble(o, a, "vel_damping", s.vel_damping); }
+    if (p.count("shrink_min") != 0) { BlendJsonAddDouble(o, a, "shrink_min", s.shrink_min); }
+    if (p.count("shrink_max") != 0) { BlendJsonAddDouble(o, a, "shrink_max", s.shrink_max); }
+    if (p.count("uniform_pressure_force") != 0) { BlendJsonAddDouble(o, a, "uniform_pressure_force", s.uniform_pressure_force); }
+    if (p.count("target_volume") != 0) { BlendJsonAddDouble(o, a, "target_volume", s.target_volume); }
+    if (p.count("pressure_factor") != 0) { BlendJsonAddDouble(o, a, "pressure_factor", s.pressure_factor); }
+    if (p.count("fluid_density") != 0) { BlendJsonAddDouble(o, a, "fluid_density", s.fluid_density); }
+    if (p.count("vgroup_pressure") != 0) { BlendJsonAddInt(o, a, "vgroup_pressure", static_cast<int>(s.vgroup_pressure)); }
+    if (p.count("bending_damping") != 0) { BlendJsonAddDouble(o, a, "bending_damping", s.bending_damping); }
+    if (p.count("voxel_cell_size") != 0) { BlendJsonAddDouble(o, a, "voxel_cell_size", s.voxel_cell_size); }
+    if (p.count("stepsPerFrame") != 0) { BlendJsonAddInt(o, a, "stepsPerFrame", static_cast<int>(s.stepsPerFrame)); }
+    if (p.count("flags") != 0) { BlendJsonAddInt(o, a, "flags", static_cast<int>(s.flags)); }
+    if (p.count("preroll") != 0) { BlendJsonAddInt(o, a, "preroll", static_cast<int>(s.preroll)); }
+    if (p.count("maxspringlen") != 0) { BlendJsonAddInt(o, a, "maxspringlen", static_cast<int>(s.maxspringlen)); }
+    if (p.count("solver_type") != 0) { BlendJsonAddInt(o, a, "solver_type", static_cast<int>(s.solver_type)); }
+    if (p.count("vgroup_bend") != 0) { BlendJsonAddInt(o, a, "vgroup_bend", static_cast<int>(s.vgroup_bend)); }
+    if (p.count("vgroup_mass") != 0) { BlendJsonAddInt(o, a, "vgroup_mass", static_cast<int>(s.vgroup_mass)); }
+    if (p.count("vgroup_struct") != 0) { BlendJsonAddInt(o, a, "vgroup_struct", static_cast<int>(s.vgroup_struct)); }
+    if (p.count("vgroup_shrink") != 0) { BlendJsonAddInt(o, a, "vgroup_shrink", static_cast<int>(s.vgroup_shrink)); }
+    if (p.count("shapekey_rest") != 0) { BlendJsonAddInt(o, a, "shapekey_rest", static_cast<int>(s.shapekey_rest)); }
+    if (p.count("presets") != 0) { BlendJsonAddInt(o, a, "presets", static_cast<int>(s.presets)); }
+    if (p.count("reset") != 0) { BlendJsonAddInt(o, a, "reset", static_cast<int>(s.reset)); }
+    if (p.count("bending_model") != 0) { BlendJsonAddInt(o, a, "bending_model", static_cast<int>(s.bending_model)); }
+    if (p.count("vgroup_shear") != 0) { BlendJsonAddInt(o, a, "vgroup_shear", static_cast<int>(s.vgroup_shear)); }
+    if (p.count("tension") != 0) { BlendJsonAddDouble(o, a, "tension", s.tension); }
+    if (p.count("compression") != 0) { BlendJsonAddDouble(o, a, "compression", s.compression); }
+    if (p.count("max_tension") != 0) { BlendJsonAddDouble(o, a, "max_tension", s.max_tension); }
+    if (p.count("max_compression") != 0) { BlendJsonAddDouble(o, a, "max_compression", s.max_compression); }
+    if (p.count("tension_damp") != 0) { BlendJsonAddDouble(o, a, "tension_damp", s.tension_damp); }
+    if (p.count("compression_damp") != 0) { BlendJsonAddDouble(o, a, "compression_damp", s.compression_damp); }
+    if (p.count("shear_damp") != 0) { BlendJsonAddDouble(o, a, "shear_damp", s.shear_damp); }
+    if (p.count("internal_spring_max_length") != 0) { BlendJsonAddDouble(o, a, "internal_spring_max_length", s.internal_spring_max_length); }
+    if (p.count("internal_spring_max_diversion") != 0) { BlendJsonAddDouble(o, a, "internal_spring_max_diversion", s.internal_spring_max_diversion); }
+    if (p.count("vgroup_intern") != 0) { BlendJsonAddInt(o, a, "vgroup_intern", static_cast<int>(s.vgroup_intern)); }
+    if (p.count("internal_tension") != 0) { BlendJsonAddDouble(o, a, "internal_tension", s.internal_tension); }
+    if (p.count("internal_compression") != 0) { BlendJsonAddDouble(o, a, "internal_compression", s.internal_compression); }
+    if (p.count("max_internal_tension") != 0) { BlendJsonAddDouble(o, a, "max_internal_tension", s.max_internal_tension); }
+    if (p.count("max_internal_compression") != 0) { BlendJsonAddDouble(o, a, "max_internal_compression", s.max_internal_compression); }
+}
+static void BlendEmitClothCollSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::ClothCollSettings &s) {
+    using Assimp::Blender::BlendJsonAddBool;
+    using Assimp::Blender::BlendJsonAddDouble;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddString;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddFloat3;
+    const auto &p = s.present;
+    if (p.count("epsilon") != 0) { BlendJsonAddDouble(o, a, "epsilon", s.epsilon); }
+    if (p.count("self_friction") != 0) { BlendJsonAddDouble(o, a, "self_friction", s.self_friction); }
+    if (p.count("friction") != 0) { BlendJsonAddDouble(o, a, "friction", s.friction); }
+    if (p.count("damping") != 0) { BlendJsonAddDouble(o, a, "damping", s.damping); }
+    if (p.count("selfepsilon") != 0) { BlendJsonAddDouble(o, a, "selfepsilon", s.selfepsilon); }
+    if (p.count("repel_force") != 0) { BlendJsonAddDouble(o, a, "repel_force", s.repel_force); }
+    if (p.count("distance_repel") != 0) { BlendJsonAddDouble(o, a, "distance_repel", s.distance_repel); }
+    if (p.count("flags") != 0) { BlendJsonAddInt(o, a, "flags", static_cast<int>(s.flags)); }
+    if (p.count("self_loop_count") != 0) { BlendJsonAddInt(o, a, "self_loop_count", static_cast<int>(s.self_loop_count)); }
+    if (p.count("loop_count") != 0) { BlendJsonAddInt(o, a, "loop_count", static_cast<int>(s.loop_count)); }
+    if (p.count("vgroup_selfcol") != 0) { BlendJsonAddInt(o, a, "vgroup_selfcol", static_cast<int>(s.vgroup_selfcol)); }
+    if (p.count("vgroup_objcol") != 0) { BlendJsonAddInt(o, a, "vgroup_objcol", static_cast<int>(s.vgroup_objcol)); }
+    if (p.count("clamp") != 0) { BlendJsonAddDouble(o, a, "clamp", s.clamp); }
+    if (p.count("self_clamp") != 0) { BlendJsonAddDouble(o, a, "self_clamp", s.self_clamp); }
 }
 
 static void BlendEmitClothModifierPresence(rapidjson::Value &settings, rapidjson::Document::AllocatorType &a,
@@ -9824,6 +10320,21 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                     BlendJsonMergeObject(settings, pa, eng);
                 }
             }
+            // 0al70: SPHFluidSettings / BoidSettings when DNA pointers resolve.
+            if (p.fluid) {
+                rapidjson::Value sph(rapidjson::kObjectType);
+                BlendEmitSPHFluidSettings(sph, pa, *p.fluid);
+                if (!sph.ObjectEmpty()) {
+                    BlendJsonAddMember(settings, pa, "sphFluid", std::move(sph));
+                }
+            }
+            if (p.boids) {
+                rapidjson::Value boid(rapidjson::kObjectType);
+                BlendEmitBoidSettings(boid, pa, *p.boids);
+                if (!boid.ObjectEmpty()) {
+                    BlendJsonAddMember(settings, pa, "boids", std::move(boid));
+                }
+            }
             // 0al5: Child-Distribution DNA factors (Host expands after parents; no invent).
             if (p.hasChildtype) {
                 BlendJsonAddInt(settings, pa, "childtype", static_cast<int>(p.childtype));
@@ -11096,67 +11607,82 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
             }
             BlendJsonAddString(settings, na, "fluid_role", role);
             if (fluid->domain) {
-                if (fluid->domain->type == FluidDomainSettings::Domain_Gas) {
-                    BlendJsonAddString(settings, na, "domain_type", "gas");
-                } else if (fluid->domain->type == FluidDomainSettings::Domain_Liquid) {
-                    BlendJsonAddString(settings, na, "domain_type", "liquid");
+                const FluidDomainSettings &dom = *fluid->domain;
+                // Keep Host aliases (domain_type / cache / adaptive / openvdb kinds).
+                if (dom.present.count("type") != 0) {
+                    if (dom.type == FluidDomainSettings::Domain_Gas) {
+                        BlendJsonAddString(settings, na, "domain_type", "gas");
+                    } else if (dom.type == FluidDomainSettings::Domain_Liquid) {
+                        BlendJsonAddString(settings, na, "domain_type", "liquid");
+                    }
                 }
-                {
+                if (dom.present.count("cache_directory") != 0 || dom.present.count("cache_frame_start") != 0 ||
+                        dom.present.count("cache_frame_end") != 0 || dom.present.count("cache_type") != 0 ||
+                        dom.present.count("cache_data_format") != 0) {
                     rapidjson::Value cache(rapidjson::kObjectType);
-                    BlendJsonAddString(cache, na, "directory", fluid->domain->cache_directory);
-                    BlendJsonAddBool(cache, na, "directoryBlendRelative",
-                            fluid->domain->cache_directory[0] == '/' && fluid->domain->cache_directory[1] == '/');
-                    BlendJsonAddInt(cache, na, "data_format", static_cast<int>(fluid->domain->cache_data_format));
-                    BlendJsonAddInt(cache, na, "frame_start", fluid->domain->cache_frame_start);
-                    BlendJsonAddInt(cache, na, "frame_end", fluid->domain->cache_frame_end);
-                    BlendJsonAddInt(cache, na, "type", fluid->domain->cache_type);
+                    if (dom.present.count("cache_directory") != 0) {
+                        BlendJsonAddString(cache, na, "directory", dom.cache_directory);
+                        BlendJsonAddBool(cache, na, "directoryBlendRelative",
+                                dom.cache_directory[0] == '/' && dom.cache_directory[1] == '/');
+                    }
+                    if (dom.present.count("cache_data_format") != 0) {
+                        BlendJsonAddInt(cache, na, "data_format", static_cast<int>(dom.cache_data_format));
+                    }
+                    if (dom.present.count("cache_frame_start") != 0) {
+                        BlendJsonAddInt(cache, na, "frame_start", dom.cache_frame_start);
+                    }
+                    if (dom.present.count("cache_frame_end") != 0) {
+                        BlendJsonAddInt(cache, na, "frame_end", dom.cache_frame_end);
+                    }
+                    if (dom.present.count("cache_type") != 0) {
+                        BlendJsonAddInt(cache, na, "type", dom.cache_type);
+                    }
                     BlendJsonAddMember(settings, na, "cache", std::move(cache));
                 }
-                const FluidDomainSettings &dom = *fluid->domain;
-                if (dom.hasMaxres) {
+                if (dom.present.count("maxres") != 0) {
                     BlendJsonAddInt(settings, na, "maxres", dom.maxres);
                 }
-                if (dom.hasRes) {
+                if (dom.present.count("res") != 0) {
                     rapidjson::Value res(rapidjson::kArrayType);
                     res.PushBack(dom.res[0], na);
                     res.PushBack(dom.res[1], na);
                     res.PushBack(dom.res[2], na);
                     BlendJsonAddMember(settings, na, "res", std::move(res));
                 }
-                if (dom.hasBaseRes) {
+                if (dom.present.count("base_res") != 0) {
                     rapidjson::Value baseRes(rapidjson::kArrayType);
                     baseRes.PushBack(dom.base_res[0], na);
                     baseRes.PushBack(dom.base_res[1], na);
                     baseRes.PushBack(dom.base_res[2], na);
                     BlendJsonAddMember(settings, na, "base_res", std::move(baseRes));
                 }
-                if (dom.hasAdaptMargin || dom.hasAdaptRes || dom.hasAdaptThreshold) {
+                if (dom.present.count("adapt_margin") != 0 || dom.present.count("adapt_res") != 0 ||
+                        dom.present.count("adapt_threshold") != 0) {
                     rapidjson::Value adaptive(rapidjson::kObjectType);
-                    if (dom.hasAdaptMargin) {
+                    if (dom.present.count("adapt_margin") != 0) {
                         BlendJsonAddInt(adaptive, na, "margin", dom.adapt_margin);
                     }
-                    if (dom.hasAdaptRes) {
+                    if (dom.present.count("adapt_res") != 0) {
                         BlendJsonAddInt(adaptive, na, "res", dom.adapt_res);
                     }
-                    if (dom.hasAdaptThreshold) {
+                    if (dom.present.count("adapt_threshold") != 0) {
                         BlendJsonAddDouble(adaptive, na, "threshold", dom.adapt_threshold);
                     }
                     BlendJsonAddMember(settings, na, "adaptive", std::move(adaptive));
                 }
-                if (dom.hasFlags) {
-                    // FLUID_DOMAIN_USE_ADAPTIVE_DOMAIN = (1 << 7) in blender DNA.
+                if (dom.present.count("flags") != 0) {
                     BlendJsonAddInt(settings, na, "flags", dom.flags);
                     if ((dom.flags & (1 << 7)) != 0) {
                         BlendJsonAddBool(settings, na, "use_adaptive_domain", true);
                     }
                 }
-                if (dom.hasCacheDataFormat) {
+                if (dom.present.count("cache_data_format") != 0) {
                     BlendJsonAddInt(settings, na, "cache_data_format", dom.cache_data_format);
                     if (dom.cache_data_format == FluidDomainSettings::File_OpenVdb) {
                         BlendJsonAddString(settings, na, "cache_data_format_kind", "openvdb");
                     }
                 }
-                if (dom.hasOpenvdbDataDepth) {
+                if (dom.present.count("openvdb_data_depth") != 0) {
                     BlendJsonAddInt(settings, na, "openvdb_data_depth", dom.openvdb_data_depth);
                     const char *depthKind = nullptr;
                     switch (dom.openvdb_data_depth) {
@@ -11169,35 +11695,36 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                         BlendJsonAddString(settings, na, "openvdb_data_depth_kind", depthKind);
                     }
                 }
+                // 0al70: full DNA FluidDomainSettings Presence under settings.domain.
+                {
+                    rapidjson::Value domain(rapidjson::kObjectType);
+                    BlendEmitFluidDomainSettings(domain, na, dom);
+                    if (!domain.ObjectEmpty()) {
+                        BlendJsonAddMember(settings, na, "domain", std::move(domain));
+                    }
+                }
             }
             if (fluid->flow) {
                 const char *flowType = nullptr;
-                switch (fluid->flow->type) {
-                case FluidFlowSettings::Flow_Smoke: flowType = "smoke"; break;
-                case FluidFlowSettings::Flow_Fire: flowType = "fire"; break;
-                case FluidFlowSettings::Flow_SmokeFire: flowType = "smoke_fire"; break;
-                case FluidFlowSettings::Flow_Liquid: flowType = "liquid"; break;
-                default: break;
+                if (fluid->flow->present.count("type") != 0) {
+                    switch (fluid->flow->type) {
+                    case FluidFlowSettings::Flow_Smoke: flowType = "smoke"; break;
+                    case FluidFlowSettings::Flow_Fire: flowType = "fire"; break;
+                    case FluidFlowSettings::Flow_SmokeFire: flowType = "smoke_fire"; break;
+                    case FluidFlowSettings::Flow_Liquid: flowType = "liquid"; break;
+                    default: break;
+                    }
                 }
                 rapidjson::Value flow(rapidjson::kObjectType);
-                BlendJsonAddInt(flow, na, "type", fluid->flow->type);
+                BlendEmitFluidFlowSettings(flow, na, *fluid->flow);
                 if (flowType != nullptr) {
                     BlendJsonAddString(flow, na, "flow_type", flowType);
                 }
-                BlendJsonAddInt(flow, na, "behavior", fluid->flow->behavior);
-                BlendJsonAddDouble(flow, na, "density", fluid->flow->density);
-                BlendJsonAddDouble(flow, na, "fuel_amount", fluid->flow->fuel_amount);
-                BlendJsonAddDouble(flow, na, "temperature", fluid->flow->temperature);
                 BlendJsonAddMember(settings, na, "flow", std::move(flow));
             }
             if (fluid->effector) {
                 rapidjson::Value effector(rapidjson::kObjectType);
-                BlendJsonAddInt(effector, na, "type", fluid->effector->type);
-                BlendJsonAddDouble(effector, na, "surface_distance", fluid->effector->surface_distance);
-                BlendJsonAddInt(effector, na, "flags", fluid->effector->flags);
-                BlendJsonAddInt(effector, na, "subframes", fluid->effector->subframes);
-                BlendJsonAddDouble(effector, na, "vel_multi", fluid->effector->vel_multi);
-                BlendJsonAddInt(effector, na, "guide_mode", fluid->effector->guide_mode);
+                BlendEmitFluidEffectorSettings(effector, na, *fluid->effector);
                 BlendJsonAddMember(settings, na, "effector", std::move(effector));
             }
         }
@@ -11248,28 +11775,64 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                 if (fss.type & FluidsimSettings::Type_Domain) {
                     BlendJsonAddString(settings, na, "domain_type", "liquid");
                 }
-                BlendJsonAddInt(settings, na, "resolutionxyz", fss.resolutionxyz);
-                BlendJsonAddInt(settings, na, "previewresxyz", fss.previewresxyz);
-                BlendJsonAddDouble(settings, na, "realsize", fss.realsize);
-                BlendJsonAddDouble(settings, na, "viscosityValue", fss.viscosityValue);
-                BlendJsonAddDouble(settings, na, "animStart", fss.animStart);
-                BlendJsonAddDouble(settings, na, "animEnd", fss.animEnd);
-                BlendJsonAddInt(settings, na, "bakeStart", fss.bakeStart);
-                BlendJsonAddInt(settings, na, "bakeEnd", fss.bakeEnd);
-                BlendJsonAddInt(settings, na, "frameOffset", fss.frameOffset);
-                BlendJsonAddInt(settings, na, "flag", fss.flag);
-                BlendJsonAddInt(settings, na, "typeFlags", fss.typeFlags);
-                if (fss.iniVelx != 0.f || fss.iniVely != 0.f || fss.iniVelz != 0.f) {
+                // Keep prior Host aliases when Present.
+                if (fss.present.count("resolutionxyz") != 0) {
+                    BlendJsonAddInt(settings, na, "resolutionxyz", fss.resolutionxyz);
+                }
+                if (fss.present.count("previewresxyz") != 0) {
+                    BlendJsonAddInt(settings, na, "previewresxyz", fss.previewresxyz);
+                }
+                if (fss.present.count("realsize") != 0) {
+                    BlendJsonAddDouble(settings, na, "realsize", fss.realsize);
+                }
+                if (fss.present.count("viscosityValue") != 0) {
+                    BlendJsonAddDouble(settings, na, "viscosityValue", fss.viscosityValue);
+                }
+                if (fss.present.count("animStart") != 0) {
+                    BlendJsonAddDouble(settings, na, "animStart", fss.animStart);
+                }
+                if (fss.present.count("animEnd") != 0) {
+                    BlendJsonAddDouble(settings, na, "animEnd", fss.animEnd);
+                }
+                if (fss.present.count("bakeStart") != 0) {
+                    BlendJsonAddInt(settings, na, "bakeStart", fss.bakeStart);
+                }
+                if (fss.present.count("bakeEnd") != 0) {
+                    BlendJsonAddInt(settings, na, "bakeEnd", fss.bakeEnd);
+                }
+                if (fss.present.count("frameOffset") != 0) {
+                    BlendJsonAddInt(settings, na, "frameOffset", fss.frameOffset);
+                }
+                if (fss.present.count("flag") != 0) {
+                    BlendJsonAddInt(settings, na, "flag", fss.flag);
+                }
+                if (fss.present.count("typeFlags") != 0) {
+                    BlendJsonAddInt(settings, na, "typeFlags", fss.typeFlags);
+                }
+                if (fss.present.count("iniVelx") != 0 || fss.present.count("iniVely") != 0 ||
+                        fss.present.count("iniVelz") != 0) {
                     BlendJsonAddFloat3(settings, na, "iniVel", fss.iniVelx, fss.iniVely, fss.iniVelz);
                 }
-                if (fss.surfdataPath[0] != '\0') {
+                if (fss.present.count("surfdataPath") != 0 && fss.surfdataPath[0] != '\0') {
                     rapidjson::Value cache(rapidjson::kObjectType);
                     BlendJsonAddString(cache, na, "directory", fss.surfdataPath);
-                    BlendJsonAddInt(cache, na, "frame_start", fss.bakeStart);
-                    BlendJsonAddInt(cache, na, "frame_end", fss.bakeEnd);
+                    if (fss.present.count("bakeStart") != 0) {
+                        BlendJsonAddInt(cache, na, "frame_start", fss.bakeStart);
+                    }
+                    if (fss.present.count("bakeEnd") != 0) {
+                        BlendJsonAddInt(cache, na, "frame_end", fss.bakeEnd);
+                    }
                     BlendJsonAddMember(settings, na, "cache", std::move(cache));
                     if (fss.surfdataPath[0] == '/' && fss.surfdataPath[1] == '/') {
                         BlendJsonAddBool(settings, na, "cachePathBlendRelative", true);
+                    }
+                }
+                // 0al70: full FluidsimSettings DNA Presence.
+                {
+                    rapidjson::Value full(rapidjson::kObjectType);
+                    BlendEmitFluidsimSettings(full, na, fss);
+                    if (!full.ObjectEmpty()) {
+                        BlendJsonAddMember(settings, na, "fluidsim", std::move(full));
                     }
                 }
             } else {
@@ -11409,6 +11972,20 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                     ui = "canvas";
                 }
                 BlendJsonAddString(settings, na, "ui_type", ui);
+            }
+            if (dp->canvas) {
+                rapidjson::Value canvas(rapidjson::kObjectType);
+                BlendEmitDynamicPaintCanvasSettings(canvas, na, *dp->canvas);
+                if (!canvas.ObjectEmpty()) {
+                    BlendJsonAddMember(settings, na, "canvas", std::move(canvas));
+                }
+            }
+            if (dp->brush) {
+                rapidjson::Value brush(rapidjson::kObjectType);
+                BlendEmitDynamicPaintBrushSettings(brush, na, *dp->brush);
+                if (!brush.ObjectEmpty()) {
+                    BlendJsonAddMember(settings, na, "brush", std::move(brush));
+                }
             }
         }
         if (dat.type == ModifierData::eModifierType_Solidify &&
@@ -14064,8 +14641,16 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         }
         BlendJsonAddInt(source, sa, "formatVersion", file.file_format_version);
         BlendJsonAddInt(source, sa, "blenderFileVersion", file.blender_file_version);
-        if (in.unit.hasScaleLength) {
+        if (in.unit.present.count("scale_length") != 0) {
             BlendJsonAddDouble(source, sa, "metersPerUnit", in.unit.scale_length);
+        }
+        // 0al70: full UnitSettings Presence under source.unit.
+        if (!in.unit.present.empty()) {
+            rapidjson::Value unit(rapidjson::kObjectType);
+            BlendEmitUnitSettings(unit, sa, in.unit);
+            if (!unit.ObjectEmpty()) {
+                BlendJsonAddMember(source, sa, "unit", std::move(unit));
+            }
         }
         if (haveFps) {
             BlendJsonAddDouble(source, sa, "timeCodesPerSecond", fps);
@@ -14152,6 +14737,35 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
             if (!vs.ObjectEmpty()) {
                 rapidjson::Value k("view_settings", sa);
                 blendScene.AddMember(k, vs, sa);
+            }
+        }
+        // 0al70: Scene PhysicsSettings + ColorManaged display/colorspace Presence.
+        if (in.hasPhysicsSettings) {
+            rapidjson::Value ps(rapidjson::kObjectType);
+            BlendEmitPhysicsSettings(ps, sa, in.physics_settings);
+            if (!ps.ObjectEmpty()) {
+                BlendJsonAddMember(blendScene, sa, "physics_settings", std::move(ps));
+            }
+        }
+        if (in.hasDisplaySettings) {
+            rapidjson::Value ds(rapidjson::kObjectType);
+            BlendEmitColorManagedDisplaySettings(ds, sa, in.display_settings);
+            if (!ds.ObjectEmpty()) {
+                BlendJsonAddMember(blendScene, sa, "display_settings", std::move(ds));
+            }
+        }
+        if (in.hasSequencerColorspaceSettings) {
+            rapidjson::Value cs(rapidjson::kObjectType);
+            BlendEmitColorManagedColorspaceSettings(cs, sa, in.sequencer_colorspace_settings);
+            if (!cs.ObjectEmpty()) {
+                BlendJsonAddMember(blendScene, sa, "sequencer_colorspace_settings", std::move(cs));
+            }
+        }
+        if (in.hasLinearColorspaceSettings) {
+            rapidjson::Value cs(rapidjson::kObjectType);
+            BlendEmitColorManagedColorspaceSettings(cs, sa, in.linear_colorspace_settings);
+            if (!cs.ObjectEmpty()) {
+                BlendJsonAddMember(blendScene, sa, "linear_colorspace_settings", std::move(cs));
             }
         }
         if (in.hasLay) {
@@ -15825,25 +16439,28 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
     bool hasBlades = false;
     const char *dofSource = nullptr;
 
-    if (cam->dof.focus_object || (cam->dof.flag & CameraDOFSettings::Flag_Enabled) ||
-            cam->dof.focus_distance > 0.f || cam->dof.aperture_fstop > 0.f) {
+    // 0al70: DOF Presence from DNA present-set (no invent from >0 defaults alone).
+    if (cam->dof.focus_object || cam->dof.present.count("flag") != 0 ||
+            cam->dof.present.count("focus_distance") != 0 || cam->dof.present.count("aperture_fstop") != 0 ||
+            cam->dof.present.count("aperture_blades") != 0 || cam->dof.present.count("aperture_ratio") != 0 ||
+            cam->dof.present.count("aperture_rotation") != 0 || cam->dof.present.count("focus_subtarget") != 0) {
         dofSource = "Camera.dof";
-        if (cam->dof.flag & CameraDOFSettings::Flag_Enabled) {
+        if (cam->dof.present.count("flag") != 0 && (cam->dof.flag & CameraDOFSettings::Flag_Enabled)) {
             dofEnabled = true;
         }
         if (cam->dof.focus_object) {
             focusObj = cam->dof.focus_object.get();
             dofEnabled = true;
         }
-        if (cam->dof.focus_distance > 0.f) {
+        if (cam->dof.present.count("focus_distance") != 0) {
             focusDistance = cam->dof.focus_distance;
             hasFocusDistance = true;
         }
-        if (cam->dof.aperture_fstop > 0.f) {
+        if (cam->dof.present.count("aperture_fstop") != 0) {
             apertureFstop = cam->dof.aperture_fstop;
             hasFstop = true;
         }
-        if (cam->dof.aperture_blades > 0) {
+        if (cam->dof.present.count("aperture_blades") != 0) {
             apertureBlades = cam->dof.aperture_blades;
             hasBlades = true;
         }
@@ -15939,11 +16556,32 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
         if (hasBlades) {
             BlendJsonAddInt(dof, a, "apertureBlades", apertureBlades);
         }
+        // 0al70: remaining CameraDOFSettings DNA under dna{} (aperture_ratio/rotation/focus_subtarget…).
+        {
+            rapidjson::Value dna(rapidjson::kObjectType);
+            BlendEmitCameraDOFSettings(dna, a, cam->dof);
+            if (!dna.ObjectEmpty()) {
+                BlendJsonAddMember(dof, a, "dna", std::move(dna));
+            }
+        }
         {
             rapidjson::Value k("BLEND_camera_dof", a);
             patch.AddMember(k, dof, a);
         }
         BlendJsonMergeExtraMap(conv_data.cameraSidecarExtras, out->mName.C_Str(), patch);
+    }
+    // 0al70: CameraStereoSettings Presence.
+    if (cam->hasStereo && !cam->stereo.present.empty()) {
+        rapidjson::Document patch;
+        patch.SetObject();
+        auto &a = patch.GetAllocator();
+        rapidjson::Value stereo(rapidjson::kObjectType);
+        BlendEmitCameraStereoSettings(stereo, a, cam->stereo);
+        if (!stereo.ObjectEmpty()) {
+            rapidjson::Value k("BLEND_camera_stereo", a);
+            patch.AddMember(k, stereo, a);
+            BlendJsonMergeExtraMap(conv_data.cameraSidecarExtras, out->mName.C_Str(), patch);
+        }
     }
     // Camera.cycles / cycles_custom IDProps (e.g. aperture_size on pre-DNA DOF).
     BlendMergeEngineIdPropsOntoExtras(conv_data.cameraSidecarExtras, out->mName.C_Str(), cam->id.properties.get());

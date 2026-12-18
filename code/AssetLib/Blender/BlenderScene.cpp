@@ -1451,76 +1451,219 @@ template <>
 void Structure::Convert<FluidDomainSettings>(
         FluidDomainSettings &dest,
         const FileDatabase &db) const {
-    ReadField<ErrorPolicy_Igno>(dest.type, "type", db);
-    ReadField<ErrorPolicy_Igno>(dest.cache_frame_start, "cache_frame_start", db);
-    ReadField<ErrorPolicy_Igno>(dest.cache_frame_end, "cache_frame_end", db);
-    ReadField<ErrorPolicy_Igno>(dest.cache_type, "cache_type", db);
-    ReadFieldArray<ErrorPolicy_Igno>(dest.cache_directory, "cache_directory", db);
-    dest.hasMaxres = (Get("maxres") != nullptr);
-    if (dest.hasMaxres) {
-        ReadField<ErrorPolicy_Igno>(dest.maxres, "maxres", db);
+    dest.present.clear();
+    BLEND_OPT_ARR(dest, p0);
+    BLEND_OPT_ARR(dest, p1);
+    BLEND_OPT_ARR(dest, dp0);
+    BLEND_OPT_ARR(dest, cell_size);
+    BLEND_OPT_ARR(dest, global_size);
+    BLEND_OPT_ARR(dest, prev_loc);
+    BLEND_OPT_ARR(dest, shift);
+    BLEND_OPT_ARR(dest, shift_f);
+    BLEND_OPT_ARR(dest, obj_shift_f);
+    if (Get("imat") != nullptr) {
+        ReadFieldArray2<ErrorPolicy_Igno>(dest.imat, "imat", db);
+        dest.present.insert("imat");
     }
-    dest.hasAdaptMargin = (Get("adapt_margin") != nullptr);
-    if (dest.hasAdaptMargin) {
-        ReadField<ErrorPolicy_Igno>(dest.adapt_margin, "adapt_margin", db);
+    if (Get("obmat") != nullptr) {
+        ReadFieldArray2<ErrorPolicy_Igno>(dest.obmat, "obmat", db);
+        dest.present.insert("obmat");
     }
-    dest.hasAdaptRes = (Get("adapt_res") != nullptr);
-    if (dest.hasAdaptRes) {
-        ReadField<ErrorPolicy_Igno>(dest.adapt_res, "adapt_res", db);
+    if (Get("fluidmat") != nullptr) {
+        ReadFieldArray2<ErrorPolicy_Igno>(dest.fluidmat, "fluidmat", db);
+        dest.present.insert("fluidmat");
     }
-    dest.hasAdaptThreshold = (Get("adapt_threshold") != nullptr);
-    if (dest.hasAdaptThreshold) {
-        ReadField<ErrorPolicy_Igno>(dest.adapt_threshold, "adapt_threshold", db);
+    if (Get("fluidmat_wt") != nullptr) {
+        ReadFieldArray2<ErrorPolicy_Igno>(dest.fluidmat_wt, "fluidmat_wt", db);
+        dest.present.insert("fluidmat_wt");
     }
-    dest.hasRes = (Get("res") != nullptr);
-    if (dest.hasRes) {
-        ReadFieldArray<ErrorPolicy_Igno>(dest.res, "res", db);
-    }
-    dest.hasBaseRes = (Get("base_res") != nullptr);
-    if (dest.hasBaseRes) {
-        ReadFieldArray<ErrorPolicy_Igno>(dest.base_res, "base_res", db);
-    }
-    dest.hasFlags = (Get("flags") != nullptr);
-    if (dest.hasFlags) {
-        ReadField<ErrorPolicy_Igno>(dest.flags, "flags", db);
-    }
-    dest.hasCacheDataFormat = (Get("cache_data_format") != nullptr);
-    if (dest.hasCacheDataFormat) {
-        ReadField<ErrorPolicy_Igno>(dest.cache_data_format, "cache_data_format", db);
-    }
-    dest.hasOpenvdbDataDepth = (Get("openvdb_data_depth") != nullptr);
-    if (dest.hasOpenvdbDataDepth) {
-        ReadField<ErrorPolicy_Igno>(dest.openvdb_data_depth, "openvdb_data_depth", db);
-    }
+    BLEND_OPT_ARR(dest, base_res);
+    BLEND_OPT_ARR(dest, res_min);
+    BLEND_OPT_ARR(dest, res_max);
+    BLEND_OPT_ARR(dest, res);
+    BLEND_OPT(dest, total_cells);
+    BLEND_OPT(dest, dx);
+    BLEND_OPT(dest, scale);
+    BLEND_OPT(dest, boundary_width);
+    BLEND_OPT_ARR(dest, gravity_final);
+    BLEND_OPT(dest, adapt_margin);
+    BLEND_OPT(dest, adapt_res);
+    BLEND_OPT(dest, adapt_threshold);
+    BLEND_OPT(dest, maxres);
+    BLEND_OPT(dest, solver_res);
+    BLEND_OPT(dest, border_collisions);
+    BLEND_OPT(dest, flags);
+    BLEND_OPT_ARR(dest, gravity);
+    BLEND_OPT(dest, active_fields);
+    BLEND_OPT(dest, type);
+    BLEND_OPT(dest, alpha);
+    BLEND_OPT(dest, beta);
+    BLEND_OPT(dest, diss_speed);
+    BLEND_OPT(dest, vorticity);
+    BLEND_OPT_ARR(dest, active_color);
+    BLEND_OPT(dest, highres_sampling);
+    BLEND_OPT(dest, burning_rate);
+    BLEND_OPT(dest, flame_smoke);
+    BLEND_OPT(dest, flame_vorticity);
+    BLEND_OPT(dest, flame_ignition);
+    BLEND_OPT(dest, flame_max_temp);
+    BLEND_OPT_ARR(dest, flame_smoke_color);
+    BLEND_OPT(dest, noise_strength);
+    BLEND_OPT(dest, noise_pos_scale);
+    BLEND_OPT(dest, noise_time_anim);
+    BLEND_OPT_ARR(dest, res_noise);
+    BLEND_OPT(dest, noise_scale);
+    BLEND_OPT(dest, particle_randomness);
+    BLEND_OPT(dest, particle_number);
+    BLEND_OPT(dest, particle_minimum);
+    BLEND_OPT(dest, particle_maximum);
+    BLEND_OPT(dest, particle_radius);
+    BLEND_OPT(dest, particle_band_width);
+    BLEND_OPT(dest, fractions_threshold);
+    BLEND_OPT(dest, fractions_distance);
+    BLEND_OPT(dest, flip_ratio);
+    BLEND_OPT(dest, sys_particle_maximum);
+    BLEND_OPT(dest, simulation_method);
+    BLEND_OPT(dest, viscosity_value);
+    BLEND_OPT(dest, surface_tension);
+    BLEND_OPT(dest, viscosity_base);
+    BLEND_OPT(dest, viscosity_exponent);
+    BLEND_OPT(dest, mesh_concave_upper);
+    BLEND_OPT(dest, mesh_concave_lower);
+    BLEND_OPT(dest, mesh_particle_radius);
+    BLEND_OPT(dest, mesh_smoothen_pos);
+    BLEND_OPT(dest, mesh_smoothen_neg);
+    BLEND_OPT(dest, mesh_scale);
+    BLEND_OPT(dest, mesh_generator);
+    BLEND_OPT(dest, particle_type);
+    BLEND_OPT(dest, particle_scale);
+    BLEND_OPT(dest, sndparticle_tau_min_wc);
+    BLEND_OPT(dest, sndparticle_tau_max_wc);
+    BLEND_OPT(dest, sndparticle_tau_min_ta);
+    BLEND_OPT(dest, sndparticle_tau_max_ta);
+    BLEND_OPT(dest, sndparticle_tau_min_k);
+    BLEND_OPT(dest, sndparticle_tau_max_k);
+    BLEND_OPT(dest, sndparticle_k_wc);
+    BLEND_OPT(dest, sndparticle_k_ta);
+    BLEND_OPT(dest, sndparticle_k_b);
+    BLEND_OPT(dest, sndparticle_k_d);
+    BLEND_OPT(dest, sndparticle_l_min);
+    BLEND_OPT(dest, sndparticle_l_max);
+    BLEND_OPT(dest, sndparticle_potential_radius);
+    BLEND_OPT(dest, sndparticle_update_radius);
+    BLEND_OPT(dest, sndparticle_boundary);
+    BLEND_OPT(dest, sndparticle_combined_export);
+    BLEND_OPT(dest, guide_alpha);
+    BLEND_OPT(dest, guide_beta);
+    BLEND_OPT(dest, guide_vel_factor);
+    BLEND_OPT_ARR(dest, guide_res);
+    BLEND_OPT(dest, guide_source);
+    BLEND_OPT(dest, cache_frame_start);
+    BLEND_OPT(dest, cache_frame_end);
+    BLEND_OPT(dest, cache_frame_pause_data);
+    BLEND_OPT(dest, cache_frame_pause_noise);
+    BLEND_OPT(dest, cache_frame_pause_mesh);
+    BLEND_OPT(dest, cache_frame_pause_particles);
+    BLEND_OPT(dest, cache_frame_pause_guide);
+    BLEND_OPT(dest, cache_frame_offset);
+    BLEND_OPT(dest, cache_flag);
+    BLEND_OPT(dest, cache_mesh_format);
+    BLEND_OPT(dest, cache_data_format);
+    BLEND_OPT(dest, cache_particle_format);
+    BLEND_OPT(dest, cache_noise_format);
+    BLEND_OPT_ARR(dest, cache_directory);
+    BLEND_OPT_ARR(dest, error);
+    BLEND_OPT(dest, cache_type);
+    BLEND_OPT_ARR(dest, cache_id);
+    BLEND_OPT(dest, dt);
+    BLEND_OPT(dest, time_total);
+    BLEND_OPT(dest, time_per_frame);
+    BLEND_OPT(dest, frame_length);
+    BLEND_OPT(dest, time_scale);
+    BLEND_OPT(dest, cfl_condition);
+    BLEND_OPT(dest, timesteps_minimum);
+    BLEND_OPT(dest, timesteps_maximum);
+    BLEND_OPT(dest, slice_per_voxel);
+    BLEND_OPT(dest, slice_depth);
+    BLEND_OPT(dest, display_thickness);
+    BLEND_OPT(dest, grid_scale);
+    BLEND_OPT(dest, vector_scale);
+    BLEND_OPT(dest, gridlines_lower_bound);
+    BLEND_OPT(dest, gridlines_upper_bound);
+    BLEND_OPT_ARR(dest, gridlines_range_color);
+    BLEND_OPT(dest, axis_slice_method);
+    BLEND_OPT(dest, slice_axis);
+    BLEND_OPT(dest, show_gridlines);
+    BLEND_OPT(dest, draw_velocity);
+    BLEND_OPT(dest, vector_draw_type);
+    BLEND_OPT(dest, vector_field);
+    BLEND_OPT(dest, vector_scale_with_magnitude);
+    BLEND_OPT(dest, vector_draw_mac_components);
+    BLEND_OPT(dest, use_coba);
+    BLEND_OPT(dest, coba_field);
+    BLEND_OPT(dest, interp_method);
+    BLEND_OPT(dest, gridlines_color_field);
+    BLEND_OPT(dest, gridlines_cell_filter);
+    BLEND_OPT(dest, velocity_scale);
+    BLEND_OPT(dest, openvdb_compression);
+    BLEND_OPT(dest, clipping);
+    BLEND_OPT(dest, openvdb_data_depth);
+    BLEND_OPT(dest, viewsettings);
+    BLEND_OPT(dest, cache_comp);
+    BLEND_OPT(dest, cache_high_comp);
+    BLEND_OPT(dest, cache_file_format);
     db.reader->IncPtr(size);
 }
+
 
 //--------------------------------------------------------------------------------
 template <>
 void Structure::Convert<FluidFlowSettings>(
         FluidFlowSettings &dest,
         const FileDatabase &db) const {
-    ReadField<ErrorPolicy_Igno>(dest.density, "density", db);
-    ReadField<ErrorPolicy_Igno>(dest.fuel_amount, "fuel_amount", db);
-    ReadField<ErrorPolicy_Igno>(dest.temperature, "temperature", db);
-    ReadField<ErrorPolicy_Igno>(dest.type, "type", db);
-    ReadField<ErrorPolicy_Igno>(dest.behavior, "behavior", db);
+    dest.present.clear();
+    BLEND_OPT(dest, numverts);
+    BLEND_OPT(dest, vel_multi);
+    BLEND_OPT(dest, vel_normal);
+    BLEND_OPT(dest, vel_random);
+    BLEND_OPT_ARR(dest, vel_coord);
+    BLEND_OPT(dest, density);
+    BLEND_OPT_ARR(dest, color);
+    BLEND_OPT(dest, fuel_amount);
+    BLEND_OPT(dest, temperature);
+    BLEND_OPT(dest, volume_density);
+    BLEND_OPT(dest, surface_distance);
+    BLEND_OPT(dest, particle_size);
+    BLEND_OPT(dest, subframes);
+    BLEND_OPT(dest, texture_size);
+    BLEND_OPT(dest, texture_offset);
+    BLEND_OPT_ARR(dest, uvlayer_name);
+    BLEND_OPT(dest, vgroup_density);
+    BLEND_OPT(dest, type);
+    BLEND_OPT(dest, behavior);
+    BLEND_OPT(dest, source);
+    BLEND_OPT(dest, texture_type);
+    BLEND_OPT(dest, flags);
     db.reader->IncPtr(size);
 }
+
 
 //--------------------------------------------------------------------------------
 template <>
 void Structure::Convert<FluidEffectorSettings>(
         FluidEffectorSettings &dest,
         const FileDatabase &db) const {
-    ReadField<ErrorPolicy_Igno>(dest.surface_distance, "surface_distance", db);
-    ReadField<ErrorPolicy_Igno>(dest.flags, "flags", db);
-    ReadField<ErrorPolicy_Igno>(dest.subframes, "subframes", db);
-    ReadField<ErrorPolicy_Igno>(dest.type, "type", db);
-    ReadField<ErrorPolicy_Igno>(dest.vel_multi, "vel_multi", db);
-    ReadField<ErrorPolicy_Igno>(dest.guide_mode, "guide_mode", db);
+    dest.present.clear();
+    BLEND_OPT(dest, numverts);
+    BLEND_OPT(dest, surface_distance);
+    BLEND_OPT(dest, flags);
+    BLEND_OPT(dest, subframes);
+    BLEND_OPT(dest, type);
+    BLEND_OPT(dest, vel_multi);
+    BLEND_OPT(dest, guide_mode);
     db.reader->IncPtr(size);
 }
+
 
 //--------------------------------------------------------------------------------
 template <>
@@ -1551,24 +1694,57 @@ template <>
 void Structure::Convert<FluidsimSettings>(
         FluidsimSettings &dest,
         const FileDatabase &db) const {
-    ReadField<ErrorPolicy_Igno>(dest.type, "type", db);
-    ReadField<ErrorPolicy_Igno>(dest.resolutionxyz, "resolutionxyz", db);
-    ReadField<ErrorPolicy_Igno>(dest.previewresxyz, "previewresxyz", db);
-    ReadField<ErrorPolicy_Igno>(dest.realsize, "realsize", db);
-    ReadField<ErrorPolicy_Igno>(dest.viscosityValue, "viscosityValue", db);
-    ReadField<ErrorPolicy_Igno>(dest.animStart, "animStart", db);
-    ReadField<ErrorPolicy_Igno>(dest.animEnd, "animEnd", db);
-    ReadField<ErrorPolicy_Igno>(dest.bakeStart, "bakeStart", db);
-    ReadField<ErrorPolicy_Igno>(dest.bakeEnd, "bakeEnd", db);
-    ReadField<ErrorPolicy_Igno>(dest.frameOffset, "frameOffset", db);
-    ReadField<ErrorPolicy_Igno>(dest.iniVelx, "iniVelx", db);
-    ReadField<ErrorPolicy_Igno>(dest.iniVely, "iniVely", db);
-    ReadField<ErrorPolicy_Igno>(dest.iniVelz, "iniVelz", db);
-    ReadFieldArray<ErrorPolicy_Igno>(dest.surfdataPath, "surfdataPath", db);
-    ReadField<ErrorPolicy_Igno>(dest.typeFlags, "typeFlags", db);
-    ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    dest.present.clear();
+    BLEND_OPT(dest, threads);
+    BLEND_OPT(dest, type);
+    BLEND_OPT(dest, show_advancedoptions);
+    BLEND_OPT(dest, resolutionxyz);
+    BLEND_OPT(dest, previewresxyz);
+    BLEND_OPT(dest, realsize);
+    BLEND_OPT(dest, guiDisplayMode);
+    BLEND_OPT(dest, renderDisplayMode);
+    BLEND_OPT(dest, viscosityValue);
+    BLEND_OPT(dest, viscosityMode);
+    BLEND_OPT(dest, viscosityExponent);
+    BLEND_OPT_ARR(dest, grav);
+    BLEND_OPT(dest, animStart);
+    BLEND_OPT(dest, animEnd);
+    BLEND_OPT(dest, bakeStart);
+    BLEND_OPT(dest, bakeEnd);
+    BLEND_OPT(dest, frameOffset);
+    BLEND_OPT(dest, gstar);
+    BLEND_OPT(dest, maxRefine);
+    BLEND_OPT(dest, iniVelx);
+    BLEND_OPT(dest, iniVely);
+    BLEND_OPT(dest, iniVelz);
+    BLEND_OPT_ARR(dest, surfdataPath);
+    BLEND_OPT_ARR(dest, bbStart);
+    BLEND_OPT_ARR(dest, bbSize);
+    BLEND_OPT(dest, typeFlags);
+    BLEND_OPT(dest, domainNovecgen);
+    BLEND_OPT(dest, volumeInitType);
+    BLEND_OPT(dest, partSlipValue);
+    BLEND_OPT(dest, generateTracers);
+    BLEND_OPT(dest, generateParticles);
+    BLEND_OPT(dest, surfaceSmoothing);
+    BLEND_OPT(dest, surfaceSubdivs);
+    BLEND_OPT(dest, flag);
+    BLEND_OPT(dest, particleInfSize);
+    BLEND_OPT(dest, particleInfAlpha);
+    BLEND_OPT(dest, farFieldSize);
+    BLEND_OPT(dest, totvert);
+    BLEND_OPT(dest, cpsTimeStart);
+    BLEND_OPT(dest, cpsTimeEnd);
+    BLEND_OPT(dest, cpsQuality);
+    BLEND_OPT(dest, attractforceStrength);
+    BLEND_OPT(dest, attractforceRadius);
+    BLEND_OPT(dest, velocityforceStrength);
+    BLEND_OPT(dest, velocityforceRadius);
+    BLEND_OPT(dest, lastgoodframe);
+    BLEND_OPT(dest, animRate);
     db.reader->IncPtr(size);
 }
+
 
 //--------------------------------------------------------------------------------
 template <>
@@ -1759,20 +1935,10 @@ void Structure::Convert<DynamicPaintModifierData>(
             dest.hasType = true;
         }
     }
-    {
-        const Field *fc = Get("*canvas");
-        const Field *fb = Get("*brush");
-        if (fc != nullptr) {
-            Pointer p;
-            ReadField<ErrorPolicy_Igno>(p, "*canvas", db);
-            dest.hasCanvas = p.val != 0;
-        }
-        if (fb != nullptr) {
-            Pointer p;
-            ReadField<ErrorPolicy_Igno>(p, "*brush", db);
-            dest.hasBrush = p.val != 0;
-        }
-    }
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.canvas, "*canvas", db);
+    dest.hasCanvas = (dest.canvas != nullptr);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.brush, "*brush", db);
+    dest.hasBrush = (dest.brush != nullptr);
     db.reader->IncPtr(size);
 }
 
@@ -2016,6 +2182,7 @@ void Structure::Convert<ClothSimSettings>(
     db.reader->IncPtr(size);
 }
 
+
 //--------------------------------------------------------------------------------
 template <>
 void Structure::Convert<ClothCollSettings>(
@@ -2038,6 +2205,7 @@ void Structure::Convert<ClothCollSettings>(
     BLEND_OPT(dest, self_clamp);
     db.reader->IncPtr(size);
 }
+
 
 //--------------------------------------------------------------------------------
 template <>
@@ -2329,6 +2497,141 @@ void Structure::Convert<ParticleDupliWeight>(
 }
 
 //--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<SPHFluidSettings>(
+        SPHFluidSettings &dest,
+        const FileDatabase &db) const {
+    dest.present.clear();
+    BLEND_OPT(dest, radius);
+    BLEND_OPT(dest, spring_k);
+    BLEND_OPT(dest, rest_length);
+    BLEND_OPT(dest, plasticity_constant);
+    BLEND_OPT(dest, yield_ratio);
+    BLEND_OPT(dest, plasticity_balance);
+    BLEND_OPT(dest, yield_balance);
+    BLEND_OPT(dest, viscosity_omega);
+    BLEND_OPT(dest, viscosity_beta);
+    BLEND_OPT(dest, stiffness_k);
+    BLEND_OPT(dest, stiffness_knear);
+    BLEND_OPT(dest, rest_density);
+    BLEND_OPT(dest, buoyancy);
+    BLEND_OPT(dest, flag);
+    BLEND_OPT(dest, spring_frames);
+    BLEND_OPT(dest, solver);
+    db.reader->IncPtr(size);
+}
+
+template <>
+void Structure::Convert<BoidSettings>(
+        BoidSettings &dest,
+        const FileDatabase &db) const {
+    dest.present.clear();
+    BLEND_OPT(dest, options);
+    BLEND_OPT(dest, last_state_id);
+    BLEND_OPT(dest, landing_smoothness);
+    BLEND_OPT(dest, height);
+    BLEND_OPT(dest, banking);
+    BLEND_OPT(dest, pitch);
+    BLEND_OPT(dest, health);
+    BLEND_OPT(dest, aggression);
+    BLEND_OPT(dest, strength);
+    BLEND_OPT(dest, accuracy);
+    BLEND_OPT(dest, range);
+    BLEND_OPT(dest, air_min_speed);
+    BLEND_OPT(dest, air_max_speed);
+    BLEND_OPT(dest, air_max_acc);
+    BLEND_OPT(dest, air_max_ave);
+    BLEND_OPT(dest, air_personal_space);
+    BLEND_OPT(dest, land_jump_speed);
+    BLEND_OPT(dest, land_max_speed);
+    BLEND_OPT(dest, land_max_acc);
+    BLEND_OPT(dest, land_max_ave);
+    BLEND_OPT(dest, land_personal_space);
+    BLEND_OPT(dest, land_stick_force);
+    db.reader->IncPtr(size);
+}
+
+template <>
+void Structure::Convert<PhysicsSettings>(
+        PhysicsSettings &dest,
+        const FileDatabase &db) const {
+    dest.present.clear();
+    BLEND_OPT_ARR(dest, gravity);
+    BLEND_OPT(dest, flag);
+    BLEND_OPT(dest, quick_cache_step);
+    db.reader->IncPtr(size);
+}
+
+template <>
+void Structure::Convert<CameraStereoSettings>(
+        CameraStereoSettings &dest,
+        const FileDatabase &db) const {
+    dest.present.clear();
+    BLEND_OPT(dest, interocular_distance);
+    BLEND_OPT(dest, convergence_distance);
+    BLEND_OPT(dest, convergence_mode);
+    BLEND_OPT(dest, pivot);
+    BLEND_OPT(dest, flag);
+    BLEND_OPT(dest, pole_merge_angle_from);
+    BLEND_OPT(dest, pole_merge_angle_to);
+    db.reader->IncPtr(size);
+}
+
+template <>
+void Structure::Convert<ColorManagedDisplaySettings>(
+        ColorManagedDisplaySettings &dest,
+        const FileDatabase &db) const {
+    dest.present.clear();
+    BLEND_OPT_ARR(dest, display_device);
+    BLEND_OPT(dest, emulation);
+    db.reader->IncPtr(size);
+}
+
+template <>
+void Structure::Convert<ColorManagedColorspaceSettings>(
+        ColorManagedColorspaceSettings &dest,
+        const FileDatabase &db) const {
+    dest.present.clear();
+    BLEND_OPT_ARR(dest, name);
+    db.reader->IncPtr(size);
+}
+
+template <>
+void Structure::Convert<DynamicPaintBrushSettings>(
+        DynamicPaintBrushSettings &dest,
+        const FileDatabase &db) const {
+    dest.present.clear();
+    BLEND_OPT(dest, flags);
+    BLEND_OPT(dest, collision);
+    BLEND_OPT(dest, r);
+    BLEND_OPT(dest, g);
+    BLEND_OPT(dest, b);
+    BLEND_OPT(dest, alpha);
+    BLEND_OPT(dest, wetness);
+    BLEND_OPT(dest, particle_radius);
+    BLEND_OPT(dest, particle_smooth);
+    BLEND_OPT(dest, paint_distance);
+    BLEND_OPT(dest, proximity_falloff);
+    BLEND_OPT(dest, wave_type);
+    BLEND_OPT(dest, ray_dir);
+    BLEND_OPT(dest, wave_factor);
+    BLEND_OPT(dest, wave_clamp);
+    BLEND_OPT(dest, max_velocity);
+    BLEND_OPT(dest, smudge_strength);
+    db.reader->IncPtr(size);
+}
+
+template <>
+void Structure::Convert<DynamicPaintCanvasSettings>(
+        DynamicPaintCanvasSettings &dest,
+        const FileDatabase &db) const {
+    dest.present.clear();
+    BLEND_OPT(dest, active_sur);
+    BLEND_OPT(dest, flags);
+    BLEND_OPT_ARR(dest, error);
+    db.reader->IncPtr(size);
+}
+
 template <>
 void Structure::Convert<ParticleSettings>(
         ParticleSettings &dest,
@@ -2845,6 +3148,9 @@ void Structure::Convert<ParticleSettings>(
         ReadFieldPtr<ErrorPolicy_Igno>(dest.effector_weights, "*effector_weights", db);
     }
     ReadFieldPtr<ErrorPolicy_Igno>(dest.mtex, "*mtex", db);
+
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.boids, "*boids", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.fluid, "*fluid", db);
     db.reader->IncPtr(size);
 }
 
@@ -4491,14 +4797,18 @@ template <>
 void Structure::Convert<UnitSettings>(
         UnitSettings &dest,
         const FileDatabase &db) const {
-
-    dest.hasScaleLength = (Get("scale_length") != nullptr);
-    if (dest.hasScaleLength) {
-        ReadField<ErrorPolicy_Warn>(dest.scale_length, "scale_length", db);
-    }
-
+    dest.present.clear();
+    BLEND_OPT(dest, scale_length);
+    BLEND_OPT(dest, system);
+    BLEND_OPT(dest, system_rotation);
+    BLEND_OPT(dest, flag);
+    BLEND_OPT(dest, length_unit);
+    BLEND_OPT(dest, mass_unit);
+    BLEND_OPT(dest, time_unit);
+    BLEND_OPT(dest, temperature_unit);
     db.reader->IncPtr(size);
 }
+
 
 //--------------------------------------------------------------------------------
 template <>
@@ -4936,6 +5246,23 @@ void Structure::Convert<Scene>(
         ReadField<ErrorPolicy_Igno>(dest.view_layers, "view_layers", db);
     }
 
+
+    dest.hasPhysicsSettings = (Get("physics_settings") != nullptr);
+    if (dest.hasPhysicsSettings) {
+        ReadField<ErrorPolicy_Igno>(dest.physics_settings, "physics_settings", db);
+    }
+    dest.hasDisplaySettings = (Get("display_settings") != nullptr);
+    if (dest.hasDisplaySettings) {
+        ReadField<ErrorPolicy_Igno>(dest.display_settings, "display_settings", db);
+    }
+    dest.hasSequencerColorspaceSettings = (Get("sequencer_colorspace_settings") != nullptr);
+    if (dest.hasSequencerColorspaceSettings) {
+        ReadField<ErrorPolicy_Igno>(dest.sequencer_colorspace_settings, "sequencer_colorspace_settings", db);
+    }
+    dest.hasLinearColorspaceSettings = (Get("linear_colorspace_settings") != nullptr);
+    if (dest.hasLinearColorspaceSettings) {
+        ReadField<ErrorPolicy_Igno>(dest.linear_colorspace_settings, "linear_colorspace_settings", db);
+    }
     db.reader->IncPtr(size);
 }
 
@@ -5031,8 +5358,13 @@ void Structure::Convert<Camera>(
         ReadField<ErrorPolicy_Igno>(dest.dof, "dof", db);
     }
 
+    dest.hasStereo = (Get("stereo") != nullptr);
+    if (dest.hasStereo) {
+        ReadField<ErrorPolicy_Igno>(dest.stereo, "stereo", db);
+    }
     db.reader->IncPtr(size);
 }
+
 
 //--------------------------------------------------------------------------------
 template <>
@@ -5054,13 +5386,18 @@ template <>
 void Structure::Convert<CameraDOFSettings>(
         CameraDOFSettings &dest,
         const FileDatabase &db) const {
+    dest.present.clear();
     ReadFieldPtr<ErrorPolicy_Igno>(dest.focus_object, "*focus_object", db);
-    ReadField<ErrorPolicy_Igno>(dest.focus_distance, "focus_distance", db);
-    ReadField<ErrorPolicy_Igno>(dest.aperture_fstop, "aperture_fstop", db);
-    ReadField<ErrorPolicy_Igno>(dest.aperture_blades, "aperture_blades", db);
-    ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    BLEND_OPT_ARR(dest, focus_subtarget);
+    BLEND_OPT(dest, focus_distance);
+    BLEND_OPT(dest, aperture_fstop);
+    BLEND_OPT(dest, aperture_rotation);
+    BLEND_OPT(dest, aperture_ratio);
+    BLEND_OPT(dest, aperture_blades);
+    BLEND_OPT(dest, flag);
     db.reader->IncPtr(size);
 }
+
 
 //--------------------------------------------------------------------------------
 template <>
@@ -5259,6 +5596,14 @@ void DNA::RegisterConverters() {
     converters["ParticleData"] = DNA::FactoryPair(&Structure::Allocate<ParticleData>, &Structure::Convert<ParticleData>);
     converters["ChildParticle"] = DNA::FactoryPair(&Structure::Allocate<ChildParticle>, &Structure::Convert<ChildParticle>);
     converters["ParticleDupliWeight"] = DNA::FactoryPair(&Structure::Allocate<ParticleDupliWeight>, &Structure::Convert<ParticleDupliWeight>);
+    converters["SPHFluidSettings"] = DNA::FactoryPair(&Structure::Allocate<SPHFluidSettings>, &Structure::Convert<SPHFluidSettings>);
+    converters["BoidSettings"] = DNA::FactoryPair(&Structure::Allocate<BoidSettings>, &Structure::Convert<BoidSettings>);
+    converters["PhysicsSettings"] = DNA::FactoryPair(&Structure::Allocate<PhysicsSettings>, &Structure::Convert<PhysicsSettings>);
+    converters["CameraStereoSettings"] = DNA::FactoryPair(&Structure::Allocate<CameraStereoSettings>, &Structure::Convert<CameraStereoSettings>);
+    converters["ColorManagedDisplaySettings"] = DNA::FactoryPair(&Structure::Allocate<ColorManagedDisplaySettings>, &Structure::Convert<ColorManagedDisplaySettings>);
+    converters["ColorManagedColorspaceSettings"] = DNA::FactoryPair(&Structure::Allocate<ColorManagedColorspaceSettings>, &Structure::Convert<ColorManagedColorspaceSettings>);
+    converters["DynamicPaintBrushSettings"] = DNA::FactoryPair(&Structure::Allocate<DynamicPaintBrushSettings>, &Structure::Convert<DynamicPaintBrushSettings>);
+    converters["DynamicPaintCanvasSettings"] = DNA::FactoryPair(&Structure::Allocate<DynamicPaintCanvasSettings>, &Structure::Convert<DynamicPaintCanvasSettings>);
     converters["ParticleSettings"] = DNA::FactoryPair(&Structure::Allocate<ParticleSettings>, &Structure::Convert<ParticleSettings>);
     converters["PointCache"] = DNA::FactoryPair(&Structure::Allocate<PointCache>, &Structure::Convert<PointCache>);
     converters["ParticleSystem"] = DNA::FactoryPair(&Structure::Allocate<ParticleSystem>, &Structure::Convert<ParticleSystem>);
