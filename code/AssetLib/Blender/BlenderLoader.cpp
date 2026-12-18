@@ -4814,8 +4814,11 @@ static void BlendAppendParticleCyclesThickness(const Assimp::Blender::ParticleSe
 }
 
 /**
- * 0al13: Real CyclesCurveRenderSettings from Scene.id.properties["cycles_curves"].
- * Distinct from DNA RenderData.hair_type (kept as hair_type / hair_type_kind only).
+ * 0al13 / full shade-module: CyclesCurveRenderSettings from
+ * Scene.id.properties["cycles_curves"]. Emit nested `cycles_curves{}` with all
+ * Present IDProp children (blender.git PropertyGroup fields across 2.x-5.x),
+ * plus flat aliases cycles_curves_shape / cycles_curves_subdivisions for Hosts
+ * that already consume those keys. Distinct from DNA RenderData.hair_type.
  */
 static void BlendAppendSceneCyclesCurves(const Assimp::Blender::Scene &in, rapidjson::Value &obj,
         rapidjson::Document::AllocatorType &a) {
@@ -4823,6 +4826,13 @@ static void BlendAppendSceneCyclesCurves(const Assimp::Blender::Scene &in, rapid
     const IDProperty *cc = BlendIdPropNamedGroup(in.id.properties.get(), "cycles_curves");
     if (cc == nullptr) {
         return;
+    }
+    // Full module Presence dump (do not drop keys already emitted via engine merge).
+    if (!BlendJsonObjectHasMember(obj, "cycles_curves")) {
+        rapidjson::Value mod;
+        if (BlendIdPropGroupToObject(cc, mod, a) && mod.IsObject() && !mod.ObjectEmpty()) {
+            BlendJsonAddMember(obj, a, "cycles_curves", std::move(mod));
+        }
     }
     const IDProperty *shape = BlendIdPropChildByName(cc, "shape");
     if (shape != nullptr) {
@@ -9905,6 +9915,180 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
             if (p.hasRoughEndShape) {
                 BlendJsonAddDouble(settings, pa, "rough_end_shape", p.rough_end_shape);
             }
+            if (p.hasAcc) {
+                rapidjson::Value arr(rapidjson::kArrayType);
+                arr.PushBack(p.acc[0], pa);
+                arr.PushBack(p.acc[1], pa);
+                arr.PushBack(p.acc[2], pa);
+                BlendJsonAddMember(settings, pa, "acc", std::move(arr));
+            }
+            if (p.hasAdaptAngle) {
+                BlendJsonAddInt(settings, pa, "adapt_angle", static_cast<int>(p.adapt_angle));
+            }
+            if (p.hasAdaptPix) {
+                BlendJsonAddInt(settings, pa, "adapt_pix", static_cast<int>(p.adapt_pix));
+            }
+            if (p.hasBbAlign) {
+                BlendJsonAddInt(settings, pa, "bb_align", static_cast<int>(p.bb_align));
+            }
+            if (p.hasBbAnim) {
+                BlendJsonAddInt(settings, pa, "bb_anim", static_cast<int>(p.bb_anim));
+            }
+            if (p.hasBbOffset) {
+                rapidjson::Value arr(rapidjson::kArrayType);
+                arr.PushBack(p.bb_offset[0], pa);
+                arr.PushBack(p.bb_offset[1], pa);
+                BlendJsonAddMember(settings, pa, "bb_offset", std::move(arr));
+            }
+            if (p.hasBbRandTilt) {
+                BlendJsonAddDouble(settings, pa, "bb_rand_tilt", p.bb_rand_tilt);
+            }
+            if (p.hasBbSize) {
+                rapidjson::Value arr(rapidjson::kArrayType);
+                arr.PushBack(p.bb_size[0], pa);
+                arr.PushBack(p.bb_size[1], pa);
+                BlendJsonAddMember(settings, pa, "bb_size", std::move(arr));
+            }
+            if (p.hasBbSplitOffset) {
+                BlendJsonAddInt(settings, pa, "bb_split_offset", static_cast<int>(p.bb_split_offset));
+            }
+            if (p.hasBbTilt) {
+                BlendJsonAddDouble(settings, pa, "bb_tilt", p.bb_tilt);
+            }
+            if (p.hasBbUvSplit) {
+                BlendJsonAddInt(settings, pa, "bb_uv_split", static_cast<int>(p.bb_uv_split));
+            }
+            if (p.hasBbVelHead) {
+                BlendJsonAddDouble(settings, pa, "bb_vel_head", p.bb_vel_head);
+            }
+            if (p.hasBbVelTail) {
+                BlendJsonAddDouble(settings, pa, "bb_vel_tail", p.bb_vel_tail);
+            }
+            if (p.hasBendingRandom) {
+                BlendJsonAddDouble(settings, pa, "bending_random", p.bending_random);
+            }
+            if (p.hasBrownfac) {
+                BlendJsonAddDouble(settings, pa, "brownfac", p.brownfac);
+            }
+            if (p.hasColorVecMax) {
+                BlendJsonAddDouble(settings, pa, "color_vec_max", p.color_vec_max);
+            }
+            if (p.hasCourantTarget) {
+                BlendJsonAddDouble(settings, pa, "courant_target", p.courant_target);
+            }
+            if (p.hasDampfac) {
+                BlendJsonAddDouble(settings, pa, "dampfac", p.dampfac);
+            }
+            if (p.hasDisp) {
+                BlendJsonAddInt(settings, pa, "disp", static_cast<int>(p.disp));
+            }
+            if (p.hasDragfac) {
+                BlendJsonAddDouble(settings, pa, "dragfac", p.dragfac);
+            }
+            if (p.hasDrawCol) {
+                BlendJsonAddInt(settings, pa, "draw_col", static_cast<int>(p.draw_col));
+            }
+            if (p.hasDrawLine) {
+                rapidjson::Value arr(rapidjson::kArrayType);
+                arr.PushBack(p.draw_line[0], pa);
+                arr.PushBack(p.draw_line[1], pa);
+                BlendJsonAddMember(settings, pa, "draw_line", std::move(arr));
+            }
+            if (p.hasDrawSize) {
+                BlendJsonAddDouble(settings, pa, "draw_size", p.draw_size);
+            }
+            if (p.hasEffHair) {
+                BlendJsonAddDouble(settings, pa, "eff_hair", p.eff_hair);
+            }
+            if (p.hasEffectorAmount) {
+                BlendJsonAddInt(settings, pa, "effector_amount", static_cast<int>(p.effector_amount));
+            }
+            if (p.hasIntegrator) {
+                BlendJsonAddInt(settings, pa, "integrator", static_cast<int>(p.integrator));
+            }
+            if (p.hasInterpolation) {
+                BlendJsonAddInt(settings, pa, "interpolation", static_cast<int>(p.interpolation));
+            }
+            if (p.hasKeyedLoops) {
+                BlendJsonAddInt(settings, pa, "keyed_loops", static_cast<int>(p.keyed_loops));
+            }
+            if (p.hasKeysStep) {
+                BlendJsonAddInt(settings, pa, "keys_step", static_cast<int>(p.keys_step));
+            }
+            if (p.hasKinkAxis) {
+                BlendJsonAddInt(settings, pa, "kink_axis", static_cast<int>(p.kink_axis));
+            }
+            if (p.hasObVel) {
+                rapidjson::Value arr(rapidjson::kArrayType);
+                arr.PushBack(p.ob_vel[0], pa);
+                arr.PushBack(p.ob_vel[1], pa);
+                arr.PushBack(p.ob_vel[2], pa);
+                BlendJsonAddMember(settings, pa, "ob_vel", std::move(arr));
+            }
+            if (p.hasObfac) {
+                BlendJsonAddDouble(settings, pa, "obfac", p.obfac);
+            }
+            if (p.hasPartfac) {
+                BlendJsonAddDouble(settings, pa, "partfac", p.partfac);
+            }
+            if (p.hasPsOffset) {
+                BlendJsonAddDouble(settings, pa, "ps_offset", p.ps_offset[0]);
+            }
+            if (p.hasRandfac) {
+                BlendJsonAddDouble(settings, pa, "randfac", p.randfac);
+            }
+            if (p.hasReactevent) {
+                BlendJsonAddInt(settings, pa, "reactevent", static_cast<int>(p.reactevent));
+            }
+            if (p.hasReactfac) {
+                BlendJsonAddDouble(settings, pa, "reactfac", p.reactfac);
+            }
+            if (p.hasRotfrom) {
+                BlendJsonAddInt(settings, pa, "rotfrom", static_cast<int>(p.rotfrom));
+            }
+            if (p.hasRt) {
+                BlendJsonAddInt(settings, pa, "rt", static_cast<int>(p.rt));
+            }
+            if (p.hasSimplifyFlag) {
+                BlendJsonAddInt(settings, pa, "simplify_flag", static_cast<int>(p.simplify_flag));
+            }
+            if (p.hasSimplifyRate) {
+                BlendJsonAddDouble(settings, pa, "simplify_rate", p.simplify_rate);
+            }
+            if (p.hasSimplifyRefsize) {
+                BlendJsonAddInt(settings, pa, "simplify_refsize", static_cast<int>(p.simplify_refsize));
+            }
+            if (p.hasSimplifyTransition) {
+                BlendJsonAddDouble(settings, pa, "simplify_transition", p.simplify_transition);
+            }
+            if (p.hasSimplifyViewport) {
+                BlendJsonAddDouble(settings, pa, "simplify_viewport", p.simplify_viewport);
+            }
+            if (p.hasSubframes) {
+                BlendJsonAddInt(settings, pa, "subframes", static_cast<int>(p.subframes));
+            }
+            if (p.hasTanfac) {
+                BlendJsonAddDouble(settings, pa, "tanfac", p.tanfac);
+            }
+            if (p.hasTexact) {
+                BlendJsonAddInt(settings, pa, "texact", static_cast<int>(p.texact));
+            }
+            if (p.hasTimeFlag) {
+                BlendJsonAddInt(settings, pa, "time_flag", static_cast<int>(p.time_flag));
+            }
+            if (p.hasTimetweak) {
+                BlendJsonAddDouble(settings, pa, "timetweak", p.timetweak);
+            }
+            if (p.hasTrailCount) {
+                BlendJsonAddInt(settings, pa, "trail_count", static_cast<int>(p.trail_count));
+            }
+            if (p.hasTwist) {
+                BlendJsonAddDouble(settings, pa, "twist", p.twist);
+            }
+            if (p.hasUseModifierStack) {
+                BlendJsonAddInt(settings, pa, "use_modifier_stack", static_cast<int>(p.use_modifier_stack));
+            }
+
             if (p.hasKink) {
                 BlendJsonAddInt(settings, pa, "kink", static_cast<int>(p.kink));
                 const char *kinkKind = nullptr;

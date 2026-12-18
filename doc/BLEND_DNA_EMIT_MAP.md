@@ -51,3 +51,7 @@ All keys below are **sidecar JSON only** (`settings` / PI node).
 | `ParticleSystem.seed` | `seed` | |
 | instance collection/object | `collection` / `instanceObject` | |
 | Instance TRS arrays | `positions` / `orients` / `scales` / `protoIndices` + `arraysResolved` | only when DNA particles present or Arris bake |
+| Remaining ParticleSettings DNA scalars/arrays (twist, dragfac, bb_*, simplify_*, …) | same DNA names | Presence when file SDNA has field (2.x-5.x); see `BLEND_PARTICLE_CYCLES_FIELD_INVENTORY.md` |
+| `ParticleSettings.id.properties` engine groups | `settings.cycles` / other engine keys | Full IDProp group dump |
+| Scene/Material/World/Object/Light `cycles` (+ `cycles_curves`) | nested `cycles.*` / `cycles_curves.*` | Shade-module Presence; versioning fills only where Blender version_update contract already wired |
+

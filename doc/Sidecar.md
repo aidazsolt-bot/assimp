@@ -269,6 +269,8 @@ Fluid / smoke nodes additionally bind the visual mesh:
 | `settings.faceMask` / `faceDensity` | Faces with density-VG avg weight > 0 from DNA `MDeformVert` (`faceMaskSource=vertex_group_density`) |
 | `settings.densByVert` (0al67) | Continuous dens VG weights `float[nEmitterVerts]` (`densByVertSource=vertex_group_density`); omit when dens VG unread. `faceMask` stays binary dens>0 faces |
 | `settings.clump_noise_size` / `rough1*` / `rough2*` / `rough_end*` (0al68) | DNA ParticleSettings floats when SDNA resolves; omit unread (no RNA-default invent). Host applies `do_clump`/`do_rough` |
+| `settings.*` ParticleSettings DNA (full scalar/array Presence) | All SDNA-resolved ParticleSettings scalars/arrays under DNA names (2.x-5.x field set from blender.git); omit unread. See `doc/BLEND_PARTICLE_CYCLES_FIELD_INVENTORY.md` |
+| `settings.cycles.*` / scene `cycles.*` / `cycles_curves.*` | Engine IDProp shade modules dumped as nested objects when Present; flat `cycles_curves_shape`/`_subdivisions` aliases kept |
 | `settings.typedMaterial` | DNA `ParticleSettings` ID name — Host finds typed `aiMaterial` with that `?mat.name` carrying Particle MTex maps |
 | `hairPaths.birthFace[]` | Per-strand DNA `ParticleData.num` when resolved (tessellated face index) |
 | `hairPaths.fuv[]` | Per-strand DNA `ParticleData.fuv[4]` (birth bary on face) — **0al9** dens sample UV |

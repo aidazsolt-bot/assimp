@@ -2359,6 +2359,58 @@ struct ParticleSettings final : ElemBase {
     float rough2_thres WARN;
     float rough_end WARN;
     float rough_end_shape WARN;
+    float acc[3] WARN;
+    short adapt_angle WARN;
+    short adapt_pix WARN;
+    short bb_align WARN;
+    short bb_anim WARN;
+    float bb_offset[2] WARN;
+    float bb_rand_tilt WARN;
+    float bb_size[2] WARN;
+    short bb_split_offset WARN;
+    float bb_tilt WARN;
+    short bb_uv_split WARN;
+    float bb_vel_head WARN;
+    float bb_vel_tail WARN;
+    float bending_random WARN;
+    float brownfac WARN;
+    float color_vec_max WARN;
+    float courant_target WARN;
+    float dampfac WARN;
+    short disp WARN;
+    float dragfac WARN;
+    short draw_col WARN;
+    float draw_line[2] WARN;
+    float draw_size WARN;
+    float eff_hair WARN;
+    int effector_amount WARN;
+    short integrator WARN;
+    short interpolation WARN;
+    int keyed_loops WARN;
+    short keys_step WARN;
+    short kink_axis WARN;
+    float ob_vel[3] WARN;
+    float obfac WARN;
+    float partfac WARN;
+    float ps_offset[1] WARN;
+    float randfac WARN;
+    short reactevent WARN;
+    float reactfac WARN;
+    short rotfrom WARN;
+    int rt WARN;
+    short simplify_flag WARN;
+    float simplify_rate WARN;
+    short simplify_refsize WARN;
+    float simplify_transition WARN;
+    float simplify_viewport WARN;
+    short subframes WARN;
+    float tanfac WARN;
+    short texact WARN;
+    short time_flag WARN;
+    float timetweak WARN;
+    int trail_count WARN;
+    float twist WARN;
+    short use_modifier_stack WARN;
     short kink WARN;
     float kink_amp WARN;
     float kink_freq WARN;
@@ -2428,6 +2480,58 @@ struct ParticleSettings final : ElemBase {
     bool hasRough2Thres WARN;
     bool hasRoughEnd WARN;
     bool hasRoughEndShape WARN;
+    bool hasAcc WARN;
+    bool hasAdaptAngle WARN;
+    bool hasAdaptPix WARN;
+    bool hasBbAlign WARN;
+    bool hasBbAnim WARN;
+    bool hasBbOffset WARN;
+    bool hasBbRandTilt WARN;
+    bool hasBbSize WARN;
+    bool hasBbSplitOffset WARN;
+    bool hasBbTilt WARN;
+    bool hasBbUvSplit WARN;
+    bool hasBbVelHead WARN;
+    bool hasBbVelTail WARN;
+    bool hasBendingRandom WARN;
+    bool hasBrownfac WARN;
+    bool hasColorVecMax WARN;
+    bool hasCourantTarget WARN;
+    bool hasDampfac WARN;
+    bool hasDisp WARN;
+    bool hasDragfac WARN;
+    bool hasDrawCol WARN;
+    bool hasDrawLine WARN;
+    bool hasDrawSize WARN;
+    bool hasEffHair WARN;
+    bool hasEffectorAmount WARN;
+    bool hasIntegrator WARN;
+    bool hasInterpolation WARN;
+    bool hasKeyedLoops WARN;
+    bool hasKeysStep WARN;
+    bool hasKinkAxis WARN;
+    bool hasObVel WARN;
+    bool hasObfac WARN;
+    bool hasPartfac WARN;
+    bool hasPsOffset WARN;
+    bool hasRandfac WARN;
+    bool hasReactevent WARN;
+    bool hasReactfac WARN;
+    bool hasRotfrom WARN;
+    bool hasRt WARN;
+    bool hasSimplifyFlag WARN;
+    bool hasSimplifyRate WARN;
+    bool hasSimplifyRefsize WARN;
+    bool hasSimplifyTransition WARN;
+    bool hasSimplifyViewport WARN;
+    bool hasSubframes WARN;
+    bool hasTanfac WARN;
+    bool hasTexact WARN;
+    bool hasTimeFlag WARN;
+    bool hasTimetweak WARN;
+    bool hasTrailCount WARN;
+    bool hasTwist WARN;
+    bool hasUseModifierStack WARN;
     bool hasKink WARN;
     bool hasKinkAmp WARN;
     bool hasKinkFreq WARN;
@@ -2582,6 +2686,58 @@ struct ParticleSettings final : ElemBase {
             rough2_thres(0.f),
             rough_end(0.f),
             rough_end_shape(0.f),
+            acc{},
+            adapt_angle(0),
+            adapt_pix(0),
+            bb_align(0),
+            bb_anim(0),
+            bb_offset{},
+            bb_rand_tilt(0.f),
+            bb_size{},
+            bb_split_offset(0),
+            bb_tilt(0.f),
+            bb_uv_split(0),
+            bb_vel_head(0.f),
+            bb_vel_tail(0.f),
+            bending_random(0.f),
+            brownfac(0.f),
+            color_vec_max(0.f),
+            courant_target(0.f),
+            dampfac(0.f),
+            disp(0),
+            dragfac(0.f),
+            draw_col(0),
+            draw_line{},
+            draw_size(0.f),
+            eff_hair(0.f),
+            effector_amount(0),
+            integrator(0),
+            interpolation(0),
+            keyed_loops(0),
+            keys_step(0),
+            kink_axis(0),
+            ob_vel{},
+            obfac(0.f),
+            partfac(0.f),
+            ps_offset{},
+            randfac(0.f),
+            reactevent(0),
+            reactfac(0.f),
+            rotfrom(0),
+            rt(0),
+            simplify_flag(0),
+            simplify_rate(0.f),
+            simplify_refsize(0),
+            simplify_transition(0.f),
+            simplify_viewport(0.f),
+            subframes(0),
+            tanfac(0.f),
+            texact(0),
+            time_flag(0),
+            timetweak(0.f),
+            trail_count(0),
+            twist(0.f),
+            use_modifier_stack(0),
             kink(0),
             kink_amp(0.f),
             kink_freq(0.f),
@@ -2647,6 +2803,58 @@ struct ParticleSettings final : ElemBase {
             hasRough2Thres(false),
             hasRoughEnd(false),
             hasRoughEndShape(false),
+            hasAcc(false),
+            hasAdaptAngle(false),
+            hasAdaptPix(false),
+            hasBbAlign(false),
+            hasBbAnim(false),
+            hasBbOffset(false),
+            hasBbRandTilt(false),
+            hasBbSize(false),
+            hasBbSplitOffset(false),
+            hasBbTilt(false),
+            hasBbUvSplit(false),
+            hasBbVelHead(false),
+            hasBbVelTail(false),
+            hasBendingRandom(false),
+            hasBrownfac(false),
+            hasColorVecMax(false),
+            hasCourantTarget(false),
+            hasDampfac(false),
+            hasDisp(false),
+            hasDragfac(false),
+            hasDrawCol(false),
+            hasDrawLine(false),
+            hasDrawSize(false),
+            hasEffHair(false),
+            hasEffectorAmount(false),
+            hasIntegrator(false),
+            hasInterpolation(false),
+            hasKeyedLoops(false),
+            hasKeysStep(false),
+            hasKinkAxis(false),
+            hasObVel(false),
+            hasObfac(false),
+            hasPartfac(false),
+            hasPsOffset(false),
+            hasRandfac(false),
+            hasReactevent(false),
+            hasReactfac(false),
+            hasRotfrom(false),
+            hasRt(false),
+            hasSimplifyFlag(false),
+            hasSimplifyRate(false),
+            hasSimplifyRefsize(false),
+            hasSimplifyTransition(false),
+            hasSimplifyViewport(false),
+            hasSubframes(false),
+            hasTanfac(false),
+            hasTexact(false),
+            hasTimeFlag(false),
+            hasTimetweak(false),
+            hasTrailCount(false),
+            hasTwist(false),
+            hasUseModifierStack(false),
             hasKink(false),
             hasKinkAmp(false),
             hasKinkFreq(false),

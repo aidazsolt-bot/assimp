@@ -2543,6 +2543,215 @@ void Structure::Convert<ParticleSettings>(
     if (dest.hasRoughEndShape) {
         ReadField<ErrorPolicy_Igno>(dest.rough_end_shape, "rough_end_shape", db);
     }
+    dest.hasAcc = (Get("acc") != nullptr);
+    if (dest.hasAcc) {
+        ReadFieldArray<ErrorPolicy_Igno>(dest.acc, "acc", db);
+    }
+    dest.hasAdaptAngle = (Get("adapt_angle") != nullptr);
+    if (dest.hasAdaptAngle) {
+        ReadField<ErrorPolicy_Igno>(dest.adapt_angle, "adapt_angle", db);
+    }
+    dest.hasAdaptPix = (Get("adapt_pix") != nullptr);
+    if (dest.hasAdaptPix) {
+        ReadField<ErrorPolicy_Igno>(dest.adapt_pix, "adapt_pix", db);
+    }
+    dest.hasBbAlign = (Get("bb_align") != nullptr);
+    if (dest.hasBbAlign) {
+        ReadField<ErrorPolicy_Igno>(dest.bb_align, "bb_align", db);
+    }
+    dest.hasBbAnim = (Get("bb_anim") != nullptr);
+    if (dest.hasBbAnim) {
+        ReadField<ErrorPolicy_Igno>(dest.bb_anim, "bb_anim", db);
+    }
+    dest.hasBbOffset = (Get("bb_offset") != nullptr);
+    if (dest.hasBbOffset) {
+        ReadFieldArray<ErrorPolicy_Igno>(dest.bb_offset, "bb_offset", db);
+    }
+    dest.hasBbRandTilt = (Get("bb_rand_tilt") != nullptr);
+    if (dest.hasBbRandTilt) {
+        ReadField<ErrorPolicy_Igno>(dest.bb_rand_tilt, "bb_rand_tilt", db);
+    }
+    dest.hasBbSize = (Get("bb_size") != nullptr);
+    if (dest.hasBbSize) {
+        ReadFieldArray<ErrorPolicy_Igno>(dest.bb_size, "bb_size", db);
+    }
+    dest.hasBbSplitOffset = (Get("bb_split_offset") != nullptr);
+    if (dest.hasBbSplitOffset) {
+        ReadField<ErrorPolicy_Igno>(dest.bb_split_offset, "bb_split_offset", db);
+    }
+    dest.hasBbTilt = (Get("bb_tilt") != nullptr);
+    if (dest.hasBbTilt) {
+        ReadField<ErrorPolicy_Igno>(dest.bb_tilt, "bb_tilt", db);
+    }
+    dest.hasBbUvSplit = (Get("bb_uv_split") != nullptr);
+    if (dest.hasBbUvSplit) {
+        ReadField<ErrorPolicy_Igno>(dest.bb_uv_split, "bb_uv_split", db);
+    }
+    dest.hasBbVelHead = (Get("bb_vel_head") != nullptr);
+    if (dest.hasBbVelHead) {
+        ReadField<ErrorPolicy_Igno>(dest.bb_vel_head, "bb_vel_head", db);
+    }
+    dest.hasBbVelTail = (Get("bb_vel_tail") != nullptr);
+    if (dest.hasBbVelTail) {
+        ReadField<ErrorPolicy_Igno>(dest.bb_vel_tail, "bb_vel_tail", db);
+    }
+    dest.hasBendingRandom = (Get("bending_random") != nullptr);
+    if (dest.hasBendingRandom) {
+        ReadField<ErrorPolicy_Igno>(dest.bending_random, "bending_random", db);
+    }
+    dest.hasBrownfac = (Get("brownfac") != nullptr);
+    if (dest.hasBrownfac) {
+        ReadField<ErrorPolicy_Igno>(dest.brownfac, "brownfac", db);
+    }
+    dest.hasColorVecMax = (Get("color_vec_max") != nullptr);
+    if (dest.hasColorVecMax) {
+        ReadField<ErrorPolicy_Igno>(dest.color_vec_max, "color_vec_max", db);
+    }
+    dest.hasCourantTarget = (Get("courant_target") != nullptr);
+    if (dest.hasCourantTarget) {
+        ReadField<ErrorPolicy_Igno>(dest.courant_target, "courant_target", db);
+    }
+    dest.hasDampfac = (Get("dampfac") != nullptr);
+    if (dest.hasDampfac) {
+        ReadField<ErrorPolicy_Igno>(dest.dampfac, "dampfac", db);
+    }
+    dest.hasDisp = (Get("disp") != nullptr);
+    if (dest.hasDisp) {
+        ReadField<ErrorPolicy_Igno>(dest.disp, "disp", db);
+    }
+    dest.hasDragfac = (Get("dragfac") != nullptr);
+    if (dest.hasDragfac) {
+        ReadField<ErrorPolicy_Igno>(dest.dragfac, "dragfac", db);
+    }
+    dest.hasDrawCol = (Get("draw_col") != nullptr);
+    if (dest.hasDrawCol) {
+        ReadField<ErrorPolicy_Igno>(dest.draw_col, "draw_col", db);
+    }
+    dest.hasDrawLine = (Get("draw_line") != nullptr);
+    if (dest.hasDrawLine) {
+        ReadFieldArray<ErrorPolicy_Igno>(dest.draw_line, "draw_line", db);
+    }
+    dest.hasDrawSize = (Get("draw_size") != nullptr);
+    if (dest.hasDrawSize) {
+        ReadField<ErrorPolicy_Igno>(dest.draw_size, "draw_size", db);
+    }
+    dest.hasEffHair = (Get("eff_hair") != nullptr);
+    if (dest.hasEffHair) {
+        ReadField<ErrorPolicy_Igno>(dest.eff_hair, "eff_hair", db);
+    }
+    dest.hasEffectorAmount = (Get("effector_amount") != nullptr);
+    if (dest.hasEffectorAmount) {
+        ReadField<ErrorPolicy_Igno>(dest.effector_amount, "effector_amount", db);
+    }
+    dest.hasIntegrator = (Get("integrator") != nullptr);
+    if (dest.hasIntegrator) {
+        ReadField<ErrorPolicy_Igno>(dest.integrator, "integrator", db);
+    }
+    dest.hasInterpolation = (Get("interpolation") != nullptr);
+    if (dest.hasInterpolation) {
+        ReadField<ErrorPolicy_Igno>(dest.interpolation, "interpolation", db);
+    }
+    dest.hasKeyedLoops = (Get("keyed_loops") != nullptr);
+    if (dest.hasKeyedLoops) {
+        ReadField<ErrorPolicy_Igno>(dest.keyed_loops, "keyed_loops", db);
+    }
+    dest.hasKeysStep = (Get("keys_step") != nullptr);
+    if (dest.hasKeysStep) {
+        ReadField<ErrorPolicy_Igno>(dest.keys_step, "keys_step", db);
+    }
+    dest.hasKinkAxis = (Get("kink_axis") != nullptr);
+    if (dest.hasKinkAxis) {
+        ReadField<ErrorPolicy_Igno>(dest.kink_axis, "kink_axis", db);
+    }
+    dest.hasObVel = (Get("ob_vel") != nullptr);
+    if (dest.hasObVel) {
+        ReadFieldArray<ErrorPolicy_Igno>(dest.ob_vel, "ob_vel", db);
+    }
+    dest.hasObfac = (Get("obfac") != nullptr);
+    if (dest.hasObfac) {
+        ReadField<ErrorPolicy_Igno>(dest.obfac, "obfac", db);
+    }
+    dest.hasPartfac = (Get("partfac") != nullptr);
+    if (dest.hasPartfac) {
+        ReadField<ErrorPolicy_Igno>(dest.partfac, "partfac", db);
+    }
+    dest.hasPsOffset = (Get("ps_offset") != nullptr);
+    if (dest.hasPsOffset) {
+        ReadFieldArray<ErrorPolicy_Igno>(dest.ps_offset, "ps_offset", db);
+    }
+    dest.hasRandfac = (Get("randfac") != nullptr);
+    if (dest.hasRandfac) {
+        ReadField<ErrorPolicy_Igno>(dest.randfac, "randfac", db);
+    }
+    dest.hasReactevent = (Get("reactevent") != nullptr);
+    if (dest.hasReactevent) {
+        ReadField<ErrorPolicy_Igno>(dest.reactevent, "reactevent", db);
+    }
+    dest.hasReactfac = (Get("reactfac") != nullptr);
+    if (dest.hasReactfac) {
+        ReadField<ErrorPolicy_Igno>(dest.reactfac, "reactfac", db);
+    }
+    dest.hasRotfrom = (Get("rotfrom") != nullptr);
+    if (dest.hasRotfrom) {
+        ReadField<ErrorPolicy_Igno>(dest.rotfrom, "rotfrom", db);
+    }
+    dest.hasRt = (Get("rt") != nullptr);
+    if (dest.hasRt) {
+        ReadField<ErrorPolicy_Igno>(dest.rt, "rt", db);
+    }
+    dest.hasSimplifyFlag = (Get("simplify_flag") != nullptr);
+    if (dest.hasSimplifyFlag) {
+        ReadField<ErrorPolicy_Igno>(dest.simplify_flag, "simplify_flag", db);
+    }
+    dest.hasSimplifyRate = (Get("simplify_rate") != nullptr);
+    if (dest.hasSimplifyRate) {
+        ReadField<ErrorPolicy_Igno>(dest.simplify_rate, "simplify_rate", db);
+    }
+    dest.hasSimplifyRefsize = (Get("simplify_refsize") != nullptr);
+    if (dest.hasSimplifyRefsize) {
+        ReadField<ErrorPolicy_Igno>(dest.simplify_refsize, "simplify_refsize", db);
+    }
+    dest.hasSimplifyTransition = (Get("simplify_transition") != nullptr);
+    if (dest.hasSimplifyTransition) {
+        ReadField<ErrorPolicy_Igno>(dest.simplify_transition, "simplify_transition", db);
+    }
+    dest.hasSimplifyViewport = (Get("simplify_viewport") != nullptr);
+    if (dest.hasSimplifyViewport) {
+        ReadField<ErrorPolicy_Igno>(dest.simplify_viewport, "simplify_viewport", db);
+    }
+    dest.hasSubframes = (Get("subframes") != nullptr);
+    if (dest.hasSubframes) {
+        ReadField<ErrorPolicy_Igno>(dest.subframes, "subframes", db);
+    }
+    dest.hasTanfac = (Get("tanfac") != nullptr);
+    if (dest.hasTanfac) {
+        ReadField<ErrorPolicy_Igno>(dest.tanfac, "tanfac", db);
+    }
+    dest.hasTexact = (Get("texact") != nullptr);
+    if (dest.hasTexact) {
+        ReadField<ErrorPolicy_Igno>(dest.texact, "texact", db);
+    }
+    dest.hasTimeFlag = (Get("time_flag") != nullptr);
+    if (dest.hasTimeFlag) {
+        ReadField<ErrorPolicy_Igno>(dest.time_flag, "time_flag", db);
+    }
+    dest.hasTimetweak = (Get("timetweak") != nullptr);
+    if (dest.hasTimetweak) {
+        ReadField<ErrorPolicy_Igno>(dest.timetweak, "timetweak", db);
+    }
+    dest.hasTrailCount = (Get("trail_count") != nullptr);
+    if (dest.hasTrailCount) {
+        ReadField<ErrorPolicy_Igno>(dest.trail_count, "trail_count", db);
+    }
+    dest.hasTwist = (Get("twist") != nullptr);
+    if (dest.hasTwist) {
+        ReadField<ErrorPolicy_Igno>(dest.twist, "twist", db);
+    }
+    dest.hasUseModifierStack = (Get("use_modifier_stack") != nullptr);
+    if (dest.hasUseModifierStack) {
+        ReadField<ErrorPolicy_Igno>(dest.use_modifier_stack, "use_modifier_stack", db);
+    }
+
     dest.hasKink = (Get("kink") != nullptr);
     if (dest.hasKink) {
         ReadField<ErrorPolicy_Igno>(dest.kink, "kink", db);
