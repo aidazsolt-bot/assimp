@@ -701,7 +701,10 @@ Assimp does **not** CPU-eval Brick/ColorRamp into typed maps.
     on `aiMaterial` via the existing flatten path.
   - nodes: idname/name, `procedural`/`kind` (incl. `Mapping`, `UVMap`, `TexCoord`,
     `MixShader`, `Fresnel`, `Principled`/`Glass`/`Glossy`/`Diffuse`), **unlinked input defaults**
-    (`value` / `rgba` / `vector`), **ColorBand** stops for `ShaderNodeValToRGB`.
+    (`value` / `rgba` / `vector`; SOCK_INT `value` as JSON integer from DNA
+    `bNodeSocketValueInt` — e.g. Repeat Input `Iterations`; omit when unread, never
+    RNA default `1`), **ColorBand** stops for `ShaderNodeValToRGB`.
+    `inSockets[]` / `outSockets[]` carry the same integer `value` when DNA resolves.
     **ShaderNodeScript:** `script.bytecode` / `bytecode_hash` when Present; `script.source`
     = DNA Text UTF-8 when resolved (also under `script.text.source`; omit if unread).
   - **UVMap (2026-11-29):** `ShaderNodeUVMap` → `kind:"UVMap"` + `uv_map` from DNA

@@ -3755,6 +3755,18 @@ void Structure::Convert<bNodeSocketValueFloat>(
 
 //--------------------------------------------------------------------------------
 template <>
+void Structure::Convert<bNodeSocketValueInt>(
+        bNodeSocketValueInt &dest,
+        const FileDatabase &db) const {
+    ReadField<ErrorPolicy_Igno>(dest.subtype, "subtype", db);
+    ReadField<ErrorPolicy_Igno>(dest.value, "value", db);
+    ReadField<ErrorPolicy_Igno>(dest.min, "min", db);
+    ReadField<ErrorPolicy_Igno>(dest.max, "max", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
 void Structure::Convert<bNodeSocketValueRGBA>(
         bNodeSocketValueRGBA &dest,
         const FileDatabase &db) const {
@@ -4168,9 +4180,10 @@ void Structure::Convert<bNodeSocket>(
         }
         db.reader->SetCurrentPos(old);
 
-        // eNodeSocketDatatype: SOCK_FLOAT=0, SOCK_VECTOR=1, SOCK_RGBA=2, SOCK_STRING=7
-        // (makesdna DNA_node_types.h). SOCK_VECTOR needed for ShaderNodeMapping
-        // Location/Rotation/Scale Presence when SDNAnr is 0.
+        // eNodeSocketDatatype: SOCK_FLOAT=0, SOCK_VECTOR=1, SOCK_RGBA=2, SOCK_INT=6,
+        // SOCK_STRING=7 (makesdna DNA_node_types.h). SOCK_VECTOR needed for
+        // ShaderNodeMapping Location/Rotation/Scale Presence when SDNAnr is 0.
+        // SOCK_INT needed for GeometryNodeRepeatInput Iterations (0al72).
         const char *valueStruct = nullptr;
         if (dest.type == 0) {
             valueStruct = "bNodeSocketValueFloat";
@@ -4178,6 +4191,8 @@ void Structure::Convert<bNodeSocket>(
             valueStruct = "bNodeSocketValueVector";
         } else if (dest.type == 2) {
             valueStruct = "bNodeSocketValueRGBA";
+        } else if (dest.type == 6) { // SOCK_INT
+            valueStruct = "bNodeSocketValueInt";
         } else if (dest.type == 7) { // SOCK_STRING
             valueStruct = "bNodeSocketValueString";
         }
@@ -5627,6 +5642,7 @@ void DNA::RegisterConverters() {
     converters["VolumeDisplay"] = DNA::FactoryPair(&Structure::Allocate<VolumeDisplay>, &Structure::Convert<VolumeDisplay>);
     converters["bNodeStack"] = DNA::FactoryPair(&Structure::Allocate<bNodeStack>, &Structure::Convert<bNodeStack>);
     converters["bNodeSocketValueFloat"] = DNA::FactoryPair(&Structure::Allocate<bNodeSocketValueFloat>, &Structure::Convert<bNodeSocketValueFloat>);
+    converters["bNodeSocketValueInt"] = DNA::FactoryPair(&Structure::Allocate<bNodeSocketValueInt>, &Structure::Convert<bNodeSocketValueInt>);
     converters["bNodeSocketValueRGBA"] = DNA::FactoryPair(&Structure::Allocate<bNodeSocketValueRGBA>, &Structure::Convert<bNodeSocketValueRGBA>);
     converters["bNodeSocketValueVector"] = DNA::FactoryPair(&Structure::Allocate<bNodeSocketValueVector>, &Structure::Convert<bNodeSocketValueVector>);
     converters["bNodeSocketValueString"] = DNA::FactoryPair(&Structure::Allocate<bNodeSocketValueString>, &Structure::Convert<bNodeSocketValueString>);

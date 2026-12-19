@@ -251,6 +251,19 @@ bool BlendReadSocketFloat(const Assimp::Blender::bNodeSocket &sock, float &out) 
     return false;
 }
 
+/** Presence: Int socket default_value (SOCK_INT / bNodeSocketValueInt). Omit when unread. */
+bool BlendReadSocketInt(const Assimp::Blender::bNodeSocket &sock, int &out) {
+    using namespace Assimp::Blender;
+    if (!sock.default_value || sock.default_value->dna_type == nullptr) {
+        return false;
+    }
+    if (BlendElemConvertedHullIs(*(sock.default_value), "bNodeSocketValueInt")) {
+        out = static_cast<const bNodeSocketValueInt *>(sock.default_value.get())->value;
+        return true;
+    }
+    return false;
+}
+
 bool BlendReadSocketColor(const Assimp::Blender::bNodeSocket &sock, float out[4]) {
     using namespace Assimp::Blender;
     if (!sock.default_value || sock.default_value->dna_type == nullptr) {
@@ -6486,10 +6499,12 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
             float f = 0.f;
             float rgba[4] = { 0, 0, 0, 0 };
             float vec[3] = { 0, 0, 0 };
+            int iv = 0;
             const bool gotF = !linked && BlendReadSocketFloat(*sock, f);
             const bool gotC = !linked && BlendReadSocketColor(*sock, rgba);
             const bool gotV = !linked && BlendReadSocketVector(*sock, vec);
-            if (gotF || gotC || gotV || linked) {
+            const bool gotI = !linked && BlendReadSocketInt(*sock, iv);
+            if (gotF || gotC || gotV || gotI || linked) {
                 const char *sname = sock->identifier[0] != '\0' ? sock->identifier : sock->name;
                 rapidjson::Value inp(rapidjson::kObjectType);
                 BlendJsonAddString(inp, a, "name", sname);
@@ -6512,6 +6527,11 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
                         BlendJsonAddDouble(inp, a, "defaultValue", dnaF);
                     } else if (BlendReadSocketColor(*sock, dnaC)) {
                         BlendJsonAddFloat4(inp, a, "defaultRgba", dnaC[0], dnaC[1], dnaC[2], dnaC[3]);
+                    } else {
+                        int dnaI = 0;
+                        if (BlendReadSocketInt(*sock, dnaI)) {
+                            BlendJsonAddInt(inp, a, "defaultValue", dnaI);
+                        }
                     }
                     // R2 #5: Fac / value paths through GroupInput need HostEval.
                     if (BlendNodeIsGroupInput(*n) || BlendSockNameIs(*sock, "Fac")) {
@@ -6536,6 +6556,8 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
                         f = BlendPrincipledCoatDnaToRna(f, *sock, *n, db);
                     }
                     BlendJsonAddDouble(inp, a, "value", f);
+                } else if (gotI) {
+                    BlendJsonAddInt(inp, a, "value", iv);
                 }
                 inputs.PushBack(inp, a);
             }
@@ -6620,12 +6642,15 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
                 float sf = 0.f;
                 float srgba[4] = { 0, 0, 0, 0 };
                 float svec[3] = { 0, 0, 0 };
+                int si = 0;
                 if (BlendReadSocketColor(*sock, srgba)) {
                     BlendJsonAddFloat4(so, a, "rgba", srgba[0], srgba[1], srgba[2], srgba[3]);
                 } else if (BlendReadSocketVector(*sock, svec)) {
                     BlendJsonAddFloat3(so, a, "vector", svec[0], svec[1], svec[2]);
                 } else if (BlendReadSocketFloat(*sock, sf)) {
                     BlendJsonAddDouble(so, a, "value", sf);
+                } else if (BlendReadSocketInt(*sock, si)) {
+                    BlendJsonAddInt(so, a, "value", si);
                 }
                 socks.PushBack(so, a);
                 cur = sock->next;

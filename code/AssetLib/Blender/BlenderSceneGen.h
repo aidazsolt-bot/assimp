@@ -341,6 +341,11 @@ void Structure::Convert<bNodeSocketValueFloat>(
         const FileDatabase &db) const;
 
 template <>
+void Structure::Convert<bNodeSocketValueInt>(
+        bNodeSocketValueInt &dest,
+        const FileDatabase &db) const;
+
+template <>
 void Structure::Convert<bNodeSocketValueRGBA>(
         bNodeSocketValueRGBA &dest,
         const FileDatabase &db) const;

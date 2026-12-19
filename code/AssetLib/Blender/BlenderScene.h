@@ -582,6 +582,14 @@ struct bNodeSocketValueFloat final : ElemBase {
     float value;
 };
 
+/** DNA bNodeSocketValueInt - SOCK_INT default_value (Repeat Input Iterations, etc.). */
+struct bNodeSocketValueInt final : ElemBase {
+    int subtype;
+    int value;
+    int min;
+    int max;
+};
+
 struct bNodeSocketValueRGBA final : ElemBase {
     float value[4];
 };
