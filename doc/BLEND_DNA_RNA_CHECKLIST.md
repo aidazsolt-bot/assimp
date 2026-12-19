@@ -2264,9 +2264,9 @@ Arris `Convert` = hull exists. Editor headers marked N/A.
 | `NodeSimulationItem` | no |  |  |  |  |  |  |  |  |  |
 | `NodeGeometrySimulationInput` | no |  |  |  |  |  |  |  |  |  |
 | `NodeGeometrySimulationOutput` | no |  |  |  |  |  |  |  |  |  |
-| `NodeRepeatItem` | no |  |  |  |  |  |  |  |  |  |
-| `NodeGeometryRepeatInput` | no |  |  |  |  |  |  |  |  |  |
-| `NodeGeometryRepeatOutput` | no |  |  |  |  |  |  |  |  |  |
+| `NodeRepeatItem` | yes (via Repeat Output `storageDump.items[]`) |  |  |  |  |  |  |  |  |  |
+| `NodeGeometryRepeatInput` | yes (`storageDump`) |  |  |  |  |  |  |  |  |  |
+| `NodeGeometryRepeatOutput` | yes (`storageDump`) |  |  |  |  |  |  |  |  |  |
 | `NodeGeometryForeachGeometryElementInput` | no |  |  |  |  |  |  |  |  |  |
 | `NodeForeachGeometryElementInputItem` | no |  |  |  |  |  |  |  |  |  |
 | `NodeForeachGeometryElementMainItem` | no |  |  |  |  |  |  |  |  |  |

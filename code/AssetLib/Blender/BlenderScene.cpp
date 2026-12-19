@@ -4325,6 +4325,8 @@ void Structure::Convert<bNode>(
                 { "ShaderNodeTexPointDensity", "NodeShaderTexPointDensity" },
                 { "ShaderNodeVectorTransform", "NodeShaderVectTransform" },
                 { "ShaderNodeVertexColor", "NodeShaderVertexColor" },
+                { "GeometryNodeRepeatInput", "NodeGeometryRepeatInput" },
+                { "GeometryNodeRepeatOutput", "NodeGeometryRepeatOutput" },
             };
             for (const auto &e : kDumpStorage) {
                 if (ptrval.val && dest.idname[0] != '\0' && std::strcmp(dest.idname, e.idname) == 0) {

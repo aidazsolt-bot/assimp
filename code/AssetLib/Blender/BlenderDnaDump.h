@@ -391,6 +391,7 @@ private:
 
     static bool IsForceArray(const std::string &structName, const std::string &n) {
         return (structName == "CurveMap" && n == "curve") || (structName == "CurveMap" && n == "table") ||
+               (structName == "NodeGeometryRepeatOutput" && n == "items") ||
                n == "strip_keyframe_data_array" || n == "channelbag_array" || n == "fcurve_array";
     }
 

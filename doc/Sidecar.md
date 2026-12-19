@@ -705,6 +705,11 @@ Assimp does **not** CPU-eval Brick/ColorRamp into typed maps.
     `bNodeSocketValueInt` — e.g. Repeat Input `Iterations`; omit when unread, never
     RNA default `1`), **ColorBand** stops for `ShaderNodeValToRGB`.
     `inSockets[]` / `outSockets[]` carry the same integer `value` when DNA resolves.
+    **Repeat zone storage:** `GeometryNodeRepeatInput` / `GeometryNodeRepeatOutput`
+    emit file-SDNA `storageDump` (`NodeGeometryRepeatInput.output_node_id`;
+    `NodeGeometryRepeatOutput` `items[]` / `items_num` / `active_index` /
+    `next_identifier` / `inspection_index` when those members exist in the file).
+    Omit the dump when storage or the SDNA struct is unread.
     **ShaderNodeScript:** `script.bytecode` / `bytecode_hash` when Present; `script.source`
     = DNA Text UTF-8 when resolved (also under `script.text.source`; omit if unread).
   - **UVMap (2026-11-29):** `ShaderNodeUVMap` → `kind:"UVMap"` + `uv_map` from DNA
