@@ -2179,6 +2179,10 @@ void Structure::Convert<ClothSimSettings>(
     BLEND_OPT(dest, internal_compression);
     BLEND_OPT(dest, max_internal_tension);
     BLEND_OPT(dest, max_internal_compression);
+    if (Get("*effector_weights") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.effector_weights, "*effector_weights", db);
+        dest.present.insert("effector_weights");
+    }
     db.reader->IncPtr(size);
 }
 
@@ -2203,6 +2207,7 @@ void Structure::Convert<ClothCollSettings>(
     BLEND_OPT(dest, vgroup_objcol);
     BLEND_OPT(dest, clamp);
     BLEND_OPT(dest, self_clamp);
+    BLEND_OPT_NAME(dest, groupName, group);
     db.reader->IncPtr(size);
 }
 
@@ -2618,6 +2623,65 @@ void Structure::Convert<DynamicPaintBrushSettings>(
     BLEND_OPT(dest, wave_clamp);
     BLEND_OPT(dest, max_velocity);
     BLEND_OPT(dest, smudge_strength);
+    if (Get("*paint_ramp") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.paint_ramp, "*paint_ramp", db);
+        dest.present.insert("paint_ramp");
+    }
+    if (Get("*vel_ramp") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.vel_ramp, "*vel_ramp", db);
+        dest.present.insert("vel_ramp");
+    }
+    BLEND_OPT_NAME(dest, psysName, psys);
+    db.reader->IncPtr(size);
+}
+
+template <>
+void Structure::Convert<DynamicPaintSurface>(
+        DynamicPaintSurface &dest,
+        const FileDatabase &db) const {
+    dest.present.clear();
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    BLEND_OPT_NAME(dest, brushGroupName, brush_group);
+    if (Get("*pointcache") != nullptr) {
+        ReadFieldPtr<ErrorPolicy_Igno>(dest.pointcache, "*pointcache", db);
+        dest.present.insert("pointcache");
+    }
+    BLEND_OPT_ARR(dest, name);
+    BLEND_OPT(dest, format);
+    BLEND_OPT(dest, type);
+    BLEND_OPT(dest, disp_type);
+    BLEND_OPT(dest, image_fileformat);
+    BLEND_OPT(dest, effect_ui);
+    BLEND_OPT(dest, init_color_type);
+    BLEND_OPT(dest, flags);
+    BLEND_OPT(dest, effect);
+    BLEND_OPT(dest, image_resolution);
+    BLEND_OPT(dest, substeps);
+    BLEND_OPT(dest, start_frame);
+    BLEND_OPT(dest, end_frame);
+    BLEND_OPT_ARR(dest, init_color);
+    BLEND_OPT_ARR(dest, init_layername);
+    BLEND_OPT(dest, dry_speed);
+    BLEND_OPT(dest, diss_speed);
+    BLEND_OPT(dest, color_dry_threshold);
+    BLEND_OPT(dest, depth_clamp);
+    BLEND_OPT(dest, disp_factor);
+    BLEND_OPT(dest, spread_speed);
+    BLEND_OPT(dest, color_spread_speed);
+    BLEND_OPT(dest, shrink_speed);
+    BLEND_OPT(dest, drip_vel);
+    BLEND_OPT(dest, drip_acc);
+    BLEND_OPT(dest, influence_scale);
+    BLEND_OPT(dest, radius_scale);
+    BLEND_OPT(dest, wave_damping);
+    BLEND_OPT(dest, wave_speed);
+    BLEND_OPT(dest, wave_timescale);
+    BLEND_OPT(dest, wave_spring);
+    BLEND_OPT(dest, wave_smoothness);
+    BLEND_OPT_ARR(dest, uvlayer_name);
+    BLEND_OPT_ARR(dest, image_output_path);
+    BLEND_OPT_ARR(dest, output_name);
+    BLEND_OPT_ARR(dest, output_name2);
     db.reader->IncPtr(size);
 }
 
@@ -2626,9 +2690,26 @@ void Structure::Convert<DynamicPaintCanvasSettings>(
         DynamicPaintCanvasSettings &dest,
         const FileDatabase &db) const {
     dest.present.clear();
+    dest.surfaces.clear();
     BLEND_OPT(dest, active_sur);
     BLEND_OPT(dest, flags);
     BLEND_OPT_ARR(dest, error);
+    if (Get("surfaces") != nullptr) {
+        dest.present.insert("surfaces");
+        ListBase lb;
+        ReadField<ErrorPolicy_Igno>(lb, "surfaces", db);
+        for (std::shared_ptr<ElemBase> cur = lb.first; cur;) {
+            const auto *surf = dynamic_cast<const DynamicPaintSurface *>(cur.get());
+            if (surf == nullptr) {
+                break;
+            }
+            dest.surfaces.push_back(*surf);
+            cur = surf->next;
+            if (dest.surfaces.size() > 10000) {
+                break;
+            }
+        }
+    }
     db.reader->IncPtr(size);
 }
 
@@ -3168,7 +3249,18 @@ void Structure::Convert<PointCache>(
     if (dest.hasStep) {
         ReadField<ErrorPolicy_Igno>(dest.step, "step", db);
     }
-    ReadField<ErrorPolicy_Igno>(dest.simframe, "simframe", db);
+    dest.hasSimframe = (Get("simframe") != nullptr);
+    if (dest.hasSimframe) {
+        ReadField<ErrorPolicy_Igno>(dest.simframe, "simframe", db);
+    }
+    dest.hasLastExact = (Get("last_exact") != nullptr);
+    if (dest.hasLastExact) {
+        ReadField<ErrorPolicy_Igno>(dest.last_exact, "last_exact", db);
+    }
+    dest.hasLastValid = (Get("last_valid") != nullptr);
+    if (dest.hasLastValid) {
+        ReadField<ErrorPolicy_Igno>(dest.last_valid, "last_valid", db);
+    }
     dest.hasStartframe = (Get("startframe") != nullptr);
     if (dest.hasStartframe) {
         ReadField<ErrorPolicy_Igno>(dest.startframe, "startframe", db);
@@ -3206,6 +3298,37 @@ void Structure::Convert<PointCache>(
     dest.hasCachedFramesLen = (Get("cached_frames_len") != nullptr);
     if (dest.hasCachedFramesLen) {
         ReadField<ErrorPolicy_Igno>(dest.cached_frames_len, "cached_frames_len", db);
+    }
+    dest.hasCachedFrames = false;
+    dest.cached_frames.clear();
+    if (Get("*cached_frames") != nullptr && dest.hasCachedFramesLen && dest.cached_frames_len > 0 &&
+            dest.cached_frames_len <= 100000) {
+        const StreamReaderAny::pos old = db.reader->GetCurrentPos();
+        try {
+            const Field &fp = (*this)["*cached_frames"];
+            db.reader->IncPtr(fp.offset);
+            Pointer ptrval;
+            Convert(ptrval, db);
+            db.reader->SetCurrentPos(old);
+            if (ptrval.val != 0) {
+                const FileBlockHead *block = LocateFileBlockForAddress(ptrval, db);
+                const size_t count = static_cast<size_t>(dest.cached_frames_len);
+                if (block && ptrval.val >= block->address.val &&
+                        ptrval.val - block->address.val <= block->size &&
+                        count <= block->size - static_cast<size_t>(ptrval.val - block->address.val)) {
+                    db.reader->SetCurrentPos(block->start + static_cast<size_t>(ptrval.val - block->address.val));
+                    dest.cached_frames.resize(count);
+                    for (size_t i = 0; i < count; ++i) {
+                        dest.cached_frames[i] = static_cast<int>(static_cast<unsigned char>(db.reader->GetU1()));
+                    }
+                    dest.hasCachedFrames = true;
+                }
+            }
+        } catch (const Error &) {
+            dest.cached_frames.clear();
+            dest.hasCachedFrames = false;
+        }
+        db.reader->SetCurrentPos(old);
     }
     db.reader->IncPtr(size);
 }
@@ -4145,9 +4268,18 @@ void Structure::Convert<NodeTexNoise>(
     // DNA: NodeTexBase base; int dimensions; uint8_t type; uint8_t normalize; ...
     // Read by field name (Presence) - subset struct, IncPtr uses DNA size.
     ReadNodeTexBase(dest.base, *this, db);
-    ReadField<ErrorPolicy_Igno>(dest.dimensions, "dimensions", db);
-    ReadField<ErrorPolicy_Igno>(dest.type, "type", db);
-    ReadField<ErrorPolicy_Igno>(dest.normalize, "normalize", db);
+    dest.hasDimensions = (Get("dimensions") != nullptr);
+    if (dest.hasDimensions) {
+        ReadField<ErrorPolicy_Igno>(dest.dimensions, "dimensions", db);
+    }
+    dest.hasType = (Get("type") != nullptr);
+    if (dest.hasType) {
+        ReadField<ErrorPolicy_Igno>(dest.type, "type", db);
+    }
+    dest.hasNormalize = (Get("normalize") != nullptr);
+    if (dest.hasNormalize) {
+        ReadField<ErrorPolicy_Igno>(dest.normalize, "normalize", db);
+    }
     db.reader->IncPtr(size);
 }
 
@@ -4248,7 +4380,10 @@ void Structure::Convert<bNode>(
     if (dest.hasCustom1) {
         ReadField<ErrorPolicy_Igno>(dest.custom1, "custom1", db);
     }
-    ReadField<ErrorPolicy_Igno>(dest.custom2, "custom2", db);
+    dest.hasCustom2 = (Get("custom2") != nullptr);
+    if (dest.hasCustom2) {
+        ReadField<ErrorPolicy_Igno>(dest.custom2, "custom2", db);
+    }
     dest.hasFlag = (Get("flag") != nullptr);
     if (dest.hasFlag) {
         ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
@@ -5621,6 +5756,7 @@ void DNA::RegisterConverters() {
     converters["ColorManagedColorspaceSettings"] = DNA::FactoryPair(&Structure::Allocate<ColorManagedColorspaceSettings>, &Structure::Convert<ColorManagedColorspaceSettings>);
     converters["DynamicPaintBrushSettings"] = DNA::FactoryPair(&Structure::Allocate<DynamicPaintBrushSettings>, &Structure::Convert<DynamicPaintBrushSettings>);
     converters["DynamicPaintCanvasSettings"] = DNA::FactoryPair(&Structure::Allocate<DynamicPaintCanvasSettings>, &Structure::Convert<DynamicPaintCanvasSettings>);
+    converters["DynamicPaintSurface"] = DNA::FactoryPair(&Structure::Allocate<DynamicPaintSurface>, &Structure::Convert<DynamicPaintSurface>);
     converters["ParticleSettings"] = DNA::FactoryPair(&Structure::Allocate<ParticleSettings>, &Structure::Convert<ParticleSettings>);
     converters["PointCache"] = DNA::FactoryPair(&Structure::Allocate<PointCache>, &Structure::Convert<PointCache>);
     converters["ParticleSystem"] = DNA::FactoryPair(&Structure::Allocate<ParticleSystem>, &Structure::Convert<ParticleSystem>);

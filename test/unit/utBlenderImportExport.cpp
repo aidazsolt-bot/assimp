@@ -599,14 +599,19 @@ TEST(utBlenderImporter, skinnedMeshKeepsAuthoredTopologyBuffers) {
         }
         sawSkinned = true;
         // Subsurf is not evaluated, so the authored buffers match the aiMesh topology 1:1.
-        unsigned int smooth = 0, cornerEdge = 0;
+        unsigned int smooth = 0, cornerEdge = 0, loopEdgeCrease = 0;
         for (unsigned int b = 0; b < sc->mNumBuffers; ++b) {
             const char *n = sc->mBuffers[b].mName.C_Str();
             if (!std::strcmp(n, "faceSmooth")) smooth = sc->mBuffers[b].mNumElements;
             if (!std::strcmp(n, "cornerEdge")) cornerEdge = sc->mBuffers[b].mNumElements;
+            if (!std::strcmp(n, "loopEdgeCrease")) loopEdgeCrease = sc->mBuffers[b].mNumElements;
         }
         EXPECT_EQ(mesh->mNumFaces, smooth);
         EXPECT_EQ(mesh->mNumVertices, cornerEdge);
+        // cat.blend 2.77 DNA authors MEdge.crease on Cube.001 (all zeros); omit when unread.
+        if (!std::strcmp(mesh->mName.C_Str(), "Cube.001")) {
+            EXPECT_EQ(mesh->mNumVertices, loopEdgeCrease);
+        }
     }
     EXPECT_TRUE(sawSkinned);
 }
@@ -643,6 +648,91 @@ TEST(utBlenderImporter, cameraNodeCarriesShiftAndSensorFit) {
     aiString fit;
     ASSERT_TRUE(cam->mMetaData->Get("$cam.blend.sensor_fit", fit));
     EXPECT_STREQ("AUTO", fit.C_Str());
+}
+
+TEST(utBlenderImporter, cameraDofEnabledFollowsDnaFlag) {
+    // 0al73: Water Caustics Camera bpy dof.use_dof=False; focus object Room stays.
+    const char *file =
+            "/usr/src/TestAdnroidNDKSDK/3D-Objekte/formats/blend/3.x/Water Caustics.blend";
+    {
+        std::ifstream in(file, std::ios::binary);
+        if (!in) {
+            GTEST_SKIP() << "Water Caustics.blend not present";
+        }
+    }
+    Assimp::Importer importer;
+    const aiScene *scene = importer.ReadFile(file, 0);
+    ASSERT_NE(nullptr, scene) << importer.GetErrorString();
+    const aiSceneSidecar *ssc = aiGetSceneSidecar(scene);
+    ASSERT_NE(nullptr, ssc);
+    ASSERT_NE(nullptr, ssc->mExtensionsJson);
+    rapidjson::Document doc;
+    doc.Parse(ssc->mExtensionsJson);
+    ASSERT_FALSE(doc.HasParseError());
+    ASSERT_TRUE(doc.HasMember("cameras"));
+    ASSERT_TRUE(doc["cameras"].IsArray());
+    ASSERT_FALSE(doc["cameras"].Empty());
+    const auto &cam = doc["cameras"][0];
+    ASSERT_TRUE(cam.HasMember("BLEND_camera_dof"));
+    const auto &dof = cam["BLEND_camera_dof"];
+    ASSERT_TRUE(dof.HasMember("enabled"));
+    EXPECT_FALSE(dof["enabled"].GetBool());
+    ASSERT_TRUE(dof.HasMember("dna"));
+    ASSERT_TRUE(dof["dna"].HasMember("flag"));
+    EXPECT_EQ(0, dof["dna"]["flag"].GetInt() & 1);
+    ASSERT_TRUE(dof["dna"].HasMember("use_dof"));
+    EXPECT_FALSE(dof["dna"]["use_dof"].GetBool());
+    ASSERT_TRUE(dof.HasMember("focusObject"));
+    EXPECT_STREQ("Room", dof["focusObject"].GetString());
+}
+
+TEST(utBlenderImporter, nodeTexNoiseStorageIsLoadVersioned) {
+    // 0al74: tiger.blend 2.80 SDNA NodeTexNoise is only NodeTexBase; bpy after load is FBM/3D/True.
+    const char *file = "/usr/src/TestAdnroidNDKSDK/3D-Objekte/formats/blend/2.x/tiger/tiger.blend";
+    {
+        std::ifstream in(file, std::ios::binary);
+        if (!in) {
+            GTEST_SKIP() << "Tiger blend not present";
+        }
+    }
+    Assimp::Importer importer;
+    const aiScene *scene = importer.ReadFile(file, 0);
+    ASSERT_NE(nullptr, scene) << importer.GetErrorString();
+    bool found = false;
+    for (unsigned int i = 0; i < scene->mNumMaterials; ++i) {
+        const aiMaterialSidecar *ms = aiGetMaterialSidecar(scene, i);
+        if (ms == nullptr || ms->mExtensionsJson == nullptr) {
+            continue;
+        }
+        rapidjson::Document doc;
+        doc.Parse(ms->mExtensionsJson);
+        if (doc.HasParseError() || !doc.HasMember("BLEND_shader_network")) {
+            continue;
+        }
+        const auto &nodes = doc["BLEND_shader_network"]["nodes"];
+        if (!nodes.IsArray()) {
+            continue;
+        }
+        for (const auto &n : nodes.GetArray()) {
+            if (!n.HasMember("storage") || !n["storage"].IsObject()) {
+                continue;
+            }
+            const auto &st = n["storage"];
+            if (!st.HasMember("dna") || std::strcmp(st["dna"].GetString(), "NodeTexNoise") != 0) {
+                continue;
+            }
+            found = true;
+            ASSERT_TRUE(st.HasMember("dimensions"));
+            EXPECT_EQ(3, st["dimensions"].GetInt());
+            ASSERT_TRUE(st.HasMember("type"));
+            EXPECT_EQ(1, st["type"].GetInt());
+            ASSERT_TRUE(st.HasMember("typeName"));
+            EXPECT_STREQ("FBM", st["typeName"].GetString());
+            ASSERT_TRUE(st.HasMember("normalize"));
+            EXPECT_EQ(1, st["normalize"].GetInt());
+        }
+    }
+    EXPECT_TRUE(found);
 }
 
 TEST(utBlenderImporter, importClassroomLinkedLibTexturesHostRelative) {

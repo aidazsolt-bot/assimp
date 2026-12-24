@@ -967,8 +967,8 @@ DNA members in `DNA_pointcache_types.h`: **21**. Arris Convert `PointCache`: **y
 | `startframe` | read |  |  |  |  |  |  |  |  |  |
 | `endframe` | read |  |  |  |  |  |  |  |  |  |
 | `editframe` | — |  |  |  |  |  |  |  |  |  |
-| `last_exact` | — |  |  |  |  |  |  |  |  |  |
-| `last_valid` | — |  |  |  |  |  |  |  |  |  |
+| `last_exact` | read |  |  |  |  |  |  |  |  |  |
+| `last_valid` | read |  |  |  |  |  |  |  |  |  |
 | `_pad` | — |  |  |  |  |  |  |  |  |  |
 | `totpoint` | read |  |  |  |  |  |  |  |  |  |
 | `index` | read |  |  |  |  |  |  |  |  |  |
@@ -978,12 +978,12 @@ DNA members in `DNA_pointcache_types.h`: **21**. Arris Convert `PointCache`: **y
 | `prev_name` | read |  |  |  |  |  |  |  |  |  |
 | `info` | read |  |  |  |  |  |  |  |  |  |
 | `path` | read |  |  |  |  |  |  |  |  |  |
-| `cached_frames` | — |  |  |  |  |  |  |  |  |  |
+| `cached_frames` | read |  |  |  |  |  |  |  |  |  |
 | `cached_frames_len` | read |  |  |  |  |  |  |  |  |  |
 | `_pad1` | — |  |  |  |  |  |  |  |  |  |
 | `mem_cache` | — |  |  |  |  |  |  |  |  |  |
 
-**Emit (2026-12-07):** `settings.pointCaches[]` on Smoke/Fluid domain nodes and `BLEND_physics_rigidbody.world.pointCache` (RigidBodyWorld) use the same keys. `settings.pointCache` on `BLEND_physics_softbody`/`_cloth`/`_particles`: `flag` (+`baked`/`outdated`/`simulationValid`/`diskCache`/`framesSkipped`/`external`), `startframe`, `endframe`, `step`, `totpoint`, `index`, `compression`, `name`, `path`(+`pathBlendRelative`, only if non-empty), `cachedFramesLen`, `prevName`, `info`. `editframe`/`last_*`/`cached_frames` stay unread (runtime). In-blend `mem_cache` frames are emitted as `pointCache.memCache.frames[]` (+`timing{fps,fpsBase,frameStart,frameEnd}`); raw arrays are `aiPhysicsSidecar::mBuffers`, referenced by index (`buffers{location,velocity,rotation,...}`, `extra[].buffer`).
+**Emit (2026-12-07, PointCache remainder 2026-12-24):** `settings.pointCaches[]` on Smoke/Fluid domain nodes and `BLEND_physics_rigidbody.world.pointCache` (RigidBodyWorld) use the same keys. `settings.pointCache` on `BLEND_physics_softbody`/`_cloth`/`_particles`: `flag` (+`baked`/`outdated`/`simulationValid`/`baking`/`diskCache`/`framesSkipped`/`external`/`readInfo`/`ignoreLibpath`), `simframe`, `lastExact`, `lastValid`, `startframe`, `endframe`, `step`, `totpoint`, `index`, `compression`, `name`, `path`(+`pathBlendRelative`, only if non-empty), `cachedFramesLen`, `cachedFrames[]` when the DNA pointer resolves, `prevName`, `info`. `editframe` stays unread (runtime). DNA has no checksum member. In-blend `mem_cache` frames are emitted as `pointCache.memCache.frames[]` (+`timing{fps,fpsBase,frameStart,frameEnd}`); raw arrays are `aiPhysicsSidecar::mBuffers`, referenced by index (`buffers{location,velocity,rotation,...}`, `extra[].buffer`).
 **Host usage:** never play a cache with `outdated`; `diskCache` true: `path` is empty in the file, Blender derives `blendcache_<name>/<name>_<frame>_<index>.bphys` from `name`+`index` at runtime, so the Host builds it relative to the blend; `diskCache` false and `cachedFramesLen > 0`: frames are inside the blend. Assimp never decodes (user order: Assimp does not bake/evaluate).
 
 ### ClothSimSettings (`ClothSimSettings` / Convert `ClothSimSettings`)
@@ -1294,6 +1294,8 @@ These RNA names are **not** extra SDNA fields. Arris emits RNA **after** Blender
 | `Collection.hide_render` | Collection flag | sidecar | 0al16 inventory; Host cull = object hideRender only |  |  |  |  |  |  |  |  |  |
 | `cycles_curves.shape / subdivisions` | Scene.id.properties["cycles_curves"] keys | sidecar | 0al20 omit if key absent (not ribbons/2) |  |  |  |  |  |  |  |  |  |
 | `ShaderNodeBsdfHair.component` | bNode.custom1 | sidecar | 0=Reflection 1=Transmission |  |  |  |  |  |  |  |  |  |
+| `ShaderNodeBsdfGlossy.distribution` | bNode.custom1 | sidecar | BECKMANN/GGX/ASHIKHMIN_SHIRLEY/MULTI_GGX; SHARP=1 keeps custom1, omits name |  |  |  |  |  |  |  |  |  |
+| `Shader RNA on custom1/custom2` | bNode.custom1 / custom2 | sidecar | emit DNA keys + RNA name when Present; omit name for unknown enum |  |  |  |  |  |  |  |  |  |
 | `Glossy/Glass Roughness RNA` | DNA roughness then versioning_280 sqrt | sidecar | no Host sqrt invent |  |  |  |  |  |  |  |  |  |
 | `Mix.blend_type` | bNode.custom1 / NodeShaderMix.blend_type | sidecar | omit if unread |  |  |  |  |  |  |  |  |  |
 
@@ -1307,7 +1309,7 @@ Specialized Convert fills extra sidecar/typed. Generic = marker + DNA type name 
 | # | eModifierType | Arris | U | SC | BN | Fil | Slim | WB | EEVEE | Cyc | UCyc |
 |---|---------------|-------|---|---|---|---|---|---|---|---|---|
 | 0 | `None` | marker (generic hull) |  |  |  |  |  |  |  |  |  |
-| 1 | `Subsurf` | partial tessellate + marker; armatureInput base topology (0al36): loops, material, smooth flag, edge/vertex creases; `uv_smooth`/`quality`/`boundary_smooth` when in SDNA |  |  |  |  |  |  |  |  |  |
+| 1 | `Subsurf` | marker; Assimp does not expand. armatureInput `kind:emitted_mesh` + `topologySource:aiMesh`; Host Subsurf reads `aiMesh` + `faceSmooth`/`cornerEdge`/`loopEdgeCrease`; `uv_smooth`/`quality`/`boundary_smooth` when in SDNA |  |  |  |  |  |  |  |  |  |
 | 2 | `Lattice` | marker (generic hull) |  |  |  |  |  |  |  |  |  |
 | 3 | `Curve` | sidecar curveObject + marker |  |  |  |  |  |  |  |  |  |
 | 4 | `Build` | marker (generic hull) |  |  |  |  |  |  |  |  |  |
@@ -3907,7 +3909,7 @@ Rule: Assimp emits Presence only (no bake, no evaluation, no derived data); refe
 
 | Topic | Emit key | Host hint |
 |-------|----------|-----------|
-| Armature input (A1) | `BLEND_skinningBinding.armatureInput` (`kind` `pre_subdivision_base` / `emitted_mesh`, `status`, buffers `basePositions`, `baseBoneVertexIds`, `baseBoneWeightValues`) | Skin base vertices, then subdivide; refuse on `status: unresolved`. |
+| Armature input (A1) | `BLEND_skinningBinding.armatureInput` (`kind` `emitted_mesh`, `emittedMeshIsDnaBase`, `topologySource:aiMesh`, `baseVertexCount`/`baseFaceCount`) | Skin the DNA `aiMesh`, then Host Subsurf from `faceSmooth`/`cornerEdge`/`loopEdgeCrease`; refuse on `status: unresolved`. |
 | Post-Armature stack (A2) | `postArmature.subdivision`, `postArmature.modifiers[]` | Apply authored `levels`/`renderLevels` on the Host; refuse `unsupported` modifiers. |
 | Bind matrices (A3) | `bindMatrices` report; unsnapped `mOffsetMatrix` | Use as is; log `nonAffineBones[]`, do not repair. |
 | Action identity (A5) | `BLEND_actionIdentity.occurrences[]` (raw flags) | Dedupe stash copies and derive muted from flag bits on the Host. |

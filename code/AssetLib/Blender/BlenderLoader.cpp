@@ -648,6 +648,13 @@ bool BlendNodeIsTexMusgrave(const Assimp::Blender::bNode &n) {
     return n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeTexMusgrave") == 0;
 }
 
+/** Blender MAIN_VERSION_FILE_ATLEAST(ver, sub). Missing subversion compares as 0. */
+bool BlendFileAtLeast(const Assimp::Blender::FileDatabase &db, int ver, int sub) {
+    const int fv = db.blender_file_version;
+    const int fs = db.has_blender_file_subversion ? db.blender_file_subversion : 0;
+    return fv > ver || (fv == ver && fs >= sub);
+}
+
 /** SHD_MUSGRAVE_* / SHD_NOISE_* alias; nullptr if unknown (do not invent). */
 const char *BlendMusgraveTypeAlias(int type) {
     switch (type) {
@@ -5247,6 +5254,405 @@ void BlendEmitMathMapRangePresence(rapidjson::Value &nj, rapidjson::Document::Al
     BlendJsonAddString(nj, a, "hostEval", "optional");
 }
 
+bool BlendNodeIdIs(const Assimp::Blender::bNode &n, const char *idname) {
+    return n.idname[0] != '\0' && std::strcmp(n.idname, idname) == 0;
+}
+
+const char *BlendGlossyDistName(int code, bool allowAshikhmin, bool allowMultiGgx) {
+    switch (code) {
+    case 0: return "BECKMANN";
+    case 2: return "GGX";
+    case 3: return allowAshikhmin ? "ASHIKHMIN_SHIRLEY" : nullptr;
+    case 4: return allowMultiGgx ? "MULTI_GGX" : nullptr;
+    default: return nullptr;
+    }
+}
+
+const char *BlendPrincipledDistName(int code) {
+    switch (code) {
+    case 2: return "GGX";
+    case 4: return "MULTI_GGX";
+    default: return nullptr;
+    }
+}
+
+const char *BlendSubsurfaceMethodName(int code) {
+    switch (code) {
+    case 0: return "COMPATIBLE";
+    case 1: return "CUBIC";
+    case 2: return "GAUSSIAN";
+    case 3: return "BURLEY";
+    case 4: return "RANDOM_WALK_LEGACY";
+    case 5: return "RANDOM_WALK_SKIN";
+    case 6: return "RANDOM_WALK";
+    default: return nullptr;
+    }
+}
+
+const char *BlendScatterPhaseName(int code) {
+    switch (code) {
+    case 0: return "HENYEY_GREENSTEIN";
+    case 1: return "FOURNIER_FORAND";
+    case 2: return "DRAINE";
+    case 3: return "RAYLEIGH";
+    case 4: return "MIE";
+    default: return nullptr;
+    }
+}
+
+const char *BlendMappingTypeName(int code) {
+    switch (code) {
+    case 0: return "POINT";
+    case 1: return "TEXTURE";
+    case 2: return "VECTOR";
+    case 3: return "NORMAL";
+    default: return nullptr;
+    }
+}
+
+const char *BlendVectorRotateTypeName(int code) {
+    switch (code) {
+    case 0: return "AXIS_ANGLE";
+    case 1: return "X_AXIS";
+    case 2: return "Y_AXIS";
+    case 3: return "Z_AXIS";
+    case 4: return "EULER_XYZ";
+    default: return nullptr;
+    }
+}
+
+const char *BlendTexDimensionsName(int code) {
+    switch (code) {
+    case 1: return "1D";
+    case 2: return "2D";
+    case 3: return "3D";
+    case 4: return "4D";
+    default: return nullptr;
+    }
+}
+
+const char *BlendDispSpaceName(int code, bool vectorDisp) {
+    // DNA eNodeSpace_Normal: TANGENT=0 OBJECT=1 WORLD=2.
+    // Displacement RNA items are OBJECT/WORLD (1/2). Vector Displacement is TANGENT/OBJECT/WORLD.
+    if (vectorDisp) {
+        switch (code) {
+        case 0: return "TANGENT";
+        case 1: return "OBJECT";
+        case 2: return "WORLD";
+        default: return nullptr;
+        }
+    }
+    switch (code) {
+    case 1: return "OBJECT";
+    case 2: return "WORLD";
+    default: return nullptr;
+    }
+}
+
+const char *BlendVectorMathOpName(int code) {
+    switch (code) {
+    case 0: return "ADD";
+    case 1: return "SUBTRACT";
+    case 2: return "MULTIPLY";
+    case 3: return "DIVIDE";
+    case 4: return "CROSS_PRODUCT";
+    case 5: return "PROJECT";
+    case 6: return "REFLECT";
+    case 7: return "DOT_PRODUCT";
+    case 8: return "DISTANCE";
+    case 9: return "LENGTH";
+    case 10: return "SCALE";
+    case 11: return "NORMALIZE";
+    case 12: return "SNAP";
+    case 13: return "FLOOR";
+    case 14: return "CEIL";
+    case 15: return "MODULO";
+    case 16: return "FRACTION";
+    case 17: return "ABSOLUTE";
+    case 18: return "MINIMUM";
+    case 19: return "MAXIMUM";
+    case 20: return "WRAP";
+    case 21: return "SINE";
+    case 22: return "COSINE";
+    case 23: return "TANGENT";
+    case 24: return "REFRACT";
+    case 25: return "FACEFORWARD";
+    case 26: return "MULTIPLY_ADD";
+    case 27: return "POWER";
+    case 28: return "SIGN";
+    case 29: return "ROUND";
+    default: return nullptr;
+    }
+}
+
+const char *BlendCombSepColorModeName(int code) {
+    switch (code) {
+    case 0: return "RGB";
+    case 1: return "HSV";
+    case 2: return "HSL";
+    default: return nullptr;
+    }
+}
+
+const char *BlendMixDataTypeName(int code) {
+    switch (code) {
+    case 0: return "FLOAT";
+    case 1: return "VECTOR";
+    case 2: return "RGBA";
+    case 3: return "SHADER";
+    case 14: return "ROTATION";
+    default: return nullptr;
+    }
+}
+
+/** RNA on bNode.custom1/custom2: emit DNA keys plus RNA names when the file stores the field. */
+void BlendEmitShaderCustomPresence(rapidjson::Value &nj, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::bNode &n) {
+    using namespace Assimp::Blender;
+    const auto emitC1 = [&]() {
+        if (n.hasCustom1) {
+            BlendJsonAddInt(nj, a, "custom1", static_cast<int>(n.custom1));
+        }
+    };
+    const auto emitC2 = [&]() {
+        if (n.hasCustom2) {
+            BlendJsonAddInt(nj, a, "custom2", static_cast<int>(n.custom2));
+        }
+    };
+    const auto emitName = [&](const char *key, const char *name) {
+        if (name != nullptr) {
+            BlendJsonAddString(nj, a, key, name);
+        }
+    };
+    const int c1 = static_cast<int>(n.custom1);
+    const int c2 = static_cast<int>(n.custom2);
+
+    if (BlendNodeIsGlossy(n)) {
+        emitC1();
+        if (n.hasCustom1) {
+            emitName("distribution", BlendGlossyDistName(c1, true, true));
+        }
+        return;
+    }
+    if (BlendNodeIsGlass(n)) {
+        emitC1();
+        if (n.hasCustom1) {
+            emitName("distribution", BlendGlossyDistName(c1, false, true));
+        }
+        return;
+    }
+    if (BlendNodeIdIs(n, "ShaderNodeBsdfRefraction")) {
+        emitC1();
+        if (n.hasCustom1) {
+            emitName("distribution", BlendGlossyDistName(c1, false, false));
+        }
+        return;
+    }
+    if (BlendNodeIsPrincipled(n)) {
+        emitC1();
+        emitC2();
+        if (n.hasCustom1) {
+            emitName("distribution", BlendPrincipledDistName(c1));
+        }
+        if (n.hasCustom2) {
+            emitName("subsurface_method", BlendSubsurfaceMethodName(c2));
+        }
+        return;
+    }
+    if (BlendNodeIdIs(n, "ShaderNodeBsdfMetallic")) {
+        emitC1();
+        emitC2();
+        if (n.hasCustom1) {
+            emitName("distribution", BlendGlossyDistName(c1, false, true));
+        }
+        if (n.hasCustom2) {
+            emitName("fresnel_type", c2 == 0 ? "PHYSICAL_CONDUCTOR" : (c2 == 1 ? "F82" : nullptr));
+        }
+        return;
+    }
+    if (BlendNodeIdIs(n, "ShaderNodeBsdfSheen")) {
+        emitC1();
+        if (n.hasCustom1) {
+            emitName("distribution", c1 == 0 ? "ASHIKHMIN" : (c1 == 1 ? "MICROFIBER" : nullptr));
+        }
+        return;
+    }
+    if (BlendNodeIdIs(n, "ShaderNodeBsdfToon")) {
+        emitC1();
+        if (n.hasCustom1) {
+            emitName("component", c1 == 0 ? "DIFFUSE" : (c1 == 1 ? "GLOSSY" : nullptr));
+        }
+        return;
+    }
+    if (BlendNodeIsHair(n)) {
+        emitC1();
+        if (n.hasCustom1) {
+            if (c1 == 0) {
+                BlendJsonAddString(nj, a, "component", "Reflection");
+            } else if (c1 == 1) {
+                BlendJsonAddString(nj, a, "component", "Transmission");
+            }
+        }
+        return;
+    }
+    if (BlendNodeIdIs(n, "ShaderNodeVolumeScatter") || BlendNodeIdIs(n, "ShaderNodeVolumeCoefficients")) {
+        emitC1();
+        if (n.hasCustom1) {
+            emitName("phase", BlendScatterPhaseName(c1));
+        }
+        return;
+    }
+    if (BlendNodeIdIs(n, "ShaderNodeLightEvaluation")) {
+        emitC1();
+        if (n.hasCustom1) {
+            emitName("mode", c1 == 0 ? "DIFFUSE" : (c1 == 1 ? "GLOSSY" : nullptr));
+        }
+        return;
+    }
+    if (BlendNodeIdIs(n, "ShaderNodeSubsurfaceScattering")) {
+        emitC1();
+        if (n.hasCustom1) {
+            emitName("falloff", BlendSubsurfaceMethodName(c1));
+        }
+        return;
+    }
+    if (BlendNodeIsMath(n) || BlendNodeIsMapRange(n) || BlendNodeIsMixRgbBlendType(n) ||
+            BlendNodeIsAnyShaderOutput(n)) {
+        emitC1();
+        emitC2();
+        return;
+    }
+    if (BlendNodeIdIs(n, "ShaderNodeMix")) {
+        emitC1();
+        if (n.hasCustom1) {
+            BlendJsonAddInt(nj, a, "data_typeCode", c1);
+            emitName("data_type", BlendMixDataTypeName(c1));
+        }
+        return;
+    }
+    if (BlendNodeIdIs(n, "ShaderNodeVectorMath")) {
+        emitC1();
+        if (n.hasCustom1) {
+            BlendJsonAddInt(nj, a, "operationCode", c1);
+            emitName("operation", BlendVectorMathOpName(c1));
+        }
+        return;
+    }
+    if (BlendNodeIdIs(n, "ShaderNodeCombineColor") || BlendNodeIdIs(n, "ShaderNodeSeparateColor")) {
+        emitC1();
+        if (n.hasCustom1) {
+            emitName("mode", BlendCombSepColorModeName(c1));
+        }
+        return;
+    }
+    if (BlendNodeIsTexBrick(n)) {
+        emitC1();
+        emitC2();
+        if (n.hasCustom1) {
+            BlendJsonAddInt(nj, a, "offset_frequency", c1);
+        }
+        if (n.hasCustom2) {
+            BlendJsonAddInt(nj, a, "squash_frequency", c2);
+        }
+        return;
+    }
+    if (BlendNodeIdIs(n, "ShaderNodeClamp")) {
+        emitC1();
+        if (n.hasCustom1) {
+            emitName("clamp_type", c1 == 0 ? "MINMAX" : (c1 == 1 ? "RANGE" : nullptr));
+        }
+        return;
+    }
+    if (BlendNodeIsMapping(n)) {
+        emitC1();
+        if (n.hasCustom1) {
+            emitName("vector_type", BlendMappingTypeName(c1));
+        }
+        return;
+    }
+    if (BlendNodeIdIs(n, "ShaderNodeVectorRotate")) {
+        emitC1();
+        emitC2();
+        if (n.hasCustom1) {
+            emitName("rotation_type", BlendVectorRotateTypeName(c1));
+        }
+        if (n.hasCustom2) {
+            BlendJsonAddBool(nj, a, "invert", c2 != 0);
+        }
+        return;
+    }
+    if (BlendNodeIsBump(n)) {
+        emitC1();
+        if (n.hasCustom1) {
+            BlendJsonAddBool(nj, a, "invert", (c1 & 1) != 0);
+        }
+        return;
+    }
+    if (BlendNodeIsTexCoord(n) || BlendNodeIsUVMap(n)) {
+        emitC1();
+        if (n.hasCustom1) {
+            BlendJsonAddBool(nj, a, "from_instancer", (c1 & 1) != 0);
+        }
+        return;
+    }
+    if (BlendNodeIdIs(n, "ShaderNodeWireframe") || BlendNodeIdIs(n, "ShaderNodeTexWireframe")) {
+        emitC1();
+        if (n.hasCustom1) {
+            BlendJsonAddBool(nj, a, "use_pixel_size", (c1 & 1) != 0);
+        }
+        return;
+    }
+    if (BlendNodeIdIs(n, "ShaderNodeTexWhiteNoise")) {
+        emitC1();
+        if (n.hasCustom1) {
+            emitName("noise_dimensions", BlendTexDimensionsName(c1));
+        }
+        return;
+    }
+    if (BlendNodeIdIs(n, "ShaderNodeUVAlongStroke")) {
+        emitC1();
+        if (n.hasCustom1) {
+            BlendJsonAddBool(nj, a, "use_tips", (c1 & 1) != 0);
+        }
+        return;
+    }
+    if (BlendNodeIdIs(n, "ShaderNodeRaycast")) {
+        emitC1();
+        if (n.hasCustom1) {
+            BlendJsonAddBool(nj, a, "only_local", c1 != 0);
+        }
+        return;
+    }
+    if (BlendNodeIdIs(n, "ShaderNodeVectorDisplacement")) {
+        emitC1();
+        if (n.hasCustom1) {
+            emitName("space", BlendDispSpaceName(c1, true));
+        }
+        return;
+    }
+    if (BlendNodeIdIs(n, "ShaderNodeDisplacement")) {
+        emitC1();
+        if (n.hasCustom1) {
+            emitName("space", BlendDispSpaceName(c1, false));
+        }
+        return;
+    }
+    if (BlendNodeIdIs(n, "ShaderNodeBevel") || BlendNodeIdIs(n, "ShaderNodeAmbientOcclusion")) {
+        emitC1();
+        if (n.hasCustom1) {
+            BlendJsonAddInt(nj, a, "samples", c1);
+        }
+        if (BlendNodeIdIs(n, "ShaderNodeAmbientOcclusion")) {
+            emitC2();
+            if (n.hasCustom2) {
+                BlendJsonAddBool(nj, a, "inside", (c2 & 1) != 0);
+                BlendJsonAddBool(nj, a, "only_local", (c2 & 2) != 0);
+            }
+        }
+        return;
+    }
+}
+
 /** Blender ID.name is "NTTreeName" - strip 2-char block code when present. */
 std::string BlendDnaIdNameBody(const char *idName) {
     if (idName == nullptr || idName[0] == '\0') {
@@ -5797,7 +6203,9 @@ static std::string BlendBuildCurveJson(const Assimp::Blender::Curve &cu, const c
  * individual hulls for network emit - this is the single dump path.
  */
 bool BlendEmitNodeStorageJson(rapidjson::Value &nj, rapidjson::Document::AllocatorType &a,
-        const Assimp::Blender::ElemBase *storage) {
+        const Assimp::Blender::ElemBase *storage,
+        const Assimp::Blender::FileDatabase *db = nullptr,
+        BlendShaderNetRoot rootKind = BlendShaderNetRoot::Material) {
     using namespace Assimp::Blender;
     if (storage == nullptr) {
         return false;
@@ -5837,12 +6245,29 @@ bool BlendEmitNodeStorageJson(rapidjson::Value &nj, rapidjson::Document::Allocat
     if (BlendElemConvertedHullIs(*storage, "NodeTexNoise")) {
         const auto *noise = static_cast<const NodeTexNoise *>(storage);
         BlendJsonAddString(st, a, "dna", "NodeTexNoise");
-        BlendJsonAddInt(st, a, "dimensions", noise->dimensions);
-        BlendJsonAddInt(st, a, "type", static_cast<int>(noise->type));
-        if (const char *alias = BlendMusgraveTypeAlias(static_cast<int>(noise->type))) {
-            BlendJsonAddString(st, a, "typeName", alias);
+        // 0al74: emit as after Blender load versioning. Members absent from this
+        // file's SDNA are still written by versioning_280/400/401 on load, so the
+        // versioned value is Presence of the loaded node. Files already past a
+        // gate keep authored storage; unread and unversioned members stay omitted.
+        const bool shaderTree = (rootKind != BlendShaderNetRoot::LineStyle);
+        const bool verDim = (db != nullptr && shaderTree && !BlendFileAtLeast(*db, 281, 7));
+        const bool verType = (db != nullptr && !BlendFileAtLeast(*db, 401, 4));
+        const bool verNorm = (db != nullptr && !BlendFileAtLeast(*db, 400, 16));
+        if (noise->hasDimensions || verDim) {
+            const int dimensions = verDim ? 3 : noise->dimensions;
+            BlendJsonAddInt(st, a, "dimensions", dimensions);
         }
-        BlendJsonAddInt(st, a, "normalize", static_cast<int>(noise->normalize));
+        if (noise->hasType || verType) {
+            const int type = verType ? 1 : static_cast<int>(noise->type); // SHD_NOISE_FBM
+            BlendJsonAddInt(st, a, "type", type);
+            if (const char *alias = BlendMusgraveTypeAlias(type)) {
+                BlendJsonAddString(st, a, "typeName", alias);
+            }
+        }
+        if (noise->hasNormalize || verNorm) {
+            const int normalize = verNorm ? 1 : static_cast<int>(noise->normalize);
+            BlendJsonAddInt(st, a, "normalize", normalize);
+        }
         BlendEmitNodeTexBase(st, a, noise->base);
         return finish();
     }
@@ -6454,12 +6879,6 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
             BlendJsonAddString(node, a, "kind", "Diffuse");
         } else if (BlendNodeIsHair(*n)) {
             BlendJsonAddString(node, a, "kind", "Hair");
-            BlendJsonAddInt(node, a, "custom1", static_cast<int>(n->custom1));
-            if (n->custom1 == 0) {
-                BlendJsonAddString(node, a, "component", "Reflection");
-            } else if (n->custom1 == 1) {
-                BlendJsonAddString(node, a, "component", "Transmission");
-            }
         } else if (BlendNodeIsAnyShaderOutput(*n)) {
             BlendEmitOutputPresence(node, a, *n);
         } else if (BlendNodeIsAddShader(*n)) {
@@ -6486,6 +6905,7 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
         } else if (BlendNodeIsGroupOutput(*n)) {
             BlendJsonAddString(node, a, "kind", "GroupOutput");
         }
+        BlendEmitShaderCustomPresence(node, a, *n);
 
         const BlendNodeGraph *own = fn.graph != nullptr ? fn.graph : &g;
         rapidjson::Value inputs(rapidjson::kArrayType);
@@ -6715,7 +7135,7 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
         }
 
         if (n->storage) {
-            BlendEmitNodeStorageJson(node, a, n->storage.get());
+            BlendEmitNodeStorageJson(node, a, n->storage.get(), db, rootKind);
         }
         nodes.PushBack(node, a);
     }
@@ -7278,6 +7698,18 @@ static void BlendEmitPointCacheRef(rapidjson::Value &settings, rapidjson::Docume
         BlendJsonAddBool(c, a, "diskCache", (pc.flag & (1 << 6)) != 0);
         BlendJsonAddBool(c, a, "framesSkipped", (pc.flag & (1 << 8)) != 0);
         BlendJsonAddBool(c, a, "external", (pc.flag & (1 << 9)) != 0);
+        BlendJsonAddBool(c, a, "baking", (pc.flag & (1 << 3)) != 0);
+        BlendJsonAddBool(c, a, "readInfo", (pc.flag & (1 << 10)) != 0);
+        BlendJsonAddBool(c, a, "ignoreLibpath", (pc.flag & (1 << 11)) != 0);
+    }
+    if (pc.hasSimframe) {
+        BlendJsonAddInt(c, a, "simframe", pc.simframe);
+    }
+    if (pc.hasLastExact) {
+        BlendJsonAddInt(c, a, "lastExact", pc.last_exact);
+    }
+    if (pc.hasLastValid) {
+        BlendJsonAddInt(c, a, "lastValid", pc.last_valid);
     }
     if (pc.hasStartframe) {
         BlendJsonAddInt(c, a, "startframe", pc.startframe);
@@ -7316,6 +7748,13 @@ static void BlendEmitPointCacheRef(rapidjson::Value &settings, rapidjson::Docume
     }
     if (pc.hasCachedFramesLen) {
         BlendJsonAddInt(c, a, "cachedFramesLen", pc.cached_frames_len);
+    }
+    if (pc.hasCachedFrames) {
+        rapidjson::Value frames(rapidjson::kArrayType);
+        for (int f : pc.cached_frames) {
+            frames.PushBack(f, a);
+        }
+        BlendJsonAddMember(c, a, "cachedFrames", std::move(frames));
     }
     if (pc.prev_name[0] != '\0') {
         BlendJsonAddString(c, a, "prevName", pc.prev_name);
@@ -7466,6 +7905,86 @@ static void BlendEmitDynamicPaintBrushSettings(rapidjson::Value &o, rapidjson::D
     if (p.count("wave_clamp") != 0) { BlendJsonAddDouble(o, a, "wave_clamp", s.wave_clamp); }
     if (p.count("max_velocity") != 0) { BlendJsonAddDouble(o, a, "max_velocity", s.max_velocity); }
     if (p.count("smudge_strength") != 0) { BlendJsonAddDouble(o, a, "smudge_strength", s.smudge_strength); }
+    if (p.count("psys") != 0 && !s.psysName.empty()) { BlendJsonAddString(o, a, "psys", s.psysName); }
+    auto emitCoba = [&](const char *key, const Assimp::Blender::ColorBand &coba) {
+        rapidjson::Value oC(rapidjson::kObjectType);
+        BlendJsonAddInt(oC, a, "tot", static_cast<int>(coba.tot));
+        BlendJsonAddInt(oC, a, "cur", static_cast<int>(coba.cur));
+        BlendJsonAddInt(oC, a, "ipotype", static_cast<int>(coba.ipotype));
+        BlendJsonAddInt(oC, a, "ipotype_hue", static_cast<int>(coba.ipotype_hue));
+        BlendJsonAddInt(oC, a, "color_mode", static_cast<int>(coba.color_mode));
+        const int tot = std::max(0, std::min(static_cast<int>(coba.tot), 32));
+        rapidjson::Value data(rapidjson::kArrayType);
+        for (int i = 0; i < tot; ++i) {
+            const auto &e = coba.data[i];
+            rapidjson::Value ent(rapidjson::kObjectType);
+            BlendJsonAddDouble(ent, a, "r", e.r);
+            BlendJsonAddDouble(ent, a, "g", e.g);
+            BlendJsonAddDouble(ent, a, "b", e.b);
+            BlendJsonAddDouble(ent, a, "a", e.a);
+            BlendJsonAddDouble(ent, a, "pos", e.pos);
+            data.PushBack(ent, a);
+        }
+        BlendJsonAddMember(oC, a, "data", std::move(data));
+        BlendJsonAddMember(o, a, key, std::move(oC));
+    };
+    if (p.count("paint_ramp") != 0 && s.paint_ramp) {
+        emitCoba("paint_ramp", *s.paint_ramp);
+    }
+    if (p.count("vel_ramp") != 0 && s.vel_ramp) {
+        emitCoba("vel_ramp", *s.vel_ramp);
+    }
+}
+static void BlendEmitDynamicPaintSurface(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
+        const Assimp::Blender::DynamicPaintSurface &s) {
+    using Assimp::Blender::BlendJsonAddDouble;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddString;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddFloat4;
+    const auto &p = s.present;
+    if (p.count("name") != 0 && s.name[0] != '\0') { BlendJsonAddString(o, a, "name", s.name); }
+    if (p.count("format") != 0) { BlendJsonAddInt(o, a, "format", static_cast<int>(s.format)); }
+    if (p.count("type") != 0) { BlendJsonAddInt(o, a, "type", static_cast<int>(s.type)); }
+    if (p.count("disp_type") != 0) { BlendJsonAddInt(o, a, "disp_type", static_cast<int>(s.disp_type)); }
+    if (p.count("image_fileformat") != 0) { BlendJsonAddInt(o, a, "image_fileformat", static_cast<int>(s.image_fileformat)); }
+    if (p.count("effect_ui") != 0) { BlendJsonAddInt(o, a, "effect_ui", static_cast<int>(s.effect_ui)); }
+    if (p.count("init_color_type") != 0) { BlendJsonAddInt(o, a, "init_color_type", static_cast<int>(s.init_color_type)); }
+    if (p.count("flags") != 0) { BlendJsonAddInt(o, a, "flags", s.flags); }
+    if (p.count("effect") != 0) { BlendJsonAddInt(o, a, "effect", s.effect); }
+    if (p.count("image_resolution") != 0) { BlendJsonAddInt(o, a, "image_resolution", s.image_resolution); }
+    if (p.count("substeps") != 0) { BlendJsonAddInt(o, a, "substeps", s.substeps); }
+    if (p.count("start_frame") != 0) { BlendJsonAddInt(o, a, "start_frame", s.start_frame); }
+    if (p.count("end_frame") != 0) { BlendJsonAddInt(o, a, "end_frame", s.end_frame); }
+    if (p.count("init_color") != 0) {
+        BlendJsonAddFloat4(o, a, "init_color", s.init_color[0], s.init_color[1], s.init_color[2], s.init_color[3]);
+    }
+    if (p.count("init_layername") != 0 && s.init_layername[0] != '\0') { BlendJsonAddString(o, a, "init_layername", s.init_layername); }
+    if (p.count("dry_speed") != 0) { BlendJsonAddInt(o, a, "dry_speed", s.dry_speed); }
+    if (p.count("diss_speed") != 0) { BlendJsonAddInt(o, a, "diss_speed", s.diss_speed); }
+    if (p.count("color_dry_threshold") != 0) { BlendJsonAddDouble(o, a, "color_dry_threshold", s.color_dry_threshold); }
+    if (p.count("depth_clamp") != 0) { BlendJsonAddDouble(o, a, "depth_clamp", s.depth_clamp); }
+    if (p.count("disp_factor") != 0) { BlendJsonAddDouble(o, a, "disp_factor", s.disp_factor); }
+    if (p.count("spread_speed") != 0) { BlendJsonAddDouble(o, a, "spread_speed", s.spread_speed); }
+    if (p.count("color_spread_speed") != 0) { BlendJsonAddDouble(o, a, "color_spread_speed", s.color_spread_speed); }
+    if (p.count("shrink_speed") != 0) { BlendJsonAddDouble(o, a, "shrink_speed", s.shrink_speed); }
+    if (p.count("drip_vel") != 0) { BlendJsonAddDouble(o, a, "drip_vel", s.drip_vel); }
+    if (p.count("drip_acc") != 0) { BlendJsonAddDouble(o, a, "drip_acc", s.drip_acc); }
+    if (p.count("influence_scale") != 0) { BlendJsonAddDouble(o, a, "influence_scale", s.influence_scale); }
+    if (p.count("radius_scale") != 0) { BlendJsonAddDouble(o, a, "radius_scale", s.radius_scale); }
+    if (p.count("wave_damping") != 0) { BlendJsonAddDouble(o, a, "wave_damping", s.wave_damping); }
+    if (p.count("wave_speed") != 0) { BlendJsonAddDouble(o, a, "wave_speed", s.wave_speed); }
+    if (p.count("wave_timescale") != 0) { BlendJsonAddDouble(o, a, "wave_timescale", s.wave_timescale); }
+    if (p.count("wave_spring") != 0) { BlendJsonAddDouble(o, a, "wave_spring", s.wave_spring); }
+    if (p.count("wave_smoothness") != 0) { BlendJsonAddDouble(o, a, "wave_smoothness", s.wave_smoothness); }
+    if (p.count("uvlayer_name") != 0 && s.uvlayer_name[0] != '\0') { BlendJsonAddString(o, a, "uvlayer_name", s.uvlayer_name); }
+    if (p.count("image_output_path") != 0 && s.image_output_path[0] != '\0') { BlendJsonAddString(o, a, "image_output_path", s.image_output_path); }
+    if (p.count("output_name") != 0 && s.output_name[0] != '\0') { BlendJsonAddString(o, a, "output_name", s.output_name); }
+    if (p.count("output_name2") != 0 && s.output_name2[0] != '\0') { BlendJsonAddString(o, a, "output_name2", s.output_name2); }
+    if (p.count("brush_group") != 0 && !s.brushGroupName.empty()) { BlendJsonAddString(o, a, "brush_group", s.brushGroupName); }
+    if (s.pointcache) {
+        BlendEmitPointCacheRef(o, a, *s.pointcache, nullptr, nullptr);
+    }
 }
 static void BlendEmitDynamicPaintCanvasSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
         const Assimp::Blender::DynamicPaintCanvasSettings &s) {
@@ -7479,6 +7998,15 @@ static void BlendEmitDynamicPaintCanvasSettings(rapidjson::Value &o, rapidjson::
     if (p.count("active_sur") != 0) { BlendJsonAddInt(o, a, "active_sur", static_cast<int>(s.active_sur)); }
     if (p.count("flags") != 0) { BlendJsonAddInt(o, a, "flags", static_cast<int>(s.flags)); }
     if (p.count("error") != 0 && s.error[0] != '\0') { BlendJsonAddString(o, a, "error", s.error); }
+    if (p.count("surfaces") != 0) {
+        rapidjson::Value arr(rapidjson::kArrayType);
+        for (const auto &surf : s.surfaces) {
+            rapidjson::Value one(rapidjson::kObjectType);
+            BlendEmitDynamicPaintSurface(one, a, surf);
+            arr.PushBack(one, a);
+        }
+        BlendJsonAddMember(o, a, "surfaces", std::move(arr));
+    }
 }
 static void BlendEmitFluidDomainSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
         const Assimp::Blender::FluidDomainSettings &s) {
@@ -7859,7 +8387,10 @@ static void BlendEmitCameraDOFSettings(rapidjson::Value &o, rapidjson::Document:
     if (p.count("aperture_rotation") != 0) { BlendJsonAddDouble(o, a, "aperture_rotation", s.aperture_rotation); }
     if (p.count("aperture_ratio") != 0) { BlendJsonAddDouble(o, a, "aperture_ratio", s.aperture_ratio); }
     if (p.count("aperture_blades") != 0) { BlendJsonAddInt(o, a, "aperture_blades", static_cast<int>(s.aperture_blades)); }
-    if (p.count("flag") != 0) { BlendJsonAddInt(o, a, "flag", static_cast<int>(s.flag)); }
+    if (p.count("flag") != 0) {
+        BlendJsonAddInt(o, a, "flag", static_cast<int>(s.flag));
+        BlendJsonAddBool(o, a, "use_dof", (s.flag & CameraDOFSettings::Flag_Enabled) != 0);
+    }
 }
 static void BlendEmitClothSimSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
         const Assimp::Blender::ClothSimSettings &s) {
@@ -7935,6 +8466,27 @@ static void BlendEmitClothSimSettings(rapidjson::Value &o, rapidjson::Document::
     if (p.count("internal_compression") != 0) { BlendJsonAddDouble(o, a, "internal_compression", s.internal_compression); }
     if (p.count("max_internal_tension") != 0) { BlendJsonAddDouble(o, a, "max_internal_tension", s.max_internal_tension); }
     if (p.count("max_internal_compression") != 0) { BlendJsonAddDouble(o, a, "max_internal_compression", s.max_internal_compression); }
+    if (p.count("effector_weights") != 0 && s.effector_weights) {
+        const Assimp::Blender::EffectorWeights &ew = *s.effector_weights;
+        rapidjson::Value ewJson(rapidjson::kObjectType);
+        if (ew.present.count("weight") != 0) {
+            rapidjson::Value warr(rapidjson::kArrayType);
+            for (float w : ew.weight) {
+                warr.PushBack(w, a);
+            }
+            BlendJsonAddMember(ewJson, a, "weight", std::move(warr));
+            BlendJsonAddDouble(ewJson, a, "all", ew.weight[0]);
+        }
+        if (ew.present.count("global_gravity") != 0) {
+            BlendJsonAddDouble(ewJson, a, "global_gravity", ew.global_gravity);
+        }
+        if (ew.present.count("flag") != 0) {
+            BlendJsonAddInt(ewJson, a, "flag", static_cast<int>(ew.flag));
+        }
+        if (!ewJson.ObjectEmpty()) {
+            BlendJsonAddMember(o, a, "effector_weights", std::move(ewJson));
+        }
+    }
 }
 static void BlendEmitClothCollSettings(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
         const Assimp::Blender::ClothCollSettings &s) {
@@ -7959,6 +8511,7 @@ static void BlendEmitClothCollSettings(rapidjson::Value &o, rapidjson::Document:
     if (p.count("vgroup_objcol") != 0) { BlendJsonAddInt(o, a, "vgroup_objcol", static_cast<int>(s.vgroup_objcol)); }
     if (p.count("clamp") != 0) { BlendJsonAddDouble(o, a, "clamp", s.clamp); }
     if (p.count("self_clamp") != 0) { BlendJsonAddDouble(o, a, "self_clamp", s.self_clamp); }
+    if (p.count("group") != 0 && !s.groupName.empty()) { BlendJsonAddString(o, a, "group", s.groupName); }
 }
 
 static void BlendEmitClothModifierPresence(rapidjson::Value &settings, rapidjson::Document::AllocatorType &a,
@@ -8196,8 +8749,11 @@ static void BlendPointCacheRefFromDump(rapidjson::Value &out, rapidjson::Documen
         BlendJsonAddBool(out, a, "diskCache", (v & (1 << 6)) != 0);
         BlendJsonAddBool(out, a, "framesSkipped", (v & (1 << 8)) != 0);
         BlendJsonAddBool(out, a, "external", (v & (1 << 9)) != 0);
+        BlendJsonAddBool(out, a, "baking", (v & (1 << 3)) != 0);
+        BlendJsonAddBool(out, a, "readInfo", (v & (1 << 10)) != 0);
+        BlendJsonAddBool(out, a, "ignoreLibpath", (v & (1 << 11)) != 0);
     }
-    static const char *const kInts[] = { "startframe", "endframe", "step", "totpoint", "index", "compression" };
+    static const char *const kInts[] = { "startframe", "endframe", "step", "totpoint", "index", "compression", "simframe" };
     for (const char *k : kInts) {
         if (intOf(k, v)) {
             BlendJsonAddInt(out, a, k, v);
@@ -8216,6 +8772,21 @@ static void BlendPointCacheRefFromDump(rapidjson::Value &out, rapidjson::Documen
     }
     if (intOf("cached_frames_len", v)) {
         BlendJsonAddInt(out, a, "cachedFramesLen", v);
+    }
+    if (intOf("last_exact", v)) {
+        BlendJsonAddInt(out, a, "lastExact", v);
+    }
+    if (intOf("last_valid", v)) {
+        BlendJsonAddInt(out, a, "lastValid", v);
+    }
+    if (pc.HasMember("cached_frames") && pc["cached_frames"].IsArray()) {
+        rapidjson::Value frames(rapidjson::kArrayType);
+        for (const auto &f : pc["cached_frames"].GetArray()) {
+            if (f.IsInt()) {
+                frames.PushBack(f.GetInt(), a);
+            }
+        }
+        BlendJsonAddMember(out, a, "cachedFrames", std::move(frames));
     }
     if (pc.HasMember("prev_name") && pc["prev_name"].IsString() && pc["prev_name"].GetStringLength() > 0) {
         BlendJsonAddString(out, a, "prevName", pc["prev_name"].GetString());
@@ -11946,8 +12517,10 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                     geom = "sim_only";
                 }
                 BlendJsonAddString(settings, na, "geometry_mode", geom);
+                BlendJsonAddInt(settings, na, "geometry_modeCode", ocean->geometry_mode);
             }
             if (ocean->hasFlag) {
+                BlendJsonAddInt(settings, na, "flag", static_cast<int>(ocean->flag));
                 BlendJsonAddBool(settings, na, "use_foam",
                         (ocean->flag & OceanModifierData::Flag_GenerateFoam) != 0);
             }
@@ -12020,6 +12593,7 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
             BlendJsonAddString(settings, na, "source", "SolidifyModifierData");
             if (sol->hasOffset) {
                 BlendJsonAddDouble(settings, na, "thickness", sol->offset);
+                BlendJsonAddDouble(settings, na, "offset", sol->offset);
             }
             const auto &sp = sol->present;
             const auto addF = [&](const char *k, float v) { if (sp.count(k) != 0) BlendJsonAddDouble(settings, na, k, v); };
@@ -13876,7 +14450,9 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
                     ai.AddMember("armatureModifierIndex", armIdx, al);
                     ai.AddMember("space", "mesh_local", al);
                     ai.AddMember("baseVertexCount", out->mMeshes[mi]->mNumVertices, al);
+                    ai.AddMember("baseFaceCount", out->mMeshes[mi]->mNumFaces, al);
                     ai.AddMember("emittedMeshIsDnaBase", true, al);
+                    ai.AddMember("topologySource", "aiMesh", al);
                     // Assimp does not evaluate Mirror/Subsurf: live verts are the DNA mesh.
                     // Host-bake: preArmature (e.g. Mirror) -> skin this vertex set -> postArmature (Subsurf).
                     ai.AddMember("status", "complete", al);
@@ -13914,7 +14490,8 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
             if (eb.name == "faceSmooth") {
                 return m != nullptr && eb.numElements == m->mNumFaces;
             }
-            const bool perCorner = eb.name == "customLoopNormal" || eb.name == "sharpEdge" || eb.name == "cornerEdge";
+            const bool perCorner = eb.name == "customLoopNormal" || eb.name == "sharpEdge" || eb.name == "cornerEdge" ||
+                               eb.name == "loopEdgeCrease" || eb.name == "loopVertexCrease";
             return !perCorner || (m != nullptr && eb.numElements == m->mNumVertices);
         };
         size_t validExtra = 0;
@@ -16142,6 +16719,7 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
         }
         std::map<aiMesh *, std::vector<uint8_t>> fsBuf, seBuf;
         std::map<aiMesh *, std::vector<uint32_t>> ceBuf;
+        std::map<aiMesh *, std::vector<float>> ecBuf;
         for (int i = 0; i < mesh->totface; ++i) {
             const MFace &mf = mesh->mface[static_cast<size_t>(i)];
             aiMesh *const out = temp[mat_num_to_mesh_idx[mf.mat_nr]];
@@ -16153,6 +16731,10 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
                 const bool found = it != edgeOf.end();
                 ceBuf[out].push_back(found ? it->second : 0xFFFFFFFFu);
                 seBuf[out].push_back(found && (mesh->medge[it->second].flag & (1 << 9)) ? 1 : 0);
+                if (found && conv_data.db.blender_file_version < 300) {
+                    ecBuf[out].push_back(
+                            static_cast<float>(static_cast<unsigned char>(mesh->medge[it->second].crease)) / 255.f);
+                }
             }
         }
         const auto pushBuf = [&](aiMesh *m, const char *name, aiSidecarComponentType ct, const void *data, size_t bytes, size_t elems) {
@@ -16174,6 +16756,14 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
         for (auto &kv : seBuf) {
             pushBuf(kv.first, "sharpEdge", aiSidecarComponentType_UnsignedByte, kv.second.data(), kv.second.size(), kv.second.size());
         }
+        if (haveEdges && conv_data.db.blender_file_version < 300) {
+            for (auto &kv : ecBuf) {
+                if (kv.first != nullptr && kv.second.size() == kv.first->mNumVertices) {
+                    pushBuf(kv.first, "loopEdgeCrease", aiSidecarComponentType_Float, kv.second.data(),
+                            kv.second.size() * sizeof(float), kv.second.size());
+                }
+            }
+        }
     }
 
     // Authored sharp_edge / custom loop normals as raw per-corner sidecar buffers (aiMesh vertex order = DNA loop order).
@@ -16184,6 +16774,7 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
         if (ReadMeshSubdivAttrs(*mesh, conv_data.db, sa)) {
             std::map<aiMesh *, std::vector<uint8_t>> fsBuf;
             std::map<aiMesh *, std::vector<uint32_t>> ceBuf;
+            std::map<aiMesh *, std::vector<float>> ecBuf, vcBuf;
             for (int i = 0; i < mesh->totpoly; ++i) {
                 const MPoly &mp = mesh->mpoly[static_cast<size_t>(i)];
                 aiMesh *const out = temp[mat_num_to_mesh_idx[mp.mat_nr]];
@@ -16193,6 +16784,26 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
                 for (int j = 0; j < mp.totloop && sa.cornerEdgeKnown; ++j) {
                     const size_t li = static_cast<size_t>(mp.loopstart + j);
                     ceBuf[out].push_back(li < sa.cornerEdge.size() ? static_cast<uint32_t>(sa.cornerEdge[li]) : 0u);
+                }
+                if (sa.edgeCreaseKnown && sa.cornerEdgeKnown) {
+                    for (int j = 0; j < mp.totloop; ++j) {
+                        const size_t li = static_cast<size_t>(mp.loopstart + j);
+                        const int e = (li < sa.cornerEdge.size()) ? sa.cornerEdge[li] : -1;
+                        if (e < 0 || static_cast<size_t>(e) >= sa.edgeCrease.size()) {
+                            continue;
+                        }
+                        ecBuf[out].push_back(sa.edgeCrease[static_cast<size_t>(e)]);
+                    }
+                }
+                if (sa.vertCreaseKnown) {
+                    for (int j = 0; j < mp.totloop; ++j) {
+                        const size_t li = static_cast<size_t>(mp.loopstart + j);
+                        const int v = (li < mesh->mloop.size()) ? mesh->mloop[li].v : -1;
+                        if (v < 0 || static_cast<size_t>(v) >= sa.vertCrease.size()) {
+                            continue;
+                        }
+                        vcBuf[out].push_back(sa.vertCrease[static_cast<size_t>(v)]);
+                    }
                 }
             }
             for (auto &kv : fsBuf) {
@@ -16214,6 +16825,23 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
                 buf.numElements = static_cast<unsigned>(kv.second.size());
                 conv_data.meshExtraBuffers[kv.first].push_back(std::move(buf));
             }
+            auto pushCrease = [&](std::map<aiMesh *, std::vector<float>> &src, const char *name) {
+                for (auto &kv : src) {
+                    if (kv.first == nullptr || kv.second.size() != kv.first->mNumVertices) {
+                        continue;
+                    }
+                    ConversionData::MeshExtraBuffer buf;
+                    buf.name = name;
+                    buf.numComponents = 1;
+                    buf.componentType = static_cast<unsigned>(aiSidecarComponentType_Float);
+                    buf.bytes.resize(kv.second.size() * sizeof(float));
+                    std::memcpy(buf.bytes.data(), kv.second.data(), buf.bytes.size());
+                    buf.numElements = static_cast<unsigned>(kv.second.size());
+                    conv_data.meshExtraBuffers[kv.first].push_back(std::move(buf));
+                }
+            };
+            pushCrease(ecBuf, "loopEdgeCrease");
+            pushCrease(vcBuf, "loopVertexCrease");
         }
         BlendMeshNormalAttrs na;
         if (ReadMeshNormalAttrs(*mesh, conv_data.db, na)) {
@@ -16456,6 +17084,7 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
     // C8 sidecar: DOF / focus-object bind (not an aiCamera field) — Presence only.
     const Object *focusObj = nullptr;
     bool dofEnabled = false;
+    bool haveDofEnabled = false;
     float focusDistance = 0.f;
     bool hasFocusDistance = false;
     float apertureFstop = 0.f;
@@ -16465,17 +17094,18 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
     const char *dofSource = nullptr;
 
     // 0al70: DOF Presence from DNA present-set (no invent from >0 defaults alone).
+    // 0al73: enabled follows DNA CameraDOFSettings.flag CAM_DOF_ENABLED; focus_object does not force it.
     if (cam->dof.focus_object || cam->dof.present.count("flag") != 0 ||
             cam->dof.present.count("focus_distance") != 0 || cam->dof.present.count("aperture_fstop") != 0 ||
             cam->dof.present.count("aperture_blades") != 0 || cam->dof.present.count("aperture_ratio") != 0 ||
             cam->dof.present.count("aperture_rotation") != 0 || cam->dof.present.count("focus_subtarget") != 0) {
         dofSource = "Camera.dof";
-        if (cam->dof.present.count("flag") != 0 && (cam->dof.flag & CameraDOFSettings::Flag_Enabled)) {
-            dofEnabled = true;
+        if (cam->dof.present.count("flag") != 0) {
+            haveDofEnabled = true;
+            dofEnabled = (cam->dof.flag & CameraDOFSettings::Flag_Enabled) != 0;
         }
         if (cam->dof.focus_object) {
             focusObj = cam->dof.focus_object.get();
-            dofEnabled = true;
         }
         if (cam->dof.present.count("focus_distance") != 0) {
             focusDistance = cam->dof.focus_distance;
@@ -16494,11 +17124,13 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
         // Legacy *dof_ob (tiger.blend / pre-2.8).
         dofSource = "Camera.dof_ob";
         focusObj = cam->dof_ob.get();
+        haveDofEnabled = true;
         dofEnabled = true;
     }
-    // gpu_dof only supplements when DOF is actually active (dof_ob / dof.flag / focus_object).
+    const bool haveDofBag = (dofSource != nullptr) || dofEnabled || focusObj != nullptr;
+    // gpu_dof only supplements when a DOF bag is already authored (dof / dof_ob / focus).
     // Do not emit from unused gpu_dof defaults alone (e.g. fstop=128 on non-DOF cams).
-    if (dofEnabled || focusObj != nullptr) {
+    if (haveDofBag) {
         if (cam->gpu_dof.focus_distance > 0.f || cam->gpu_dof.fstop > 0.f || cam->gpu_dof.num_blades > 0) {
             if (dofSource == nullptr) {
                 dofSource = "Camera.gpu_dof";
@@ -16520,7 +17152,7 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
         }
     }
 
-    if (dofEnabled || focusObj != nullptr) {
+    if (haveDofBag) {
         rapidjson::Document patch;
         patch.SetObject();
         auto &a = patch.GetAllocator();
@@ -16528,7 +17160,9 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
         if (dofSource != nullptr) {
             BlendJsonAddString(dof, a, "source", dofSource);
         }
-        BlendJsonAddBool(dof, a, "enabled", dofEnabled);
+        if (haveDofEnabled) {
+            BlendJsonAddBool(dof, a, "enabled", dofEnabled);
+        }
         if (focusObj != nullptr && focusObj->id.name[0] != '\0') {
             const char *fname = focusObj->id.name + 2;
             BlendJsonAddString(dof, a, "focusObject", fname);

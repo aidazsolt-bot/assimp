@@ -50,6 +50,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <cstring>
 #include <string>
 #include <unordered_set>
+#include <vector>
 
 namespace Assimp::Blender {
 
@@ -112,6 +113,7 @@ struct Image;
 struct Collection;
 struct Library;
 struct IDProperty;
+struct PointCache;
 
 #include <memory>
 
@@ -789,6 +791,9 @@ struct NodeTexNoise final : ElemBase {
     int dimensions;
     char type; // DNA uint8 SHD_NOISE_* / SHD_MUSGRAVE_*
     char normalize;
+    bool hasDimensions = false;
+    bool hasType = false;
+    bool hasNormalize = false;
 
     NodeTexNoise() :
             dimensions(0),
@@ -949,6 +954,7 @@ struct bNode final : ElemBase {
     int flag; // DNA eNode_Flag (NODE_DO_OUTPUT, NODE_MUTED, ...)
     /** Assimp Presence: DNA field existed (not Blender SDNA names). */
     bool hasCustom1;
+    bool hasCustom2;
     bool hasFlag;
     std::shared_ptr<ElemBase> id; // e.g. Image* for ShaderNodeTexImage
     /** Editor data as stored (Presence flags: DNA field existed). */
@@ -985,6 +991,7 @@ struct bNode final : ElemBase {
         custom2 = 0;
         flag = 0;
         hasCustom1 = false;
+        hasCustom2 = false;
         hasFlag = false;
         memset(label, 0, sizeof label);
         location[0] = location[1] = 0.f;
@@ -1246,6 +1253,53 @@ struct DynamicPaintBrushSettings final : ElemBase {
     float wave_clamp = 0.f;
     float max_velocity = 0.f;
     float smudge_strength = 0.f;
+    std::shared_ptr<ColorBand> paint_ramp;
+    std::shared_ptr<ColorBand> vel_ramp;
+    std::string psysName;
+    BlendFieldSet present;
+};
+
+/** DNA DynamicPaintSurface (canvas.surfaces). */
+struct DynamicPaintSurface final : ElemBase {
+    std::shared_ptr<DynamicPaintSurface> next;
+    std::string brushGroupName;
+    std::shared_ptr<PointCache> pointcache;
+    char name[64] = {};
+    short format = 0;
+    short type = 0;
+    short disp_type = 0;
+    short image_fileformat = 0;
+    short effect_ui = 0;
+    short init_color_type = 0;
+    int flags = 0;
+    int effect = 0;
+    int image_resolution = 0;
+    int substeps = 0;
+    int start_frame = 0;
+    int end_frame = 0;
+    float init_color[4] = {};
+    char init_layername[68] = {};
+    int dry_speed = 0;
+    int diss_speed = 0;
+    float color_dry_threshold = 0.f;
+    float depth_clamp = 0.f;
+    float disp_factor = 0.f;
+    float spread_speed = 0.f;
+    float color_spread_speed = 0.f;
+    float shrink_speed = 0.f;
+    float drip_vel = 0.f;
+    float drip_acc = 0.f;
+    float influence_scale = 0.f;
+    float radius_scale = 0.f;
+    float wave_damping = 0.f;
+    float wave_speed = 0.f;
+    float wave_timescale = 0.f;
+    float wave_spring = 0.f;
+    float wave_smoothness = 0.f;
+    char uvlayer_name[68] = {};
+    char image_output_path[1024] = {};
+    char output_name[68] = {};
+    char output_name2[68] = {};
     BlendFieldSet present;
 };
 
@@ -1254,6 +1308,7 @@ struct DynamicPaintCanvasSettings final : ElemBase {
     short active_sur = 0;
     short flags = 0;
     char error[64] = {};
+    std::vector<DynamicPaintSurface> surfaces;
     BlendFieldSet present;
 };
 
@@ -2244,6 +2299,7 @@ struct ClothSimSettings final : ElemBase {
     float internal_compression = 0.f;
     float max_internal_tension = 0.f;
     float max_internal_compression = 0.f;
+    std::shared_ptr<EffectorWeights> effector_weights;
     BlendFieldSet present;
 };
 
@@ -2264,6 +2320,7 @@ struct ClothCollSettings final : ElemBase {
     short vgroup_objcol = 0;
     float clamp = 0.f;
     float self_clamp = 0.f;
+    std::string groupName;
     BlendFieldSet present;
 };
 
@@ -3130,11 +3187,16 @@ struct PointCache final : ElemBase {
     char name[64] WARN;
     char path[1024] WARN;
     char prev_name[64] WARN;
-    char info[64] WARN;
+    char info[128] WARN;
+    int last_exact WARN;
+    int last_valid WARN;
     int cached_frames_len WARN;
+    std::vector<int> cached_frames;
     bool hasCachedFramesLen WARN;
+    bool hasCachedFrames WARN;
     bool hasFlag WARN;
     bool hasStep WARN;
+    bool hasSimframe WARN;
     bool hasStartframe WARN;
     bool hasEndframe WARN;
     bool hasTotpoint WARN;
@@ -3142,6 +3204,8 @@ struct PointCache final : ElemBase {
     bool hasCompression WARN;
     bool hasName WARN;
     bool hasPath WARN;
+    bool hasLastExact WARN;
+    bool hasLastValid WARN;
 
     PointCache() :
             flag(0),
@@ -3152,17 +3216,23 @@ struct PointCache final : ElemBase {
             totpoint(0),
             index(0),
             compression(0),
+            last_exact(0),
+            last_valid(0),
             cached_frames_len(0),
             hasCachedFramesLen(false),
+            hasCachedFrames(false),
             hasFlag(false),
             hasStep(false),
+            hasSimframe(false),
             hasStartframe(false),
             hasEndframe(false),
             hasTotpoint(false),
             hasIndex(false),
             hasCompression(false),
             hasName(false),
-            hasPath(false) {
+            hasPath(false),
+            hasLastExact(false),
+            hasLastValid(false) {
         name[0] = '\0';
         path[0] = '\0';
         prev_name[0] = '\0';
