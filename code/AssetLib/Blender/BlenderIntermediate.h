@@ -56,6 +56,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <assimp/material.h>
 #include <assimp/texture.h>
 #include <cstdint>
+#include <cstring>
 #include <deque>
 #include <memory>
 #include <set>
@@ -138,7 +139,9 @@ private:
 // The C++ standard defines and expects this behavior: true if lhs < rhs, false otherwise.
 struct ObjectCompare {
     bool operator()(const Object *left, const Object *right) const {
-        return ::strncmp(left->id.name, right->id.name, strlen(left->id.name)) < 0;
+        // Full-string order. strncmp(..., strlen(left)) treats "store_armature" and
+        // "store_armature.001" as equivalent and drops one object from the child set.
+        return ::strcmp(left->id.name, right->id.name) < 0;
     }
 };
 
@@ -162,7 +165,7 @@ struct ConversionData {
     // The C++ standard defines and expects this behavior: true if lhs < rhs, false otherwise.
     struct ObjectCompare {
         bool operator()(const Object *left, const Object *right) const {
-            return ::strncmp(left->id.name, right->id.name, strlen(left->id.name)) < 0;
+            return ::strcmp(left->id.name, right->id.name) < 0;
         }
     };
 

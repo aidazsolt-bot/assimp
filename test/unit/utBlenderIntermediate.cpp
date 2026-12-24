@@ -78,6 +78,14 @@ TEST_F(BlenderIntermediateTest, ConversionData_ObjectCompareTest) {
     Blender::ObjectCompare cmp_false_because_first_is_greater_than_second;
     res = cmp_false_because_first_is_greater_than_second(&obj2, &obj1);
     EXPECT_FALSE(res);
+
+    Object prefix, extended;
+    strncpy(prefix.id.name, "OBstore_armature", sizeof(prefix.id.name));
+    strncpy(extended.id.name, "OBstore_armature.001", sizeof(extended.id.name));
+    Blender::ObjectCompare cmp;
+    EXPECT_TRUE(cmp(&prefix, &extended));
+    EXPECT_FALSE(cmp(&extended, &prefix));
+    EXPECT_FALSE(cmp(&prefix, &prefix));
 }
 
 TEST_F(BlenderIntermediateTest, UnboundAnimationSidecarIsAccessibleWithoutTypedAnimation) {

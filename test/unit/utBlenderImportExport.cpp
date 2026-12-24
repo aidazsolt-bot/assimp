@@ -54,6 +54,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <set>
+#include <string>
 
 using namespace Assimp;
 
@@ -795,6 +797,72 @@ TEST(utBlenderImporter, importClassroomLinkedLibTexturesHostRelative) {
     EXPECT_TRUE(sawLeather);
     EXPECT_TRUE(sawPencil);
     EXPECT_TRUE(sawZapSidecarMap);
+}
+
+static void CollectBlenderNodeNames(const aiNode *node, std::set<std::string> &names) {
+    if (node == nullptr) {
+        return;
+    }
+    names.insert(node->mName.C_Str());
+    for (unsigned int i = 0; i < node->mNumChildren; ++i) {
+        CollectBlenderNodeNames(node->mChildren[i], names);
+    }
+}
+
+static unsigned int ExpectSkinnedBoneNamesMatchNodes(const aiScene *scene) {
+    if (scene == nullptr || scene->mRootNode == nullptr) {
+        ADD_FAILURE() << "scene/root missing";
+        return 0;
+    }
+    std::set<std::string> nodes;
+    CollectBlenderNodeNames(scene->mRootNode, nodes);
+    unsigned int skinnedMeshes = 0;
+    for (unsigned int mi = 0; mi < scene->mNumMeshes; ++mi) {
+        const aiMesh *mesh = scene->mMeshes[mi];
+        if (mesh == nullptr || mesh->mNumBones == 0) {
+            continue;
+        }
+        ++skinnedMeshes;
+        for (unsigned int bi = 0; bi < mesh->mNumBones; ++bi) {
+            const char *boneName = mesh->mBones[bi]->mName.C_Str();
+            EXPECT_NE(nullptr, std::strchr(boneName, '|')) << boneName;
+            EXPECT_EQ(1u, nodes.count(boneName)) << mesh->mName.C_Str() << " bone " << boneName;
+        }
+    }
+    return skinnedMeshes;
+}
+
+TEST(utBlenderImporter, skinnedMeshBoneNamesMatchArmatureNodes) {
+    // classroom.blend converts the jalousie meshes before their sibling store armatures.
+    // cat.blend parents the skinned meshes under the armature. Both must bind to Armature|Bone.
+    const char *classroom =
+            "/usr/src/TestAdnroidNDKSDK/3D-Objekte/formats/blend/2.x/classroom/classroom.blend";
+    const char *cat =
+            "/usr/src/TestAdnroidNDKSDK/3D-Objekte/formats/blend/Rigged and animated Cat/cat.blend";
+    bool ran = false;
+    {
+        std::ifstream in(classroom, std::ios::binary);
+        if (in) {
+            Assimp::Importer importer;
+            const aiScene *scene = importer.ReadFile(classroom, 0);
+            ASSERT_NE(nullptr, scene) << importer.GetErrorString();
+            EXPECT_GT(ExpectSkinnedBoneNamesMatchNodes(scene), 0u);
+            ran = true;
+        }
+    }
+    {
+        std::ifstream in(cat, std::ios::binary);
+        if (in) {
+            Assimp::Importer importer;
+            const aiScene *scene = importer.ReadFile(cat, 0);
+            ASSERT_NE(nullptr, scene) << importer.GetErrorString();
+            EXPECT_GT(ExpectSkinnedBoneNamesMatchNodes(scene), 0u);
+            ran = true;
+        }
+    }
+    if (!ran) {
+        GTEST_SKIP() << "classroom.blend and cat.blend not present";
+    }
 }
 
 /// This test contains a default cube with subdivision surface modifier and a default cube with subdivision surface applied.

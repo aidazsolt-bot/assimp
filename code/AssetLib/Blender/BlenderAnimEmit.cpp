@@ -1214,6 +1214,10 @@ void Assimp::Blender::BlendConvertShapeKeyAnimations(std::vector<aiAnimation *> 
     }
 }
 
+std::string Assimp::Blender::BlendArmatureBoneNodeName(const std::string &armName, const std::string &boneName) {
+    return armName + "|" + boneName;
+}
+
 void Assimp::Blender::BlendAttachMeshBones(aiMesh *out, const Object &obj, const Mesh &mesh,
         ConversionData &conv_data, const std::vector<int> &outToSrcVert) {
     if (out == nullptr) {
@@ -1352,19 +1356,9 @@ void Assimp::Blender::BlendAttachMeshBones(aiMesh *out, const Object &obj, const
             continue;
         }
         aiBone *bone = new aiBone();
-        // Prefer armature-qualified node name when present.
+        // Same name BlendEmitBoneNodeTree writes, even if the mesh is converted first.
         const std::string armName = armObj->id.name + 2;
-        const auto nameMap = conv_data.armatureBoneNodeNames.find(armName);
-        if (nameMap != conv_data.armatureBoneNodeNames.end()) {
-            const auto nn = nameMap->second.find(vgroups[gi]);
-            if (nn != nameMap->second.end()) {
-                bone->mName.Set(nn->second);
-            } else {
-                bone->mName.Set(vgroups[gi]);
-            }
-        } else {
-            bone->mName.Set(vgroups[gi]);
-        }
+        bone->mName.Set(BlendArmatureBoneNodeName(armName, vgroups[gi]));
         bone->mNumWeights = static_cast<unsigned int>(weights[gi].size());
         bone->mWeights = new aiVertexWeight[bone->mNumWeights];
         std::copy(weights[gi].begin(), weights[gi].end(), bone->mWeights);
