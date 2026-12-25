@@ -222,6 +222,18 @@ void Structure::Convert<Object>(
     if (dest.hasLay) {
         ReadField<ErrorPolicy_Igno>(dest.lay, "lay", db);
     }
+    dest.hasShadowTerminatorNormalOffset = (Get("shadow_terminator_normal_offset") != nullptr);
+    if (dest.hasShadowTerminatorNormalOffset) {
+        ReadField<ErrorPolicy_Igno>(dest.shadow_terminator_normal_offset, "shadow_terminator_normal_offset", db);
+    }
+    dest.hasShadowTerminatorGeometryOffset = (Get("shadow_terminator_geometry_offset") != nullptr);
+    if (dest.hasShadowTerminatorGeometryOffset) {
+        ReadField<ErrorPolicy_Igno>(dest.shadow_terminator_geometry_offset, "shadow_terminator_geometry_offset", db);
+    }
+    dest.hasShadowTerminatorShadingOffset = (Get("shadow_terminator_shading_offset") != nullptr);
+    if (dest.hasShadowTerminatorShadingOffset) {
+        ReadField<ErrorPolicy_Igno>(dest.shadow_terminator_shading_offset, "shadow_terminator_shading_offset", db);
+    }
 
     db.reader->IncPtr(size);
 }
@@ -3750,6 +3762,30 @@ void Structure::Convert<Material>(
     if (dest.hasAlphaThreshold) {
         ReadField<ErrorPolicy_Igno>(dest.alpha_threshold, "alpha_threshold", db);
     }
+    dest.hasSurfaceRenderMethod = (Get("surface_render_method") != nullptr);
+    if (dest.hasSurfaceRenderMethod) {
+        ReadField<ErrorPolicy_Igno>(dest.surface_render_method, "surface_render_method", db);
+    }
+    dest.hasBlendShadow = (Get("blend_shadow") != nullptr);
+    if (dest.hasBlendShadow) {
+        ReadField<ErrorPolicy_Igno>(dest.blend_shadow, "blend_shadow", db);
+    }
+    dest.hasDisplacementMethod = (Get("displacement_method") != nullptr);
+    if (dest.hasDisplacementMethod) {
+        ReadField<ErrorPolicy_Igno>(dest.displacement_method, "displacement_method", db);
+    }
+    dest.hasThicknessMode = (Get("thickness_mode") != nullptr);
+    if (dest.hasThicknessMode) {
+        ReadField<ErrorPolicy_Igno>(dest.thickness_mode, "thickness_mode", db);
+    }
+    dest.hasRefractDepth = (Get("refract_depth") != nullptr);
+    if (dest.hasRefractDepth) {
+        ReadField<ErrorPolicy_Igno>(dest.refract_depth, "refract_depth", db);
+    }
+    dest.hasVolumeIntersectionMethod = (Get("volume_intersection_method") != nullptr);
+    if (dest.hasVolumeIntersectionMethod) {
+        ReadField<ErrorPolicy_Igno>(dest.volume_intersection_method, "volume_intersection_method", db);
+    }
 
     db.reader->IncPtr(size);
 }
@@ -3920,6 +3956,42 @@ void Structure::Convert<bNodeSocketValueString>(
 
 //--------------------------------------------------------------------------------
 template <>
+void Structure::Convert<bNodeSocketValueBoolean>(
+        bNodeSocketValueBoolean &dest,
+        const FileDatabase &db) const {
+    dest.hasValue = (Get("value") != nullptr);
+    if (dest.hasValue) {
+        ReadField<ErrorPolicy_Igno>(dest.value, "value", db);
+    }
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<bNodeSocketValueRotation>(
+        bNodeSocketValueRotation &dest,
+        const FileDatabase &db) const {
+    dest.hasValueEuler = (Get("value_euler") != nullptr);
+    if (dest.hasValueEuler) {
+        ReadFieldArray<ErrorPolicy_Igno>(dest.value_euler, "value_euler", db);
+    }
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<bNodeSocketValueMenu>(
+        bNodeSocketValueMenu &dest,
+        const FileDatabase &db) const {
+    dest.hasValue = (Get("value") != nullptr);
+    if (dest.hasValue) {
+        ReadField<ErrorPolicy_Igno>(dest.value, "value", db);
+    }
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
 void Structure::Convert<CBData>(
         CBData &dest,
         const FileDatabase &db) const {
@@ -3983,11 +4055,26 @@ template <>
 void Structure::Convert<NodeShaderMix>(
         NodeShaderMix &dest,
         const FileDatabase &db) const {
-    ReadField<ErrorPolicy_Igno>(dest.data_type, "data_type", db);
-    ReadField<ErrorPolicy_Igno>(dest.factor_mode, "factor_mode", db);
-    ReadField<ErrorPolicy_Igno>(dest.clamp_factor, "clamp_factor", db);
-    ReadField<ErrorPolicy_Igno>(dest.clamp_result, "clamp_result", db);
-    ReadField<ErrorPolicy_Igno>(dest.blend_type, "blend_type", db);
+    dest.hasDataType = (Get("data_type") != nullptr);
+    if (dest.hasDataType) {
+        ReadField<ErrorPolicy_Igno>(dest.data_type, "data_type", db);
+    }
+    dest.hasFactorMode = (Get("factor_mode") != nullptr);
+    if (dest.hasFactorMode) {
+        ReadField<ErrorPolicy_Igno>(dest.factor_mode, "factor_mode", db);
+    }
+    dest.hasClampFactor = (Get("clamp_factor") != nullptr);
+    if (dest.hasClampFactor) {
+        ReadField<ErrorPolicy_Igno>(dest.clamp_factor, "clamp_factor", db);
+    }
+    dest.hasClampResult = (Get("clamp_result") != nullptr);
+    if (dest.hasClampResult) {
+        ReadField<ErrorPolicy_Igno>(dest.clamp_result, "clamp_result", db);
+    }
+    dest.hasBlendType = (Get("blend_type") != nullptr);
+    if (dest.hasBlendType) {
+        ReadField<ErrorPolicy_Igno>(dest.blend_type, "blend_type", db);
+    }
     db.reader->IncPtr(size);
 }
 
@@ -3996,9 +4083,18 @@ template <>
 void Structure::Convert<NodeMapRange>(
         NodeMapRange &dest,
         const FileDatabase &db) const {
-    ReadField<ErrorPolicy_Igno>(dest.data_type, "data_type", db);
-    ReadField<ErrorPolicy_Igno>(dest.interpolation_type, "interpolation_type", db);
-    ReadField<ErrorPolicy_Igno>(dest.clamp, "clamp", db);
+    dest.hasDataType = (Get("data_type") != nullptr);
+    if (dest.hasDataType) {
+        ReadField<ErrorPolicy_Igno>(dest.data_type, "data_type", db);
+    }
+    dest.hasInterpolationType = (Get("interpolation_type") != nullptr);
+    if (dest.hasInterpolationType) {
+        ReadField<ErrorPolicy_Igno>(dest.interpolation_type, "interpolation_type", db);
+    }
+    dest.hasClamp = (Get("clamp") != nullptr);
+    if (dest.hasClamp) {
+        ReadField<ErrorPolicy_Igno>(dest.clamp, "clamp", db);
+    }
     db.reader->IncPtr(size);
 }
 
@@ -4225,7 +4321,16 @@ void Structure::Convert<NodeTexSky>(
     ReadField<ErrorPolicy_Igno>(dest.sun_rotation, "sun_rotation", db);
     ReadField<ErrorPolicy_Igno>(dest.altitude, "altitude", db);
     ReadField<ErrorPolicy_Igno>(dest.air_density, "air_density", db);
-    ReadField<ErrorPolicy_Igno>(dest.aerosol_density, "aerosol_density", db);
+    dest.hasSkyModel = (Get("sky_model") != nullptr);
+    dest.hasSunSize = (Get("sun_size") != nullptr);
+    dest.hasAerosolDensity = (Get("aerosol_density") != nullptr);
+    dest.hasDustDensity = (Get("dust_density") != nullptr);
+    if (dest.hasAerosolDensity) {
+        ReadField<ErrorPolicy_Igno>(dest.aerosol_density, "aerosol_density", db);
+    } else if (dest.hasDustDensity) {
+        // File SDNA before DNA_STRUCT_RENAME_MEMBER(NodeTexSky, dust_density, aerosol_density).
+        ReadField<ErrorPolicy_Igno>(dest.aerosol_density, "dust_density", db);
+    }
     ReadField<ErrorPolicy_Igno>(dest.ozone_density, "ozone_density", db);
     ReadField<ErrorPolicy_Igno>(dest.sun_disc, "sun_disc", db);
     db.reader->IncPtr(size);
@@ -4327,6 +4432,12 @@ void Structure::Convert<bNodeSocket>(
             valueStruct = "bNodeSocketValueInt";
         } else if (dest.type == 7) { // SOCK_STRING
             valueStruct = "bNodeSocketValueString";
+        } else if (dest.type == 4) { // SOCK_BOOLEAN
+            valueStruct = "bNodeSocketValueBoolean";
+        } else if (dest.type == 14) { // SOCK_ROTATION
+            valueStruct = "bNodeSocketValueRotation";
+        } else if (dest.type == 15) { // SOCK_MENU
+            valueStruct = "bNodeSocketValueMenu";
         }
         if (ptrval.val && valueStruct != nullptr) {
             const FileBlockHead *block = LocateFileBlockForAddress(ptrval, db);
@@ -5784,6 +5895,9 @@ void DNA::RegisterConverters() {
     converters["bNodeSocketValueRGBA"] = DNA::FactoryPair(&Structure::Allocate<bNodeSocketValueRGBA>, &Structure::Convert<bNodeSocketValueRGBA>);
     converters["bNodeSocketValueVector"] = DNA::FactoryPair(&Structure::Allocate<bNodeSocketValueVector>, &Structure::Convert<bNodeSocketValueVector>);
     converters["bNodeSocketValueString"] = DNA::FactoryPair(&Structure::Allocate<bNodeSocketValueString>, &Structure::Convert<bNodeSocketValueString>);
+    converters["bNodeSocketValueBoolean"] = DNA::FactoryPair(&Structure::Allocate<bNodeSocketValueBoolean>, &Structure::Convert<bNodeSocketValueBoolean>);
+    converters["bNodeSocketValueRotation"] = DNA::FactoryPair(&Structure::Allocate<bNodeSocketValueRotation>, &Structure::Convert<bNodeSocketValueRotation>);
+    converters["bNodeSocketValueMenu"] = DNA::FactoryPair(&Structure::Allocate<bNodeSocketValueMenu>, &Structure::Convert<bNodeSocketValueMenu>);
     converters["NodeShaderUVMap"] = DNA::FactoryPair(&Structure::Allocate<NodeShaderUVMap>, &Structure::Convert<NodeShaderUVMap>);
     converters["TexMapping"] = DNA::FactoryPair(&Structure::Allocate<TexMapping>, &Structure::Convert<TexMapping>);
     converters["NodeTexNoise"] = DNA::FactoryPair(&Structure::Allocate<NodeTexNoise>, &Structure::Convert<NodeTexNoise>);

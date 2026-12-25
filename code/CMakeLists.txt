@@ -721,6 +721,8 @@ ADD_ASSIMP_IMPORTER( COB
 ADD_ASSIMP_IMPORTER( BLEND
   AssetLib/Blender/BlenderLoader.cpp
   AssetLib/Blender/BlenderLoader.h
+  AssetLib/Blender/BlendShaderNodeSidecar.cpp
+  AssetLib/Blender/BlendShaderNodeSidecar.h
   AssetLib/Blender/BlenderAnimEmit.cpp
   AssetLib/Blender/BlenderAnimEmit.h
   AssetLib/Blender/BlenderDNA.cpp

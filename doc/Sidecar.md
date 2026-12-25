@@ -699,12 +699,27 @@ Assimp does **not** CPU-eval Brick/ColorRamp into typed maps.
     neighbors from `bNodeLink` (omit empty). Socket-level refs remain in `links[]`.
     Not typed `aiNode` children - Sidecar only. Typed Principled / image slots stay
     on `aiMaterial` via the existing flatten path.
-  - nodes: idname/name, `procedural`/`kind` (incl. `Mapping`, `UVMap`, `TexCoord`,
-    `MixShader`, `Fresnel`, `Principled`/`Glass`/`Glossy`/`Diffuse`), **unlinked input defaults**
-    (`value` / `rgba` / `vector`; SOCK_INT `value` as JSON integer from DNA
-    `bNodeSocketValueInt` — e.g. Repeat Input `Iterations`; omit when unread, never
-    RNA default `1`), **ColorBand** stops for `ShaderNodeValToRGB`.
-    `inSockets[]` / `outSockets[]` carry the same integer `value` when DNA resolves.
+  - nodes: idname/name, `category` / `menuPath` from blender.git
+    `scripts/startup/bl_ui/node_add_menu_shader.py` (dictionary; `ShaderNodeTexCoord`
+    is Input; `ShaderNodeMix` / `ShaderNodeMapRange` follow DNA `data_type`),
+    `properties{}` with RNA names after DNA read / load versioning (plus already-emitted
+    custom1/custom2 RNA names and converted storage scalars), `procedural`/`kind`
+    (incl. `Mapping`, `UVMap`, `TexCoord`, `MixShader`, `Fresnel`, `Principled`/`Glass`/
+    `Glossy`/`Diffuse`/`ShaderToRGB`/`EeveeSpecular`/`TexIES`), **unlinked input defaults**
+    (`value` / `rgba` / `vector` / `rotation`; SOCK_INT / SOCK_MENU integer; SOCK_BOOLEAN
+    JSON bool; SOCK_STRING string; omit when unread, never RNA default `1`), **ColorBand**
+    stops for `ShaderNodeValToRGB`.
+    `inSockets[]` / `outSockets[]` carry DNA ListBase `index`, `typeName`, and the
+    same defaults when DNA resolves. Host builds its own DAG IR from `nodes[]` +
+    `links[]` (`from`/`fromSock`/`to`/`toSock`). Assimp does **not** emit Merkle
+    hashes, `useCount`, `usedBy`, `shared`, `isFinal`, `is_reachable`, CSE, or
+    bake-point marks. `eeveeRoots[]` / `cyclesRoots[]` are graph roots whose DNA
+    `target` is `ALL`/`EEVEE` or `ALL`/`CYCLES`; `activeEeveeOutputs[]` /
+    `activeCyclesOutputs[]` are those with `isActiveOutput`. `attributeBindings[]`
+    lists UVMap / VertexColor / Attribute node names for mesh primvar bind (empty
+    UV/color layer = `activeUv` / `activeColor`; no invented layer name).
+    Group expand / Reroute stay authored Presence (`kind:"Group"` / `NodeReroute`);
+    Host may inline groups and drop reroutes for its IR.
     **Node `custom1`/`custom2`:** when the file SDNA stores the field, emit DNA
     `custom1`/`custom2` plus the RNA name for Shader modules that map those fields
     (Glossy/Glass/Refraction/Principled/Metallic/Sheen `distribution`; Hair/Toon
@@ -821,6 +836,22 @@ Assimp does **not** CPU-eval Brick/ColorRamp into typed maps.
   Optional material sidecar `BLEND_alpha.{blendMethod,alphaThreshold}` mirrors the
   same Presence. `AI_MATKEY_OPACITY` still only from authored Principled Alpha
   (or other DNA opacity when already Present) — never invent `1.0`.
+- **Material settings outside the node tree (EEVEE / Cycles / any engine):**
+  `BLEND_material_settings` emits DNA `Material` fields when SDNA Present:
+  `blend_method`, `alpha_threshold`, `surface_render_method` (`DITHERED`/`BLENDED`),
+  `shadow_method` (DNA `blend_shadow`), `displacement_method` (`BUMP`/`DISPLACEMENT`/`BOTH`),
+  `thickness_mode`, `volume_intersection_method`, `refraction_depth`, and `blend_flag`
+  bits (`use_backface_culling`, `use_screen_refraction`, `hide_backface`, …).
+  Omit a key when the SDNA field is unread. Cycles material IDProps stay under
+  `cycles{}` (`volume_sampling`, `volume_interpolation`, `emission_sampling`,
+  `displacement_method` on older files, …) with `*Name` aliases when the authored
+  enum resolves. Do not invent RNA defaults such as `MULTIPLE_IMPORTANCE`.
+  Object DNA `shadow_terminator_*` (Blender 4.5+; previously `Object.cycles`) is
+  `$node.blend.shadowTerminator` when Present. Engine IDProp groups also dump
+  `arnold` / `renderman` / `luxcore` / `octane` / `appleseed` / `rpr` / `hydra`
+  when those groups exist. Assimp does **not** translate the tree to UsdPreviewSurface
+  or MaterialX; Host binds mesh CustomData / `attributeBindings[]`. USD `purpose`
+  is not a `.blend` DNA field and is omitted.
 - Host Look may generate diffuse/emissive maps from that bag (Cityscapes facade /
   window lights). **Look-specific Bake/render** in the renderer remains an
   optional alternate path (not Assimp Authoring-Bake).

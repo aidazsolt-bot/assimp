@@ -863,11 +863,12 @@ struct static_cast_silent<double> {
 //------------------------------------------------------------------------------------------------
 template <typename T>
 inline void ConvertDispatcher(T &out, const Structure &in, const FileDatabase &db) {
-    if (in.name == "int") {
+    if (in.name == "int" || in.name == "int32_t" || in.name == "uint32_t") {
         out = static_cast_silent<T>()(db.reader->GetU4());
-    } else if (in.name == "short") {
+    } else if (in.name == "short" || in.name == "int16_t" || in.name == "uint16_t") {
         out = static_cast_silent<T>()(db.reader->GetU2());
-    } else if (in.name == "char") {
+    } else if (in.name == "char" || in.name == "uchar" || in.name == "uint8_t" ||
+            in.name == "int8_t" || in.name == "unsigned char") {
         out = static_cast_silent<T>()(db.reader->GetU1());
     } else if (in.name == "float") {
         out = static_cast<T>(db.reader->GetF4());

@@ -737,6 +737,178 @@ TEST(utBlenderImporter, nodeTexNoiseStorageIsLoadVersioned) {
     EXPECT_TRUE(found);
 }
 
+TEST(utBlenderImporter, shaderNetworkCategoryWalkAndEngineSettings) {
+    const char *fixture = "/usr/src/TestAdnroidNDKSDK/Assimp-Arris.Git.2026/tmp/shader_nodes/all_shadernodes.blend";
+    {
+        std::ifstream in(fixture, std::ios::binary);
+        if (!in) {
+            GTEST_SKIP() << "all_shadernodes.blend fixture not present";
+        }
+    }
+    Assimp::Importer importer;
+    const aiScene *scene = importer.ReadFile(fixture, 0);
+    ASSERT_NE(nullptr, scene) << importer.GetErrorString();
+    ASSERT_GT(scene->mNumMaterials, 0u);
+    const aiMaterialSidecar *ms = aiGetMaterialSidecar(scene, 0);
+    ASSERT_NE(nullptr, ms);
+    ASSERT_NE(nullptr, ms->mExtensionsJson);
+    rapidjson::Document doc;
+    doc.Parse(ms->mExtensionsJson);
+    ASSERT_FALSE(doc.HasParseError());
+    ASSERT_TRUE(doc.HasMember("BLEND_shader_network"));
+    const auto &net = doc["BLEND_shader_network"];
+    ASSERT_TRUE(net.HasMember("nodes"));
+    bool sawTexCoord = false, sawValToRGB = false, sawMath = false, sawIES = false, sawToRGB = false, sawEevee = false;
+    bool sawNoise = false, sawMix = false, sawMap = false, sawBool = false, sawRot = false;
+    for (const auto &n : net["nodes"].GetArray()) {
+        if (!n.HasMember("idname") || !n["idname"].IsString()) {
+            continue;
+        }
+        const char *id = n["idname"].GetString();
+        ASSERT_TRUE(n.HasMember("category")) << id;
+        ASSERT_TRUE(n.HasMember("menuPath")) << id;
+        if (std::strcmp(id, "ShaderNodeTexCoord") == 0) {
+            sawTexCoord = true;
+            EXPECT_STREQ("Input", n["category"].GetString());
+        } else if (std::strcmp(id, "ShaderNodeValToRGB") == 0) {
+            sawValToRGB = true;
+            EXPECT_STREQ("Color", n["category"].GetString());
+        } else if (std::strcmp(id, "ShaderNodeMath") == 0) {
+            sawMath = true;
+            EXPECT_STREQ("Math", n["category"].GetString());
+            EXPECT_STREQ("Utilities/Math", n["menuPath"].GetString());
+        } else if (std::strcmp(id, "ShaderNodeTexIES") == 0) {
+            sawIES = true;
+            ASSERT_TRUE(n.HasMember("kind"));
+            EXPECT_STREQ("TexIES", n["kind"].GetString());
+        } else if (std::strcmp(id, "ShaderNodeShaderToRGB") == 0) {
+            sawToRGB = true;
+            EXPECT_STREQ("ShaderToRGB", n["kind"].GetString());
+        } else if (std::strcmp(id, "ShaderNodeEeveeSpecular") == 0) {
+            sawEevee = true;
+            EXPECT_STREQ("EeveeSpecular", n["kind"].GetString());
+        } else if (std::strcmp(id, "ShaderNodeTexNoise") == 0) {
+            sawNoise = true;
+            ASSERT_TRUE(n.HasMember("storage"));
+            EXPECT_EQ(1, n["storage"]["type"].GetInt());
+            EXPECT_EQ(1, n["storage"]["normalize"].GetInt());
+            ASSERT_TRUE(n.HasMember("properties"));
+            EXPECT_STREQ("FBM", n["properties"]["noise_type"].GetString());
+            EXPECT_TRUE(n["properties"]["normalize"].GetBool());
+        } else if (std::strcmp(id, "ShaderNodeMix") == 0) {
+            sawMix = true;
+            ASSERT_TRUE(n.HasMember("properties"));
+            EXPECT_TRUE(n["properties"]["clamp_factor"].GetBool());
+            for (const auto &s : n["inSockets"].GetArray()) {
+                if (s.HasMember("typeName") && std::strcmp(s["typeName"].GetString(), "ROTATION") == 0) {
+                    sawRot = s.HasMember("rotation");
+                }
+            }
+        } else if (std::strcmp(id, "ShaderNodeMapRange") == 0) {
+            sawMap = true;
+            EXPECT_STREQ("Math", n["category"].GetString());
+            ASSERT_TRUE(n.HasMember("properties"));
+            EXPECT_TRUE(n["properties"]["clamp"].GetBool());
+            EXPECT_EQ(10, n["properties"]["data_type_code"].GetInt());
+        } else if (std::strcmp(id, "ShaderNodeBsdfPrincipled") == 0) {
+            ASSERT_TRUE(n.HasMember("properties"));
+            ASSERT_TRUE(n["properties"].HasMember("distribution"));
+            EXPECT_STREQ(n["distribution"].GetString(), n["properties"]["distribution"].GetString());
+            for (const auto &s : n["inSockets"].GetArray()) {
+                if (s.HasMember("identifier") && std::strcmp(s["identifier"].GetString(), "Thin Wall") == 0) {
+                    sawBool = s.HasMember("value") && s["value"].IsBool();
+                }
+            }
+        }
+        if (n.HasMember("outSockets")) {
+            int expectIndex = 0;
+            for (const auto &s : n["outSockets"].GetArray()) {
+                ASSERT_TRUE(s.HasMember("index"));
+                EXPECT_EQ(expectIndex++, s["index"].GetInt());
+                EXPECT_TRUE(s.HasMember("identifier"));
+                EXPECT_TRUE(s.HasMember("type"));
+                EXPECT_FALSE(s.HasMember("useCount"));
+                EXPECT_FALSE(s.HasMember("usedBy"));
+                EXPECT_FALSE(s.HasMember("shared"));
+                EXPECT_FALSE(s.HasMember("isFinal"));
+            }
+        }
+        if (n.HasMember("inSockets")) {
+            int expectIndex = 0;
+            for (const auto &s : n["inSockets"].GetArray()) {
+                ASSERT_TRUE(s.HasMember("index"));
+                EXPECT_EQ(expectIndex++, s["index"].GetInt());
+            }
+        }
+    }
+    EXPECT_TRUE(sawTexCoord && sawValToRGB && sawMath && sawIES && sawToRGB && sawEevee);
+    EXPECT_TRUE(sawNoise && sawMix && sawMap && sawBool && sawRot);
+    ASSERT_TRUE(net.HasMember("eeveeRoots"));
+    ASSERT_TRUE(net.HasMember("cyclesRoots"));
+    ASSERT_TRUE(net.HasMember("activeEeveeOutputs"));
+    EXPECT_STREQ("Material Output", net["activeEeveeOutputs"][0].GetString());
+    ASSERT_TRUE(doc.HasMember("BLEND_material_settings"));
+    EXPECT_STREQ("OPAQUE", doc["BLEND_material_settings"]["blend_method"].GetString());
+    EXPECT_STREQ("DITHERED", doc["BLEND_material_settings"]["surface_render_method"].GetString());
+    EXPECT_FALSE(net.HasMember("sharedResults"));
+}
+
+TEST(utBlenderImporter, cityscapesBrickFlattenAndSharedWalk) {
+    const char *file = "/usr/src/TestAdnroidNDKSDK/3D-Objekte/formats/blend/2.x/Blade runner style Cityscapes.blend";
+    {
+        std::ifstream in(file, std::ios::binary);
+        if (!in) {
+            GTEST_SKIP() << "Cityscapes blend not present";
+        }
+    }
+    Assimp::Importer importer;
+    const aiScene *scene = importer.ReadFile(file, 0);
+    ASSERT_NE(nullptr, scene) << importer.GetErrorString();
+    bool brickOk = false;
+    bool sharedOk = false;
+    for (unsigned int i = 0; i < scene->mNumMaterials; ++i) {
+        const aiMaterialSidecar *ms = aiGetMaterialSidecar(scene, i);
+        if (ms == nullptr || ms->mExtensionsJson == nullptr) {
+            continue;
+        }
+        rapidjson::Document doc;
+        doc.Parse(ms->mExtensionsJson);
+        if (doc.HasParseError() || !doc.HasMember("BLEND_shader_network")) {
+            continue;
+        }
+        const auto &net = doc["BLEND_shader_network"];
+        EXPECT_FALSE(net.HasMember("sharedResults"));
+        if (net.HasMember("links") && net["links"].IsArray()) {
+            int objectConsumers = 0;
+            for (const auto &lk : net["links"].GetArray()) {
+                if (lk.HasMember("from") && lk["from"].IsString() &&
+                        std::strcmp(lk["from"].GetString(), "Texture Coordinate") == 0 &&
+                        lk.HasMember("fromSock") && lk["fromSock"].IsString() &&
+                        std::strcmp(lk["fromSock"].GetString(), "Object") == 0) {
+                    ++objectConsumers;
+                }
+            }
+            if (objectConsumers >= 2) {
+                sharedOk = true;
+            }
+        }
+        for (const auto &n : net["nodes"].GetArray()) {
+            if (!n.HasMember("storage") || !n["storage"].IsObject()) {
+                continue;
+            }
+            if (!n["storage"].HasMember("dna") || std::strcmp(n["storage"]["dna"].GetString(), "NodeTexBrick") != 0) {
+                continue;
+            }
+            ASSERT_TRUE(n.HasMember("offset_frequency"));
+            EXPECT_EQ(n["storage"]["offset_freq"].GetInt(), n["offset_frequency"].GetInt());
+            EXPECT_EQ(2, n["offset_frequency"].GetInt());
+            brickOk = true;
+        }
+    }
+    EXPECT_TRUE(brickOk);
+    EXPECT_TRUE(sharedOk);
+}
+
 TEST(utBlenderImporter, importClassroomLinkedLibTexturesHostRelative) {
     // Optional live asset (not in-repo). Skip when absent.
     const char *classroom =

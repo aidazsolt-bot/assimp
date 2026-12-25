@@ -350,6 +350,25 @@ void DNA ::AddPrimitiveStructures() {
     structures.back().name = "double";
     structures.back().size = 8;
 
+    // Blender 4+/5 SDNA uses stdint / uchar names for the same widths.
+    auto addAlias = [&](const char *alias, int size) {
+        if (indices.find(alias) != indices.end()) {
+            return;
+        }
+        indices[alias] = structures.size();
+        structures.push_back(Structure());
+        structures.back().name = alias;
+        structures.back().size = size;
+    };
+    addAlias("uchar", 1);
+    addAlias("uint8_t", 1);
+    addAlias("int8_t", 1);
+    addAlias("unsigned char", 1);
+    addAlias("int16_t", 2);
+    addAlias("uint16_t", 2);
+    addAlias("int32_t", 4);
+    addAlias("uint32_t", 4);
+
     // no long, seemingly.
 }
 

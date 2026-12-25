@@ -517,6 +517,20 @@ struct Material final : ElemBase {
     bool hasBlendMethod;
     bool hasAlphaThreshold;
 
+    /** EEVEE material settings outside the node tree. Presence only. */
+    char surface_render_method = 0;
+    char blend_shadow = 0;
+    char displacement_method = 0;
+    char thickness_mode = 0;
+    char volume_intersection_method = 0;
+    float refract_depth = 0.f;
+    bool hasSurfaceRenderMethod = false;
+    bool hasBlendShadow = false;
+    bool hasDisplacementMethod = false;
+    bool hasThicknessMode = false;
+    bool hasVolumeIntersectionMethod = false;
+    bool hasRefractDepth = false;
+
     /** Grease Pencil stroke/fill textures (DNA Material.gp_style). */
     std::shared_ptr<struct MaterialGPencilStyle> gp_style;
 };
@@ -619,6 +633,34 @@ struct bNodeSocketValueString final : ElemBase {
     }
 };
 
+/** DNA bNodeSocketValueBoolean - SOCK_BOOLEAN default_value. */
+struct bNodeSocketValueBoolean final : ElemBase {
+    char value;
+    bool hasValue = false;
+
+    bNodeSocketValueBoolean() :
+            value(0) {}
+};
+
+/** DNA bNodeSocketValueRotation - SOCK_ROTATION default_value (Euler XYZ). */
+struct bNodeSocketValueRotation final : ElemBase {
+    float value_euler[3];
+    bool hasValueEuler = false;
+
+    bNodeSocketValueRotation() {
+        value_euler[0] = value_euler[1] = value_euler[2] = 0.f;
+    }
+};
+
+/** DNA bNodeSocketValueMenu - SOCK_MENU default_value. */
+struct bNodeSocketValueMenu final : ElemBase {
+    int value;
+    bool hasValue = false;
+
+    bNodeSocketValueMenu() :
+            value(0) {}
+};
+
 /** Subset of DNA NodeShaderUVMap (bNode.storage for ShaderNodeUVMap). */
 struct NodeShaderUVMap final : ElemBase {
     char uv_map[64];
@@ -675,11 +717,16 @@ struct NodeTexMusgrave final : ElemBase {
  * node is the socket data_type, not the blend mode.
  */
 struct NodeShaderMix final : ElemBase {
-    char data_type;
+    short data_type; // DNA short eNodeSocketDatatype
     char factor_mode;
     char clamp_factor;
     char clamp_result;
     char blend_type;
+    bool hasDataType = false;
+    bool hasFactorMode = false;
+    bool hasClampFactor = false;
+    bool hasClampResult = false;
+    bool hasBlendType = false;
 
     NodeShaderMix() :
             data_type(0),
@@ -691,9 +738,12 @@ struct NodeShaderMix final : ElemBase {
 
 /** DNA NodeMapRange (bNode.storage for ShaderNodeMapRange). */
 struct NodeMapRange final : ElemBase {
-    char data_type; // eCustomDataType
+    char data_type; // eCustomDataType (file SDNA uchar)
     char interpolation_type; // NODE_MAP_RANGE_*
     char clamp;
+    bool hasDataType = false;
+    bool hasInterpolationType = false;
+    bool hasClamp = false;
 
     NodeMapRange() :
             data_type(0),
@@ -881,6 +931,10 @@ struct NodeTexSky final : ElemBase {
     float turbidity, ground_albedo, sun_size, sun_intensity, sun_elevation, sun_rotation, altitude,
             air_density, aerosol_density, ozone_density;
     char sun_disc;
+    bool hasSkyModel = false;
+    bool hasSunSize = false;
+    bool hasAerosolDensity = false;
+    bool hasDustDensity = false;
 
     NodeTexSky() :
             sky_model(0), turbidity(0.f), ground_albedo(0.f), sun_size(0.f), sun_intensity(0.f), sun_elevation(0.f), sun_rotation(0.f), altitude(0.f), air_density(0.f), aerosol_density(0.f), ozone_density(0.f), sun_disc(0) {
@@ -3487,6 +3541,13 @@ struct Object final : ElemBase {
     /** DNA Object.lay — pre-2.8 layer bitmask (deprecated; versioning → Collections). */
     int lay;
     bool hasLay;
+    /** DNA Object.shadow_terminator_* (Blender 4.5+; was Object.cycles IDProp). */
+    float shadow_terminator_normal_offset = 0.f;
+    float shadow_terminator_geometry_offset = 0.f;
+    float shadow_terminator_shading_offset = 0.f;
+    bool hasShadowTerminatorNormalOffset = false;
+    bool hasShadowTerminatorGeometryOffset = false;
+    bool hasShadowTerminatorShadingOffset = false;
 
     Object() :
             type(Type_EMPTY),
