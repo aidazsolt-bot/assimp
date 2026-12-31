@@ -913,6 +913,9 @@ void BlendEmitMeshSkinningBinding(aiMesh *out, const Object &obj, const Mesh &me
         item.AddMember("dataResolved", entry.data != nullptr, allocator);
         if (entry.data != nullptr) {
             item.AddMember("vertexGroupMask", rapidjson::Value(entry.data->defgrp_name, allocator), allocator);
+            if (entry.data->hasDeformflag) {
+                item.AddMember("deformflag", static_cast<int>(entry.data->deformflag), allocator);
+            }
             const std::shared_ptr<Object> target = entry.data->object.lock();
             if (target != nullptr) {
                 item.AddMember("armatureObject", rapidjson::Value(target->id.name + 2, allocator), allocator);
@@ -927,12 +930,68 @@ void BlendEmitMeshSkinningBinding(aiMesh *out, const Object &obj, const Mesh &me
     }
     if (info.data != nullptr) {
         binding.AddMember("vertexGroupMask", rapidjson::Value(info.data->defgrp_name, allocator), allocator);
+        if (info.data->hasDeformflag) {
+            binding.AddMember("deformflag", static_cast<int>(info.data->deformflag), allocator);
+        }
         const std::shared_ptr<Object> target = info.data->object.lock();
         if (target != nullptr) {
             binding.AddMember("armatureObject", rapidjson::Value(target->id.name + 2, allocator), allocator);
         }
     }
     doc.AddMember("BLEND_skinningBinding", binding, allocator);
+}
+
+static const bPoseChannel *BlendCastPoseChannel(const ElemBase *e) {
+    if (e == nullptr) {
+        return nullptr;
+    }
+    if (e->dna_type != nullptr && std::strcmp(e->dna_type, "bPoseChannel") != 0) {
+        return nullptr;
+    }
+    return static_cast<const bPoseChannel *>(e);
+}
+
+/** True when Object.pose has any authored constraint DNA. */
+static bool BlendArmatureHasPoseConstraints(const Object *armObj) {
+    if (armObj == nullptr || !armObj->pose) {
+        return false;
+    }
+    for (std::shared_ptr<ElemBase> cur = armObj->pose->chanbase.first; cur;) {
+        const bPoseChannel *ch = BlendCastPoseChannel(cur.get());
+        if (ch == nullptr) {
+            break;
+        }
+        if (ch->constraints.first) {
+            return true;
+        }
+        cur = ch->next;
+    }
+    return false;
+}
+
+/**
+ * Assimp typed aiBone is linear blend skinning from vertex groups.
+ * Blender envelope, Preserve Volume (ARM_DEF_QUATERNION), and pose constraints
+ * are Host deform from sidecar Presence. Unread deformflag is not treated as VGROUP.
+ */
+static bool BlendArmatureDeformIsAssimpLinearBlend(const ArmatureModifierData *amd, const Object *armObj) {
+    constexpr short kArmDefVGroup = 1; // DNA_armature_types.h ARM_DEF_VGROUP
+    constexpr short kArmDefEnvelope = 2; // ARM_DEF_ENVELOPE
+    constexpr short kArmDefQuaternion = 4; // ARM_DEF_QUATERNION
+    if (amd == nullptr || !amd->hasDeformflag) {
+        return false;
+    }
+    const short flag = amd->deformflag;
+    if ((flag & kArmDefQuaternion) != 0 || (flag & kArmDefEnvelope) != 0) {
+        return false;
+    }
+    if ((flag & kArmDefVGroup) == 0) {
+        return false;
+    }
+    if (BlendArmatureHasPoseConstraints(armObj)) {
+        return false;
+    }
+    return true;
 }
 
 void BlendSetMeshSkinningBindingStatus(aiMesh *out, ConversionData &conv_data, const char *status) {
@@ -1075,6 +1134,77 @@ bool BlendParseShapeKeyValuePath(const std::string &path, std::string &keyName) 
 }
 
 } // namespace
+
+void Assimp::Blender::BlendEmitMeshDeformSidecar(aiMesh *out, const Object *obj, const Mesh &mesh,
+        ConversionData &conv_data) {
+    if (out == nullptr) {
+        return;
+    }
+    const auto &meshes = conv_data.meshes.get();
+    const auto meshIt = std::find(meshes.begin(), meshes.end(), out);
+    if (meshIt == meshes.end()) {
+        return;
+    }
+    const size_t meshIndex = static_cast<size_t>(std::distance(meshes.begin(), meshIt));
+    if (meshIndex >= conv_data.meshSidecarJson.size()) {
+        return;
+    }
+    rapidjson::Document &doc = conv_data.meshSidecarJson[meshIndex];
+    if (!doc.IsObject()) {
+        doc.SetObject();
+    }
+    auto &allocator = doc.GetAllocator();
+
+    std::vector<std::string> names;
+    if (obj != nullptr) {
+        names = BlendCollectVGroupNames(*obj, mesh);
+    } else if (mesh.vertex_group_names.first) {
+        for (std::shared_ptr<ElemBase> cur = mesh.vertex_group_names.first; cur;) {
+            const bDeformGroup *dg = nullptr;
+            if (cur->dna_type == nullptr || std::strcmp(cur->dna_type, "bDeformGroup") == 0) {
+                dg = static_cast<const bDeformGroup *>(cur.get());
+            }
+            if (dg == nullptr) {
+                break;
+            }
+            names.emplace_back(dg->name);
+            cur = dg->next;
+        }
+    }
+    if (!names.empty()) {
+        rapidjson::Value arr(rapidjson::kArrayType);
+        for (const std::string &n : names) {
+            arr.PushBack(rapidjson::Value(n.c_str(), allocator), allocator);
+        }
+        if (doc.HasMember("vertex_group_names")) {
+            doc.RemoveMember("vertex_group_names");
+        }
+        doc.AddMember("vertex_group_names", arr, allocator);
+    }
+
+    if (mesh.dvert.size() == static_cast<size_t>(mesh.totvert) && mesh.totvert > 0) {
+        rapidjson::Value verts(rapidjson::kArrayType);
+        for (int vi = 0; vi < mesh.totvert; ++vi) {
+            const MDeformVert &dv = mesh.dvert[static_cast<size_t>(vi)];
+            rapidjson::Value dw(rapidjson::kArrayType);
+            for (const MDeformWeight &w : dv.dw) {
+                rapidjson::Value item(rapidjson::kObjectType);
+                item.AddMember("def_nr", w.def_nr, allocator);
+                item.AddMember("weight", w.weight, allocator);
+                dw.PushBack(item, allocator);
+            }
+            verts.PushBack(dw, allocator);
+        }
+        if (doc.HasMember("deformVerts")) {
+            doc.RemoveMember("deformVerts");
+        }
+        doc.AddMember("deformVerts", verts, allocator);
+        if (doc.HasMember("deformVertCount")) {
+            doc.RemoveMember("deformVertCount");
+        }
+        doc.AddMember("deformVertCount", mesh.totvert, allocator);
+    }
+}
 
 void Assimp::Blender::BlendConvertObjectAnimations(std::vector<aiAnimation *> &anims, ConversionData &conv_data) {
     for (const Object *obj : conv_data.trs_anim_objects) {
@@ -1255,6 +1385,17 @@ void Assimp::Blender::BlendAttachMeshBones(aiMesh *out, const Object &obj, const
     }
     if (outToSrcVert.empty()) {
         BlendSetMeshSkinningBindingStatus(out, conv_data, "vertex_mapping_unavailable");
+        return;
+    }
+    if (!BlendArmatureDeformIsAssimpLinearBlend(amd, armObj)) {
+        BlendSetMeshSkinningBindingStatus(out, conv_data, "blender_deform_host");
+        rapidjson::Document *docPtr = nullptr;
+        if (rapidjson::Value *binding = BlendFindSkinningBinding(out, conv_data, &docPtr)) {
+            auto &ba = docPtr->GetAllocator();
+            if (binding->HasMember("finalWeightsStatus")) {
+                (*binding)["finalWeightsStatus"].SetString("sidecar_source_weights", ba);
+            }
+        }
         return;
     }
     const bArmature *arm = static_cast<const bArmature *>(armObj->data.get());

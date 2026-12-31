@@ -143,6 +143,7 @@ void Structure::Convert<Object>(
     }
     ReadFieldPtr<ErrorPolicy_Fail>(dest.data, "*data", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.adt, "*adt", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.pose, "*pose", db);
     ReadField<ErrorPolicy_Igno>(dest.modifiers, "modifiers", db);
     ReadField<ErrorPolicy_Igno>(dest.particlesystem, "particlesystem", db);
     dest.hasTransflag = (Get("transflag") != nullptr);
@@ -1406,6 +1407,42 @@ void Structure::Convert<ArmatureModifierData>(
         dest.object = armOb;
     }
     ReadFieldArray<ErrorPolicy_Igno>(dest.defgrp_name, "defgrp_name", db);
+    dest.hasDeformflag = (Get("deformflag") != nullptr);
+    if (dest.hasDeformflag) {
+        ReadField<ErrorPolicy_Igno>(dest.deformflag, "deformflag", db);
+    }
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<bConstraint>(
+        bConstraint &dest,
+        const FileDatabase &db) const {
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    ReadField<ErrorPolicy_Igno>(dest.type, "type", db);
+    ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
+    ReadFieldArray<ErrorPolicy_Igno>(dest.name, "name", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<bPoseChannel>(
+        bPoseChannel &dest,
+        const FileDatabase &db) const {
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    ReadField<ErrorPolicy_Igno>(dest.constraints, "constraints", db);
+    ReadFieldArray<ErrorPolicy_Igno>(dest.name, "name", db);
+    db.reader->IncPtr(size);
+}
+
+//--------------------------------------------------------------------------------
+template <>
+void Structure::Convert<bPose>(
+        bPose &dest,
+        const FileDatabase &db) const {
+    ReadField<ErrorPolicy_Igno>(dest.chanbase, "chanbase", db);
     db.reader->IncPtr(size);
 }
 
@@ -1627,7 +1664,6 @@ void Structure::Convert<FluidDomainSettings>(
     db.reader->IncPtr(size);
 }
 
-
 //--------------------------------------------------------------------------------
 template <>
 void Structure::Convert<FluidFlowSettings>(
@@ -1659,7 +1695,6 @@ void Structure::Convert<FluidFlowSettings>(
     db.reader->IncPtr(size);
 }
 
-
 //--------------------------------------------------------------------------------
 template <>
 void Structure::Convert<FluidEffectorSettings>(
@@ -1675,7 +1710,6 @@ void Structure::Convert<FluidEffectorSettings>(
     BLEND_OPT(dest, guide_mode);
     db.reader->IncPtr(size);
 }
-
 
 //--------------------------------------------------------------------------------
 template <>
@@ -1756,7 +1790,6 @@ void Structure::Convert<FluidsimSettings>(
     BLEND_OPT(dest, animRate);
     db.reader->IncPtr(size);
 }
-
 
 //--------------------------------------------------------------------------------
 template <>
@@ -2198,7 +2231,6 @@ void Structure::Convert<ClothSimSettings>(
     db.reader->IncPtr(size);
 }
 
-
 //--------------------------------------------------------------------------------
 template <>
 void Structure::Convert<ClothCollSettings>(
@@ -2222,7 +2254,6 @@ void Structure::Convert<ClothCollSettings>(
     BLEND_OPT_NAME(dest, groupName, group);
     db.reader->IncPtr(size);
 }
-
 
 //--------------------------------------------------------------------------------
 template <>
@@ -5072,7 +5103,6 @@ void Structure::Convert<UnitSettings>(
     db.reader->IncPtr(size);
 }
 
-
 //--------------------------------------------------------------------------------
 template <>
 void Structure::Convert<MLoopCol>(
@@ -5509,7 +5539,6 @@ void Structure::Convert<Scene>(
         ReadField<ErrorPolicy_Igno>(dest.view_layers, "view_layers", db);
     }
 
-
     dest.hasPhysicsSettings = (Get("physics_settings") != nullptr);
     if (dest.hasPhysicsSettings) {
         ReadField<ErrorPolicy_Igno>(dest.physics_settings, "physics_settings", db);
@@ -5628,7 +5657,6 @@ void Structure::Convert<Camera>(
     db.reader->IncPtr(size);
 }
 
-
 //--------------------------------------------------------------------------------
 template <>
 void Structure::Convert<GPUDOFSettings>(
@@ -5660,7 +5688,6 @@ void Structure::Convert<CameraDOFSettings>(
     BLEND_OPT(dest, flag);
     db.reader->IncPtr(size);
 }
-
 
 //--------------------------------------------------------------------------------
 template <>
@@ -5767,9 +5794,26 @@ void Structure::Convert<CustomDataLayer>(
     ReadField<ErrorPolicy_Warn>(dest.active_mask, "active_mask", db);
     ReadField<ErrorPolicy_Warn>(dest.uid, "uid", db);
     ReadFieldArray<ErrorPolicy_Warn>(dest.name, "name", db);
-    // Keep *data address; Igno: unknown/newer CD types must not abort Mesh convert.
-    ReadField<ErrorPolicy_Igno>(dest.data_ptr, "*data", db);
+    // *data is void* in file SDNA. ReadField looks up dna[f.type] and dna["void"]
+    // is not a STRC, so the pointer stays unread. Convert Pointer directly.
+    dest.data_ptr.val = 0;
+    if (const Field *df = Get("*data")) {
+        if ((df->flags & FieldFlag_Pointer) != 0) {
+            const StreamReaderAny::pos old = db.reader->GetCurrentPos();
+            db.reader->IncPtr(df->offset);
+            Convert(dest.data_ptr, db);
+            db.reader->SetCurrentPos(old);
+        }
+    }
+    // Igno: unknown/newer CD types must not abort Mesh convert.
     ReadCustomDataPtr<ErrorPolicy_Igno>(dest.data, dest.type, "*data", db);
+    dest.data_count = 0;
+    if (dest.data && dest.data_ptr.val) {
+        const FileBlockHead *block = LocateFileBlockForAddress(dest.data_ptr, db);
+        if (block != nullptr) {
+            dest.data_count = block->num;
+        }
+    }
 
     db.reader->IncPtr(size);
 }
@@ -5791,6 +5835,9 @@ void DNA::RegisterConverters() {
     converters["DriverVar"] = DNA::FactoryPair(&Structure::Allocate<DriverVar>, &Structure::Convert<DriverVar>);
     converters["ChannelDriver"] = DNA::FactoryPair(&Structure::Allocate<ChannelDriver>, &Structure::Convert<ChannelDriver>);
     converters["Bone"] = DNA::FactoryPair(&Structure::Allocate<Bone>, &Structure::Convert<Bone>);
+    converters["bConstraint"] = DNA::FactoryPair(&Structure::Allocate<bConstraint>, &Structure::Convert<bConstraint>);
+    converters["bPoseChannel"] = DNA::FactoryPair(&Structure::Allocate<bPoseChannel>, &Structure::Convert<bPoseChannel>);
+    converters["bPose"] = DNA::FactoryPair(&Structure::Allocate<bPose>, &Structure::Convert<bPose>);
     converters["bArmature"] = DNA::FactoryPair(&Structure::Allocate<bArmature>, &Structure::Convert<bArmature>);
     converters["ActionChannelBag"] = DNA::FactoryPair(&Structure::Allocate<ActionChannelBag>, &Structure::Convert<ActionChannelBag>);
     converters["ActionStripKeyframeData"] = DNA::FactoryPair(&Structure::Allocate<ActionStripKeyframeData>, &Structure::Convert<ActionStripKeyframeData>);

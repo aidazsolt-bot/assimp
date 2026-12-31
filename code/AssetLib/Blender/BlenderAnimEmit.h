@@ -33,6 +33,10 @@ std::string BlendArmatureBoneNodeName(const std::string &armName, const std::str
 void BlendAttachMeshBones(aiMesh *out, const Object &obj, const Mesh &mesh,
         ConversionData &conv_data, const std::vector<int> &outToSrcVert);
 
+/** Mesh sidecar: authored vertex_group_names + CD_MDEFORMVERT weights (DNA vert index). */
+void BlendEmitMeshDeformSidecar(aiMesh *out, const Object *obj, const Mesh &mesh,
+        ConversionData &conv_data);
+
 /** Object world matrix using saved world DNA when available, otherwise its parent/local transforms. */
 bool BlendGetObjectWorldMatrix(const Object &obj, aiMatrix4x4 &world);
 

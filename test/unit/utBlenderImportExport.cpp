@@ -49,8 +49,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 #include <assimp/sidecar.h>
-#include <assimp/Importer.hpp>
 #include <rapidjson/document.h>
+#include <assimp/Importer.hpp>
 #include <cstring>
 #include <fstream>
 #include <functional>
@@ -596,7 +596,13 @@ TEST(utBlenderImporter, skinnedMeshKeepsAuthoredTopologyBuffers) {
     for (unsigned int i = 0; i < scene->mNumMeshes; ++i) {
         const aiMesh *mesh = scene->mMeshes[i];
         const aiMeshSidecar *sc = aiGetMeshSidecar(scene, i);
-        if (mesh->mNumBones == 0 || sc == nullptr) {
+        if (sc == nullptr) {
+            continue;
+        }
+        const bool hasDeformSidecar = sc->mExtensionsJson != nullptr &&
+                                      (std::strstr(sc->mExtensionsJson, "\"deformVerts\"") != nullptr ||
+                                              std::strstr(sc->mExtensionsJson, "\"BLEND_skinningBinding\"") != nullptr);
+        if (mesh->mNumBones == 0 && !hasDeformSidecar) {
             continue;
         }
         sawSkinned = true;
@@ -960,7 +966,7 @@ TEST(utBlenderImporter, importClassroomLinkedLibTexturesHostRelative) {
             ASSERT_NE(nullptr, ms);
             ASSERT_NE(nullptr, ms->mExtensionsJson);
             EXPECT_NE(nullptr, std::strstr(ms->mExtensionsJson,
-                    "\"baseColor\":\"assets/books/textures/zapBook.jpg\""));
+                                       "\"baseColor\":\"assets/books/textures/zapBook.jpg\""));
             EXPECT_EQ(nullptr, std::strstr(ms->mExtensionsJson, "\"baseColor\":\"//textures"));
             sawZapSidecarMap = true;
         }
@@ -1018,7 +1024,20 @@ TEST(utBlenderImporter, skinnedMeshBoneNamesMatchArmatureNodes) {
             Assimp::Importer importer;
             const aiScene *scene = importer.ReadFile(classroom, 0);
             ASSERT_NE(nullptr, scene) << importer.GetErrorString();
-            EXPECT_GT(ExpectSkinnedBoneNamesMatchNodes(scene), 0u);
+            const unsigned int skinned = ExpectSkinnedBoneNamesMatchNodes(scene);
+            // classroom jalousies are Assimp LBS only when deformflag is VGROUP without constraints.
+            if (skinned == 0u) {
+                bool sawDeformSidecar = false;
+                for (unsigned int i = 0; i < scene->mNumMeshes; ++i) {
+                    const aiMeshSidecar *sc = aiGetMeshSidecar(scene, i);
+                    if (sc != nullptr && sc->mExtensionsJson != nullptr &&
+                            std::strstr(sc->mExtensionsJson, "\"deformVerts\"") != nullptr) {
+                        sawDeformSidecar = true;
+                        break;
+                    }
+                }
+                EXPECT_TRUE(sawDeformSidecar);
+            }
             ran = true;
         }
     }
@@ -1028,7 +1047,20 @@ TEST(utBlenderImporter, skinnedMeshBoneNamesMatchArmatureNodes) {
             Assimp::Importer importer;
             const aiScene *scene = importer.ReadFile(cat, 0);
             ASSERT_NE(nullptr, scene) << importer.GetErrorString();
-            EXPECT_GT(ExpectSkinnedBoneNamesMatchNodes(scene), 0u);
+            const unsigned int skinned = ExpectSkinnedBoneNamesMatchNodes(scene);
+            bool sawDeformSidecar = false;
+            for (unsigned int i = 0; i < scene->mNumMeshes; ++i) {
+                const aiMeshSidecar *sc = aiGetMeshSidecar(scene, i);
+                if (sc != nullptr && sc->mExtensionsJson != nullptr &&
+                        std::strstr(sc->mExtensionsJson, "\"deformVerts\"") != nullptr &&
+                        std::strstr(sc->mExtensionsJson, "\"vertex_group_names\"") != nullptr) {
+                    sawDeformSidecar = true;
+                    break;
+                }
+            }
+            EXPECT_TRUE(sawDeformSidecar);
+            // Constraints / Preserve Volume: typed aiBone is not the Host path.
+            (void)skinned;
             ran = true;
         }
     }
@@ -1172,4 +1204,95 @@ TEST(utBlenderImporter, shaderNetworkOutputTargetAndFlags) {
     ASSERT_NE(nullptr, ssc);
     ASSERT_NE(nullptr, ssc->mExtensionsJson);
     EXPECT_NE(nullptr, std::strstr(ssc->mExtensionsJson, "\"lineStyles\""));
+}
+
+TEST(utBlenderImporter, uv1AuthoredAllZeroUvMapIsEmitted) {
+    const char *path = "/usr/src/TestAdnroidNDKSDK/3D-Objekte/formats/blend/5.x/raycast-line.blend";
+    if (!std::ifstream(path, std::ios::binary)) {
+        GTEST_SKIP() << "raycast-line.blend not present";
+    }
+    Assimp::Importer importer;
+    const aiScene *scene = importer.ReadFile(path, 0);
+    ASSERT_NE(nullptr, scene) << importer.GetErrorString();
+
+    auto nodeHasMeshNamed = [&](const aiNode *n, const char *want, const aiMesh *&outMesh) -> bool {
+        std::function<bool(const aiNode *)> walk = [&](const aiNode *node) -> bool {
+            if (node == nullptr) {
+                return false;
+            }
+            const bool hit = std::strcmp(node->mName.C_Str(), want) == 0;
+            for (unsigned int i = 0; i < node->mNumMeshes; ++i) {
+                const aiMesh *mesh = scene->mMeshes[node->mMeshes[i]];
+                if (mesh == nullptr) {
+                    continue;
+                }
+                if (hit || std::strcmp(mesh->mName.C_Str(), want) == 0) {
+                    outMesh = mesh;
+                    return true;
+                }
+            }
+            for (unsigned int c = 0; c < node->mNumChildren; ++c) {
+                if (walk(node->mChildren[c])) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        return walk(n);
+    };
+
+    const aiMesh *cyl = nullptr;
+    ASSERT_TRUE(nodeHasMeshNamed(scene->mRootNode, "Cylinder.020", cyl) ||
+                nodeHasMeshNamed(scene->mRootNode, "GEO-Chest_Connector", cyl));
+    ASSERT_NE(nullptr, cyl);
+    EXPECT_GE(cyl->GetNumUVChannels(), 1u);
+    ASSERT_NE(nullptr, cyl->mTextureCoords[0]);
+    ASSERT_GT(cyl->mNumVertices, 0u);
+
+    const aiMesh *cube002 = nullptr;
+    if (nodeHasMeshNamed(scene->mRootNode, "Cube.002", cube002) ||
+            nodeHasMeshNamed(scene->mRootNode, "GEO-Head_plates", cube002)) {
+        ASSERT_NE(nullptr, cube002);
+        EXPECT_GE(cube002->GetNumUVChannels(), 1u);
+    }
+}
+
+TEST(utBlenderImporter, skeletonArmXrayDeformSidecarPresence) {
+    const char *path = "/usr/src/TestAdnroidNDKSDK/3D-Objekte/formats/blend/5.x/skeleton-arm-xray.blend";
+    if (!std::ifstream(path, std::ios::binary)) {
+        GTEST_SKIP() << "skeleton-arm-xray.blend not present";
+    }
+    Assimp::Importer importer;
+    const aiScene *scene = importer.ReadFile(path, 0);
+    ASSERT_NE(nullptr, scene) << importer.GetErrorString();
+
+    bool sawPlane002 = false;
+    bool sawPlane003 = false;
+    for (unsigned int i = 0; i < scene->mNumMeshes; ++i) {
+        const aiMesh *mesh = scene->mMeshes[i];
+        if (mesh == nullptr) {
+            continue;
+        }
+        const char *name = mesh->mName.C_Str();
+        const bool is002 = std::strstr(name, "Plane.002") != nullptr;
+        const bool is003 = std::strstr(name, "Plane.003") != nullptr;
+        if (!is002 && !is003) {
+            continue;
+        }
+        if (is002) {
+            sawPlane002 = true;
+        }
+        if (is003) {
+            sawPlane003 = true;
+        }
+        EXPECT_EQ(0u, mesh->mNumBones);
+        const aiMeshSidecar *sc = aiGetMeshSidecar(scene, i);
+        ASSERT_NE(nullptr, sc);
+        ASSERT_NE(nullptr, sc->mExtensionsJson);
+        EXPECT_NE(nullptr, std::strstr(sc->mExtensionsJson, "\"vertex_group_names\""));
+        EXPECT_NE(nullptr, std::strstr(sc->mExtensionsJson, "\"deformVerts\""));
+        EXPECT_NE(nullptr, std::strstr(sc->mExtensionsJson, "\"deformflag\""));
+    }
+    EXPECT_TRUE(sawPlane002);
+    EXPECT_TRUE(sawPlane003);
 }

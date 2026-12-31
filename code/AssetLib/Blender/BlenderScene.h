@@ -108,6 +108,7 @@ namespace Assimp::Blender {
 #define FAIL
 
 struct Object;
+struct bPose;
 struct MTex;
 struct Image;
 struct Collection;
@@ -1090,6 +1091,7 @@ struct CustomDataLayer final : ElemBase {
     char name[68];
     std::shared_ptr<ElemBase> data; // DNA struct array or RawCustomData for CD_PROP_*
     Pointer data_ptr; // *data old address (for scoped re-read / debug)
+    size_t data_count = 0; // FileBlockHead.num for *data when the pointer resolves
 
     CustomDataLayer() :
             type(0),
@@ -1562,18 +1564,54 @@ struct GenericModifierData final : SharedModifierData {};
 struct ArmatureModifierData final : SharedModifierData {
     std::weak_ptr<Object> object;
     char defgrp_name[64];
+    /** DNA ArmatureModifierData.deformflag (eArmature_DeformFlag). Omit when unread. */
+    short deformflag = 0;
+    bool hasDeformflag = false;
 
     ArmatureModifierData() {
         memset(defgrp_name, 0, sizeof defgrp_name);
     }
 };
 
+/** DNA bConstraint header. Constraint eval stays Host; Presence only. */
+struct bConstraint final : ElemBase {
+    std::shared_ptr<bConstraint> next WARN;
+    short type = 0;
+    short flag = 0;
+    char name[64];
+
+    bConstraint() {
+        memset(name, 0, sizeof name);
+    }
+};
+
+/** DNA bPoseChannel - pose bone; constraints[] is Host deform Presence. */
+struct bPoseChannel final : ElemBase {
+    std::shared_ptr<bPoseChannel> next WARN;
+    ListBase constraints; // bConstraint
+    char name[64];
+
+    bPoseChannel() {
+        memset(name, 0, sizeof name);
+    }
+};
+
+/** DNA bPose - Object.pose. */
+struct bPose final : ElemBase {
+    ListBase chanbase; // bPoseChannel
+};
+
 /** Subset of blender DNA FluidDomainSettings - cache paths for Host Flow/VDB. */
 /** DNA FluidDomainSettings — full scalar/array Presence (0al70). */
 struct FluidDomainSettings final : ElemBase {
-    enum DomainType { Domain_Gas = 0, Domain_Liquid = 1 };
-    enum FileFormat { File_Uni = 0, File_OpenVdb = 1, File_Raw = 2 };
-    enum OpenVdbDepth { Vdb_Full = 0, Vdb_Half = 1, Vdb_Mini = 2 };
+    enum DomainType { Domain_Gas = 0,
+        Domain_Liquid = 1 };
+    enum FileFormat { File_Uni = 0,
+        File_OpenVdb = 1,
+        File_Raw = 2 };
+    enum OpenVdbDepth { Vdb_Full = 0,
+        Vdb_Half = 1,
+        Vdb_Mini = 2 };
     float p0[3] = {};
     float p1[3] = {};
     float dp0[3] = {};
@@ -1728,8 +1766,13 @@ struct FluidDomainSettings final : ElemBase {
 /** Subset of DNA FluidFlowSettings (inflow / fire / liquid emitter). */
 /** DNA FluidFlowSettings — full scalar/array Presence (0al70). */
 struct FluidFlowSettings final : ElemBase {
-    enum FlowType { Flow_Smoke = 1, Flow_Fire = 2, Flow_SmokeFire = 3, Flow_Liquid = 4 };
-    enum FlowBehavior { Behavior_Inflow = 0, Behavior_Outflow = 1, Behavior_Geometry = 2 };
+    enum FlowType { Flow_Smoke = 1,
+        Flow_Fire = 2,
+        Flow_SmokeFire = 3,
+        Flow_Liquid = 4 };
+    enum FlowBehavior { Behavior_Inflow = 0,
+        Behavior_Outflow = 1,
+        Behavior_Geometry = 2 };
     int numverts = 0;
     float vel_multi = 0.f;
     float vel_normal = 0.f;
@@ -1758,7 +1801,8 @@ struct FluidFlowSettings final : ElemBase {
 /** Subset of DNA FluidEffectorSettings (fluid collision / guiding). */
 /** DNA FluidEffectorSettings — full scalar/array Presence (0al70). */
 struct FluidEffectorSettings final : ElemBase {
-    enum EffectorType { Type_Collision = 0, Type_Guide = 1 };
+    enum EffectorType { Type_Collision = 0,
+        Type_Guide = 1 };
     int numverts = 0;
     float surface_distance = 0.f;
     int flags = 0;
@@ -3491,6 +3535,7 @@ struct Object final : ElemBase {
     std::shared_ptr<Collection> instance_collection WARN;
     std::shared_ptr<ElemBase> data FAIL;
     std::shared_ptr<struct AnimData> adt WARN; // object animation (Actions / NLA)
+    std::shared_ptr<struct bPose> pose WARN; // Object.pose - stored pose channels / constraints
 
     ListBase modifiers;
     ListBase particlesystem; // ParticleSystem

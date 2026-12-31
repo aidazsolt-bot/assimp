@@ -16690,6 +16690,10 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
                 " verts=", mesh->mvert.size(),
                 " loops=", mesh->mloop.size(), " polys=", mesh->mpoly.size(), ")");
     }
+    {
+        Mesh *mutableMesh = const_cast<Mesh *>(mesh);
+        Assimp::Blender::BlendHydrateMeshDeformVerts(*mutableMesh);
+    }
     if (static_cast<size_t>(mesh->totvert) > mesh->mvert.size() ||
             (mesh->totloop > 0 && static_cast<size_t>(mesh->totloop) > mesh->mloop.size())) {
         return;
@@ -17424,6 +17428,17 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
                 BlendJsonAddMember(json, a, "BLEND_mesh_materials", std::move(mats));
             }
             conv_data.meshSidecarJson[mi] = std::move(json);
+        }
+    }
+
+    // 0al78: authored deform names/weights on every mesh sidecar (DNA vert index).
+    if (mesh != nullptr) {
+        for (size_t mi = old; mi < temp->size(); ++mi) {
+            aiMesh *sub = temp[mi];
+            if (sub == nullptr) {
+                continue;
+            }
+            Assimp::Blender::BlendEmitMeshDeformSidecar(sub, obj, *mesh, conv_data);
         }
     }
 
