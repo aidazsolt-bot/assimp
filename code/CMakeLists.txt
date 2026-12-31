@@ -560,21 +560,8 @@ ADD_ASSIMP_IMPORTER( PLY
 )
 
 # Niantic Labs .spz (contrib/spz) needs libzstd for NGSP v4.
-# Prefer system zstd; otherwise build vendored contrib/zstd (Android / offline).
-find_path(ASSIMP_ZSTD_INCLUDE_DIR zstd.h)
-find_library(ASSIMP_ZSTD_LIBRARY NAMES zstd libzstd)
-set(ASSIMP_USE_BUNDLED_ZSTD FALSE)
-if(ASSIMP_ZSTD_INCLUDE_DIR AND ASSIMP_ZSTD_LIBRARY AND NOT ANDROID)
-  set(ASSIMP_HAS_ZSTD TRUE)
-elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../contrib/zstd/lib/zstd.h")
-  message(STATUS "Using bundled contrib/zstd for SPZ importer")
-  set(ASSIMP_HAS_ZSTD TRUE)
-  set(ASSIMP_USE_BUNDLED_ZSTD TRUE)
-  set(ASSIMP_ZSTD_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../contrib/zstd/lib")
-else()
-  set(ASSIMP_HAS_ZSTD FALSE)
-endif()
-if(NOT ASSIMP_HAS_ZSTD)
+# zstd is resolved in the top-level CMakeLists.txt the same way as zlib.
+if(NOT ZSTD_FOUND)
   if(NOT DEFINED ASSIMP_BUILD_SPZ_IMPORTER OR ASSIMP_BUILD_SPZ_IMPORTER)
     message(STATUS "libzstd not found - SPZ importer disabled")
     set(ASSIMP_BUILD_SPZ_IMPORTER OFF CACHE BOOL "SPZ importer requires libzstd" FORCE)
@@ -677,18 +664,6 @@ if(NOT ASSIMP_SPZ_ENABLED_POS EQUAL -1)
       ../contrib/spz/src/cc/splat-c-types.cc
       PROPERTIES COMPILE_FLAGS "-w")
   endif()
-  # Compile bundled zstd into assimp (avoids install(EXPORT) of a separate target).
-  if(ASSIMP_USE_BUNDLED_ZSTD)
-    file(GLOB ASSIMP_ZSTD_SRCS
-      ../contrib/zstd/lib/common/*.c
-      ../contrib/zstd/lib/compress/*.c
-      ../contrib/zstd/lib/decompress/*.c
-      ../contrib/zstd/lib/dictBuilder/*.c
-    )
-    list(APPEND ASSIMP_LOADER_SRCS ${ASSIMP_ZSTD_SRCS})
-    source_group(contrib\\zstd FILES ${ASSIMP_ZSTD_SRCS})
-    add_definitions(-DZSTD_DISABLE_ASM -DZSTD_MULTITHREAD=0 -DXXH_NAMESPACE=ZSTD_)
-  endif()
   source_group(contrib\\spz FILES
     ../contrib/spz/src/cc/load-spz.cc
     ../contrib/spz/src/cc/load-spz.h
@@ -698,13 +673,7 @@ if(NOT ASSIMP_SPZ_ENABLED_POS EQUAL -1)
     ../contrib/spz/src/cc/splat-c-types.h
     ../contrib/spz/src/cc/splat-utils.h
   )
-  include_directories(
-    ../contrib/spz/src/cc
-    ${ASSIMP_ZSTD_INCLUDE_DIR}
-  )
-  if(ASSIMP_USE_BUNDLED_ZSTD)
-    include_directories(../contrib/zstd/lib/common)
-  endif()
+  include_directories(../contrib/spz/src/cc)
 endif()
 
 ADD_ASSIMP_IMPORTER( MS3D
@@ -747,28 +716,15 @@ ADD_ASSIMP_IMPORTER( BLEND
   AssetLib/Blender/BlenderParticleDistribute.cpp
 )
 
-# Blender 3+ writes .blend as Zstandard by default. Optional system libzstd only
-# (no vendoring). Without it uncompressed and GZIP .blend files still load.
+# Blender 3+ writes .blend as Zstandard by default. zstd is resolved in the
+# top-level CMakeLists.txt the same way as zlib.
 set(ASSIMP_BLEND_HAS_ZSTD FALSE)
 string(FIND "${ASSIMP_IMPORTERS_ENABLED}" "BLEND" ASSIMP_BLEND_ZSTD_POS)
-if(NOT ASSIMP_BLEND_ZSTD_POS EQUAL -1)
-  find_package(zstd QUIET)
-  if(zstd_FOUND OR TARGET zstd::libzstd)
-    set(ASSIMP_BLEND_HAS_ZSTD TRUE)
-  else()
-    find_package(PkgConfig QUIET)
-    if(PkgConfig_FOUND OR PKG_CONFIG_FOUND)
-      pkg_check_modules(ZSTD QUIET libzstd)
-      if(ZSTD_FOUND)
-        set(ASSIMP_BLEND_HAS_ZSTD TRUE)
-      endif()
-    endif()
-  endif()
-  if(ASSIMP_BLEND_HAS_ZSTD)
-    message(STATUS "libzstd found - BLEND Zstandard .blend support enabled")
-  else()
-    message(STATUS "libzstd not found - BLEND importer will not open Zstandard-compressed .blend files")
-  endif()
+if(NOT ASSIMP_BLEND_ZSTD_POS EQUAL -1 AND ZSTD_FOUND)
+  set(ASSIMP_BLEND_HAS_ZSTD TRUE)
+  message(STATUS "zstd found - BLEND Zstandard .blend support enabled")
+elseif(NOT ASSIMP_BLEND_ZSTD_POS EQUAL -1)
+  message(STATUS "zstd not found - BLEND importer will not open Zstandard-compressed .blend files")
 endif()
 set(ASSIMP_BLEND_HAS_ZSTD ${ASSIMP_BLEND_HAS_ZSTD} CACHE INTERNAL "")
 
@@ -1927,12 +1883,9 @@ ELSE()
   endif()
 ENDIF()
 
-# SPZ importer: link system libzstd when not bundled (+ pthread for std::async).
+# SPZ importer: pthread for std::async. zstd is linked with the other libraries.
 string(FIND "${ASSIMP_IMPORTERS_ENABLED}" "SPZ" ASSIMP_SPZ_LINK_POS)
 if(NOT ASSIMP_SPZ_LINK_POS EQUAL -1)
-  if(NOT ASSIMP_USE_BUNDLED_ZSTD AND ASSIMP_ZSTD_LIBRARY)
-    target_link_libraries(assimp ${ASSIMP_ZSTD_LIBRARY})
-  endif()
   find_package(Threads)
   if(Threads_FOUND)
     target_link_libraries(assimp Threads::Threads)
@@ -1953,35 +1906,12 @@ if(ASSIMP_ANDROID_JNIIOSYSTEM)
   target_link_libraries(assimp android_jniiosystem)
 endif()
 
-# Optional system libzstd for BLEND Zstandard .blend files.
+# Optional zstd for BLEND / SPZ.
+if(ZSTD_FOUND)
+  TARGET_LINK_LIBRARIES(assimp ${ZSTD_LIBRARIES})
+endif()
 if(ASSIMP_BLEND_HAS_ZSTD)
   target_compile_definitions(assimp PRIVATE ASSIMP_BLEND_SUPPORT_ZSTD)
-  if(TARGET zstd::libzstd)
-    if(ASSIMP_HUNTER_ENABLED)
-      target_link_libraries(assimp PRIVATE zstd::libzstd)
-    else()
-      target_link_libraries(assimp zstd::libzstd)
-    endif()
-  elseif(ZSTD_FOUND OR ZSTD_LIBRARIES OR ZSTD_LIBRARY)
-    if(ZSTD_INCLUDE_DIRS)
-      target_include_directories(assimp PRIVATE ${ZSTD_INCLUDE_DIRS})
-    elseif(ZSTD_INCLUDE_DIR)
-      target_include_directories(assimp PRIVATE ${ZSTD_INCLUDE_DIR})
-    endif()
-    if(ASSIMP_HUNTER_ENABLED)
-      if(ZSTD_LIBRARIES)
-        target_link_libraries(assimp PRIVATE ${ZSTD_LIBRARIES})
-      else()
-        target_link_libraries(assimp PRIVATE ${ZSTD_LIBRARY})
-      endif()
-    else()
-      if(ZSTD_LIBRARIES)
-        target_link_libraries(assimp ${ZSTD_LIBRARIES})
-      else()
-        target_link_libraries(assimp ${ZSTD_LIBRARY})
-      endif()
-    endif()
-  endif()
 endif()
 
 IF (ASSIMP_BUILD_NONFREE_C4D_IMPORTER)
