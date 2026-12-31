@@ -912,7 +912,7 @@ void Structure::Convert<Group>(
     if (Get("gobject") != nullptr) {
         ListBase lb;
         ReadField<ErrorPolicy_Igno>(lb, "gobject", db);
-        dest.gobject = std::static_pointer_cast<GroupObject>(lb.first);
+        dest.gobject = std::dynamic_pointer_cast<GroupObject>(lb.first);
     } else {
         ReadFieldPtr<ErrorPolicy_Igno>(dest.gobject, "*gobject", db);
     }
