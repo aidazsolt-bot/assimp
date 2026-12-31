@@ -14051,27 +14051,42 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
         }
     }
 
-    // Pre-2.8: Scene.lay + Object.lay → Collection N (Blender versioning_280).
+    // Pre-2.8: Scene.lay + Base.lay → Collection N (Blender versioning_280).
+    // Object.lay is documented as a copy of Base.lay; membership uses Base.lay.
     // Skip when master_collection DNA already owns the scene tree (2.8+ files).
+    std::unordered_map<const Object *, std::pair<bool, unsigned int>> sceneBaseLay;
     if (in.hasLay && !in.master_collection) {
-        std::vector<Object *> sceneObjs;
+        struct SceneBaseMember {
+            Object *obj;
+            bool hasLay;
+            unsigned int lay;
+        };
+        std::vector<SceneBaseMember> sceneBases;
         for (std::shared_ptr<Base> cur = BlendCastBasePtr(in.base.first); cur;
                 cur = BlendCastBasePtr(cur->next)) {
             if (BlendCastObject(cur->object.get()) != nullptr) {
                 Object *obj = cur->object.get();
-                sceneObjs.push_back(obj);
-                // Prefer Base.lay when Object.lay unread.
-                if (!obj->hasLay && cur->hasLay) {
-                    obj->lay = cur->lay;
-                    obj->hasLay = true;
+                SceneBaseMember member;
+                member.obj = obj;
+                member.hasLay = false;
+                member.lay = 0;
+                if (cur->hasLay) {
+                    member.hasLay = true;
+                    member.lay = static_cast<unsigned int>(cur->lay);
+                } else if (obj->hasLay) {
+                    // Base.lay unread: Object.lay is the authored copy.
+                    member.hasLay = true;
+                    member.lay = static_cast<unsigned int>(obj->lay);
                 }
+                sceneBases.push_back(member);
+                sceneBaseLay[obj] = std::make_pair(member.hasLay, member.lay);
             }
         }
         for (int layer = 0; layer < 20; ++layer) {
             std::vector<Object *> onLayer;
-            for (Object *ob : sceneObjs) {
-                if (ob && ob->hasLay && (ob->lay & (1u << layer))) {
-                    onLayer.push_back(ob);
+            for (const SceneBaseMember &member : sceneBases) {
+                if (member.obj != nullptr && member.hasLay && (member.lay & (1u << layer))) {
+                    onLayer.push_back(member.obj);
                 }
             }
             if (onLayer.empty()) {
@@ -14156,10 +14171,22 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
         if (anyScene) {
             oi.hasRenderable = true;
             oi.renderable = anyVisible;
-        } else if (kv.first && kv.first->hasLay && in.hasLay) {
-            // Object on no scene collection but has layer bits — still use layer ∩ scene.lay.
-            oi.hasRenderable = true;
-            oi.renderable = (kv.first->lay & in.lay) != 0;
+        } else if (kv.first && in.hasLay) {
+            // Object on no scene collection: Base.lay ∩ Scene.lay, else Object.lay copy.
+            bool hasLay = false;
+            unsigned int lay = 0;
+            const auto baseLay = sceneBaseLay.find(kv.first);
+            if (baseLay != sceneBaseLay.end() && baseLay->second.first) {
+                hasLay = true;
+                lay = baseLay->second.second;
+            } else if (kv.first->hasLay) {
+                hasLay = true;
+                lay = static_cast<unsigned int>(kv.first->lay);
+            }
+            if (hasLay) {
+                oi.hasRenderable = true;
+                oi.renderable = (lay & in.lay) != 0;
+            }
         }
     }
 

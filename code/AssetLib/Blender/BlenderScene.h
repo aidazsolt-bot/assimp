@@ -3583,7 +3583,7 @@ struct Object final : ElemBase {
      */
     short transflag;
     bool hasTransflag;
-    /** DNA Object.lay — pre-2.8 layer bitmask (deprecated; versioning → Collections). */
+    /** DNA Object.lay — copy of Base.lay in the scene (deprecated; versioning → Collections). */
     int lay;
     bool hasLay;
     /** DNA Object.shadow_terminator_* (Blender 4.5+; was Object.cycles IDProp). */
@@ -3639,7 +3639,7 @@ struct Base final : ElemBase {
     Base *prev WARN;
     std::shared_ptr<Base> next WARN;
     std::shared_ptr<Object> object WARN;
-    /** DNA Base.lay — pre-2.8 layer bitmask (mirrors Object.lay). */
+    /** DNA Base.lay — pre-2.8 scene layer bitmask. Object.lay is a copy of this. */
     int lay WARN;
     bool hasLay WARN;
     /** Object ID name (Base.object), empty when null. */
