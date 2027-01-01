@@ -15,8 +15,8 @@ is Input (dictionary), never Texture.
 #include "BlenderDNA.h"
 #include "BlenderJsonEmit.h"
 
-#include <cstring>
 #include <rapidjson/document.h>
+#include <cstring>
 #include <string>
 
 namespace Assimp {
@@ -199,7 +199,7 @@ const CatRow *FindCat(const char *idname) {
         return nullptr;
     }
     for (const CatRow &row : kCatRows) {
-        if (std::strcmp(row.idname, idname) == 0) {
+        if (BlendCStrEq(row.idname, idname, 64)) {
             return &row;
         }
     }
@@ -207,7 +207,7 @@ const CatRow *FindCat(const char *idname) {
 }
 
 int MixOrMapRangeDataType(const bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeMix") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeMix")) {
         if (n.storage && BlendElemConvertedHullIs(*n.storage, "NodeShaderMix")) {
             const auto *mix = static_cast<const NodeShaderMix *>(n.storage.get());
             if (mix->hasDataType) {
@@ -219,7 +219,7 @@ int MixOrMapRangeDataType(const bNode &n) {
         }
         return -1;
     }
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeMapRange") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeMapRange")) {
         if (n.storage && BlendElemConvertedHullIs(*n.storage, "NodeMapRange")) {
             const auto *mr = static_cast<const NodeMapRange *>(n.storage.get());
             if (mr->hasDataType) {
@@ -392,7 +392,7 @@ BlendShaderNodeCategory BlendShaderNodeCategoryOf(const bNode &n) {
     if (id[0] == '\0') {
         return out;
     }
-    if (std::strcmp(id, "ShaderNodeMix") == 0) {
+    if (BlendCStrEq(id, "ShaderNodeMix", 64)) {
         const int dt = MixOrMapRangeDataType(n);
         if (dt == 1 || dt == 14) {
             return { "Vector", "Utilities/Vector" };
@@ -405,7 +405,7 @@ BlendShaderNodeCategory BlendShaderNodeCategoryOf(const bNode &n) {
         }
         return { "Other", "Other" };
     }
-    if (std::strcmp(id, "ShaderNodeMapRange") == 0) {
+    if (BlendCStrEq(id, "ShaderNodeMapRange", 64)) {
         const int dt = MixOrMapRangeDataType(n);
         if (dt == 48) {
             return { "Vector", "Utilities/Vector" };
@@ -419,16 +419,16 @@ BlendShaderNodeCategory BlendShaderNodeCategoryOf(const bNode &n) {
         return { row->category, row->menuPath };
     }
     // Prefix fallback only after the dictionary. Never ShaderNodeTex* for TexCoord.
-    if (std::strncmp(id, "ShaderNodeTex", 13) == 0 && std::strcmp(id, "ShaderNodeTexCoord") != 0) {
+    if (BlendCStrStartsWith(id, "ShaderNodeTex", 64) && !BlendCStrEq(id, "ShaderNodeTexCoord", 64)) {
         return { "Texture", "Texture" };
     }
-    if (std::strncmp(id, "ShaderNodeBsdf", 14) == 0 || std::strncmp(id, "ShaderNodeVolume", 16) == 0) {
+    if (BlendCStrStartsWith(id, "ShaderNodeBsdf", 64) || BlendCStrStartsWith(id, "ShaderNodeVolume", 64)) {
         return { "Shader", "Shader" };
     }
-    if (std::strncmp(id, "ShaderNodeOutput", 16) == 0) {
+    if (BlendCStrStartsWith(id, "ShaderNodeOutput", 64)) {
         return { "Output", "Output" };
     }
-    if (std::strncmp(id, "ShaderNodeVector", 16) == 0) {
+    if (BlendCStrStartsWith(id, "ShaderNodeVector", 64)) {
         return { "Vector", "Utilities/Vector" };
     }
     return out;
@@ -565,7 +565,7 @@ void BlendEmitShaderRnaProperties(rapidjson::Value &nj, rapidjson::Document::All
         rapidjson::Document dump;
         if (!dump.Parse(n.storageDumpJson.c_str()).HasParseError() && dump.IsObject()) {
             bool ok = false;
-            if (std::strcmp(id, "ShaderNodeTangent") == 0) {
+            if (BlendCStrEq(id, "ShaderNodeTangent", 64)) {
                 const int dir = DumpInt(dump, "direction_type", ok);
                 if (ok) {
                     BlendJsonAddInt(props, a, "direction_type_code", dir);
@@ -580,7 +580,7 @@ void BlendEmitShaderRnaProperties(rapidjson::Value &nj, rapidjson::Document::All
                 if (uv != dump.MemberEnd() && uv->value.IsString() && uv->value.GetStringLength() > 0) {
                     BlendJsonAddString(props, a, "uv_map", uv->value.GetString());
                 }
-            } else if (std::strcmp(id, "ShaderNodeBsdfHairPrincipled") == 0) {
+            } else if (BlendCStrEq(id, "ShaderNodeBsdfHairPrincipled", 64)) {
                 const int model = DumpInt(dump, "model", ok);
                 if (ok) {
                     BlendJsonAddInt(props, a, "model_code", model);
@@ -591,7 +591,7 @@ void BlendEmitShaderRnaProperties(rapidjson::Value &nj, rapidjson::Document::All
                     BlendJsonAddInt(props, a, "parametrization_code", par);
                     AddPropString(props, a, "parametrization", HairParamName(par));
                 }
-            } else if (std::strcmp(id, "ShaderNodeVectorTransform") == 0) {
+            } else if (BlendCStrEq(id, "ShaderNodeVectorTransform", 64)) {
                 const int ty = DumpInt(dump, "type", ok);
                 if (ok) {
                     BlendJsonAddInt(props, a, "vector_type_code", ty);
@@ -607,19 +607,19 @@ void BlendEmitShaderRnaProperties(rapidjson::Value &nj, rapidjson::Document::All
                     BlendJsonAddInt(props, a, "convert_to_code", to);
                     AddPropString(props, a, "convert_to", VectTransformSpaceName(to));
                 }
-            } else if (std::strcmp(id, "ShaderNodeRadialTiling") == 0) {
+            } else if (BlendCStrEq(id, "ShaderNodeRadialTiling", 64)) {
                 const int nrm = DumpInt(dump, "normalize", ok);
                 if (ok) {
                     BlendJsonAddBool(props, a, "normalize", nrm != 0);
                 }
-            } else if (std::strcmp(id, "ShaderNodeCombineColor") == 0 ||
-                    std::strcmp(id, "ShaderNodeSeparateColor") == 0) {
+            } else if (BlendCStrEq(id, "ShaderNodeCombineColor", 64) ||
+                       BlendCStrEq(id, "ShaderNodeSeparateColor", 64)) {
                 const int mode = DumpInt(dump, "mode", ok);
                 if (ok) {
                     BlendJsonAddInt(props, a, "mode_code", mode);
                     AddPropString(props, a, "mode", CombSepModeName(mode));
                 }
-            } else if (std::strcmp(id, "ShaderNodeTexIES") == 0) {
+            } else if (BlendCStrEq(id, "ShaderNodeTexIES", 64)) {
                 const int mode = DumpInt(dump, "mode", ok);
                 if (ok) {
                     BlendJsonAddInt(props, a, "mode_code", mode);
@@ -629,7 +629,7 @@ void BlendEmitShaderRnaProperties(rapidjson::Value &nj, rapidjson::Document::All
                 if (fp != dump.MemberEnd() && fp->value.IsString() && fp->value.GetStringLength() > 0) {
                     BlendJsonAddString(props, a, "filepath", fp->value.GetString());
                 }
-            } else if (std::strcmp(id, "ShaderNodeVertexColor") == 0) {
+            } else if (BlendCStrEq(id, "ShaderNodeVertexColor", 64)) {
                 const auto ln = dump.FindMember("layer_name");
                 if (ln != dump.MemberEnd() && ln->value.IsString() && ln->value.GetStringLength() > 0) {
                     BlendJsonAddString(props, a, "layer_name", ln->value.GetString());
@@ -640,20 +640,20 @@ void BlendEmitShaderRnaProperties(rapidjson::Value &nj, rapidjson::Document::All
 
     if (n.hasCustom1 && id[0] != '\0') {
         const int c1 = static_cast<int>(n.custom1);
-        if (std::strcmp(id, "ShaderNodeMath") == 0 || std::strcmp(id, "ShaderNodeVectorMath") == 0) {
+        if (BlendCStrEq(id, "ShaderNodeMath", 64) || BlendCStrEq(id, "ShaderNodeVectorMath", 64)) {
             BlendJsonAddInt(props, a, "operation_code", c1);
-        } else if (std::strcmp(id, "ShaderNodeMix") == 0 && !props.HasMember("data_type")) {
+        } else if (BlendCStrEq(id, "ShaderNodeMix", 64) && !props.HasMember("data_type")) {
             BlendJsonAddInt(props, a, "data_type_code", c1);
             AddPropString(props, a, "data_type", MixDataTypeName(c1));
-        } else if (std::strcmp(id, "ShaderNodeClamp") == 0) {
+        } else if (BlendCStrEq(id, "ShaderNodeClamp", 64)) {
             AddPropString(props, a, "clamp_type", c1 == 0 ? "MINMAX" : (c1 == 1 ? "RANGE" : nullptr));
-        } else if (std::strcmp(id, "ShaderNodeMapping") == 0) {
+        } else if (BlendCStrEq(id, "ShaderNodeMapping", 64)) {
             BlendJsonAddInt(props, a, "vector_type_code", c1);
-        } else if (std::strcmp(id, "ShaderNodeTexWhiteNoise") == 0) {
+        } else if (BlendCStrEq(id, "ShaderNodeTexWhiteNoise", 64)) {
             AddPropString(props, a, "noise_dimensions", NoiseDimName(c1));
         }
     }
-    if (n.hasCustom2 && std::strcmp(id, "ShaderNodeMath") == 0) {
+    if (n.hasCustom2 && BlendCStrEq(id, "ShaderNodeMath", 64)) {
         BlendJsonAddBool(props, a, "use_clamp", (n.custom2 & 1) != 0);
     }
 
@@ -666,9 +666,9 @@ void BlendEmitShaderRnaProperties(rapidjson::Value &nj, rapidjson::Document::All
 namespace {
 
 bool IsSkippedStorageKey(const char *key) {
-    return key == nullptr || std::strcmp(key, "dna") == 0 || std::strcmp(key, "tex_mapping") == 0 ||
-            std::strcmp(key, "color_mapping") == 0 || std::strcmp(key, "iuser") == 0 ||
-            std::strcmp(key, "base") == 0;
+    return key == nullptr || BlendCStrEq(key, "dna") || BlendCStrEq(key, "tex_mapping") ||
+           BlendCStrEq(key, "color_mapping") || BlendCStrEq(key, "iuser") ||
+           BlendCStrEq(key, "base");
 }
 
 void CopyPropIfMissing(rapidjson::Value &props, rapidjson::Document::AllocatorType &a,
@@ -706,7 +706,7 @@ void BlendMergeShaderRnaProperties(rapidjson::Value &nj, rapidjson::Document::Al
         if (it == nj.MemberEnd()) {
             continue;
         }
-        if (std::strcmp(key, "attributeName") == 0) {
+        if (BlendCStrEq(key, "attributeName")) {
             CopyPropIfMissing(props, a, "name", it->value);
             continue;
         }

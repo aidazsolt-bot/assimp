@@ -61,19 +61,19 @@ void BlendFillIdFromStubForType(ElemBase *obj, const char *wantType, const FileD
     }
     const Structure &idStrc = db.dna["ID"];
     ID *id = nullptr;
-    if (std::strcmp(wantType, "Group") == 0) {
+    if (BlendCStrEq(wantType, "Group")) {
         id = &static_cast<Group *>(obj)->id;
-    } else if (std::strcmp(wantType, "Collection") == 0) {
+    } else if (BlendCStrEq(wantType, "Collection")) {
         id = &static_cast<Collection *>(obj)->id;
-    } else if (std::strcmp(wantType, "Object") == 0) {
+    } else if (BlendCStrEq(wantType, "Object")) {
         id = &static_cast<Object *>(obj)->id;
-    } else if (std::strcmp(wantType, "Mesh") == 0) {
+    } else if (BlendCStrEq(wantType, "Mesh")) {
         id = &static_cast<Mesh *>(obj)->id;
-    } else if (std::strcmp(wantType, "Material") == 0) {
+    } else if (BlendCStrEq(wantType, "Material")) {
         id = &static_cast<Material *>(obj)->id;
-    } else if (std::strcmp(wantType, "Image") == 0) {
+    } else if (BlendCStrEq(wantType, "Image")) {
         id = &static_cast<Image *>(obj)->id;
-    } else if (std::strcmp(wantType, "Library") == 0) {
+    } else if (BlendCStrEq(wantType, "Library")) {
         id = &static_cast<Library *>(obj)->id;
     }
     if (id == nullptr) {
@@ -4658,10 +4658,10 @@ void Structure::Convert<bNode>(
         dest.curveMappingJson.clear();
         const bool isCurveMappingNode =
                 (dest.idname[0] != '\0' &&
-                        (std::strcmp(dest.idname, "ShaderNodeRGBCurve") == 0 ||
-                                std::strcmp(dest.idname, "ShaderNodeRGBCurves") == 0 ||
-                                std::strcmp(dest.idname, "ShaderNodeVectorCurve") == 0 ||
-                                std::strcmp(dest.idname, "ShaderNodeFloatCurve") == 0)) ||
+                        (BlendDnaCStrEq(dest.idname, "ShaderNodeRGBCurve") ||
+                                BlendDnaCStrEq(dest.idname, "ShaderNodeRGBCurves") ||
+                                BlendDnaCStrEq(dest.idname, "ShaderNodeVectorCurve") ||
+                                BlendDnaCStrEq(dest.idname, "ShaderNodeFloatCurve"))) ||
                 (dest.idname[0] == '\0' && (dest.type == 110 || dest.type == 111 || dest.type == 709));
         dest.storageDumpJson.clear();
         {
@@ -4684,7 +4684,7 @@ void Structure::Convert<bNode>(
                 { "GeometryNodeRepeatOutput", "NodeGeometryRepeatOutput" },
             };
             for (const auto &e : kDumpStorage) {
-                if (ptrval.val && dest.idname[0] != '\0' && std::strcmp(dest.idname, e.idname) == 0) {
+                if (ptrval.val && dest.idname[0] != '\0' && BlendDnaCStrEq(dest.idname, e.idname)) {
                     BlendDnaDumper dumper(db);
                     rapidjson::Document tmp;
                     rapidjson::Value v = dumper.DumpStructAt(e.dna, ptrval.val, db.active_id_scope.val, tmp.GetAllocator());
@@ -4700,7 +4700,7 @@ void Structure::Convert<bNode>(
             }
         }
         dest.scriptJson.clear();
-        if (ptrval.val && ((dest.idname[0] != '\0' && std::strcmp(dest.idname, "ShaderNodeScript") == 0) ||
+        if (ptrval.val && ((dest.idname[0] != '\0' && BlendDnaCStrEq(dest.idname, "ShaderNodeScript")) ||
                                   (dest.idname[0] == '\0' && dest.type == 171))) {
             BlendDnaDumper dumper(db);
             rapidjson::Document tmp;
@@ -4756,30 +4756,30 @@ void Structure::Convert<bNode>(
         }
 
         const bool isUvMapNode =
-                (dest.idname[0] != '\0' && std::strcmp(dest.idname, "ShaderNodeUVMap") == 0) ||
+                (dest.idname[0] != '\0' && BlendDnaCStrEq(dest.idname, "ShaderNodeUVMap")) ||
                 dest.type == 311; // SH_NODE_UVMAP
         const bool isMappingNode =
-                (dest.idname[0] != '\0' && std::strcmp(dest.idname, "ShaderNodeMapping") == 0) ||
+                (dest.idname[0] != '\0' && BlendDnaCStrEq(dest.idname, "ShaderNodeMapping")) ||
                 dest.type == 109; // SH_NODE_MAPPING (pre-2.81 TexMapping storage)
         const bool isColorRampNode =
-                (dest.idname[0] != '\0' && std::strcmp(dest.idname, "ShaderNodeValToRGB") == 0) ||
+                (dest.idname[0] != '\0' && BlendDnaCStrEq(dest.idname, "ShaderNodeValToRGB")) ||
                 dest.type == 104; // SH_NODE_VALTORGB
         // Blender 5: Musgrave is ShaderNodeTexNoise (NodeTexNoise.type == SHD_NOISE_*).
         // Legacy: ShaderNodeTexMusgrave + NodeTexMusgrave.musgrave_type (same enum ints).
         const bool isTexNoiseNode =
-                (dest.idname[0] != '\0' && std::strcmp(dest.idname, "ShaderNodeTexNoise") == 0);
+                (dest.idname[0] != '\0' && BlendDnaCStrEq(dest.idname, "ShaderNodeTexNoise"));
         const bool isTexMusgraveNode =
-                (dest.idname[0] != '\0' && std::strcmp(dest.idname, "ShaderNodeTexMusgrave") == 0);
+                (dest.idname[0] != '\0' && BlendDnaCStrEq(dest.idname, "ShaderNodeTexMusgrave"));
         // ShaderNodeMix (generic Mix): blend_type lives in NodeShaderMix storage.
         const bool isShaderMixNode =
-                (dest.idname[0] != '\0' && std::strcmp(dest.idname, "ShaderNodeMix") == 0);
+                (dest.idname[0] != '\0' && BlendDnaCStrEq(dest.idname, "ShaderNodeMix"));
         const bool isMapRangeNode =
-                (dest.idname[0] != '\0' && std::strcmp(dest.idname, "ShaderNodeMapRange") == 0);
+                (dest.idname[0] != '\0' && BlendDnaCStrEq(dest.idname, "ShaderNodeMapRange"));
         const bool isOutputAovNode =
-                (dest.idname[0] != '\0' && std::strcmp(dest.idname, "ShaderNodeOutputAOV") == 0) ||
+                (dest.idname[0] != '\0' && BlendDnaCStrEq(dest.idname, "ShaderNodeOutputAOV")) ||
                 dest.type == 707; // SH_NODE_OUTPUT_AOV
         const bool isAttributeNode =
-                (dest.idname[0] != '\0' && std::strcmp(dest.idname, "ShaderNodeAttribute") == 0);
+                (dest.idname[0] != '\0' && BlendDnaCStrEq(dest.idname, "ShaderNodeAttribute"));
         const char *forceStorageType = nullptr;
         static const struct {
             const char *idname;
@@ -4799,7 +4799,7 @@ void Structure::Convert<bNode>(
             { "NodeFrame", "NodeFrame" },
         };
         for (const auto &e : kStorageByIdname) {
-            if (dest.idname[0] != '\0' && std::strcmp(dest.idname, e.idname) == 0) {
+            if (dest.idname[0] != '\0' && BlendDnaCStrEq(dest.idname, e.idname)) {
                 forceStorageType = e.dna;
                 break;
             }
@@ -6146,18 +6146,14 @@ bool BlendHullIsModifier(const char *hull) {
     if (hull == nullptr) {
         return false;
     }
-    if (std::strcmp(hull, "ModifierData") == 0 || std::strcmp(hull, "GenericModifierData") == 0) {
+    if (BlendCStrEq(hull, "ModifierData") || BlendCStrEq(hull, "GenericModifierData")) {
         return true;
     }
-    const size_t n = std::strlen(hull);
-    static const char kSuffix[] = "ModifierData";
-    const size_t m = sizeof(kSuffix) - 1;
-    return n >= m && std::strcmp(hull + (n - m), kSuffix) == 0;
+    return BlendCStrEndsWith(hull, "ModifierData");
 }
 
-const char *BlendListTypeName(const ElemBase &e, const char *fallback) {
-    const char *hull = BlendElemHullName(e);
-    return hull != nullptr ? hull : fallback;
+const char *BlendListTypeName(const ElemBase &e, const char * /*fallback*/) {
+    return BlendElemHullName(e);
 }
 
 std::shared_ptr<ElemBase> BlendDnaListNextNamed(const ElemBase &e, const char *fallback) {
@@ -6165,106 +6161,106 @@ std::shared_ptr<ElemBase> BlendDnaListNextNamed(const ElemBase &e, const char *f
     if (hull == nullptr) {
         return {};
     }
-    if (std::strcmp(hull, "ModifierData") == 0) {
+    if (BlendCStrEq(hull, "ModifierData")) {
         return static_cast<const ModifierData &>(e).next;
     }
     if (BlendHullIsModifier(hull)) {
         return static_cast<const SharedModifierData &>(e).modifier.next;
     }
-    if (std::strcmp(hull, "ImagePackedFile") == 0) {
+    if (BlendCStrEq(hull, "ImagePackedFile")) {
         return static_cast<const ImagePackedFile &>(e).next;
     }
-    if (std::strcmp(hull, "GroupObject") == 0) {
+    if (BlendCStrEq(hull, "GroupObject")) {
         return static_cast<const GroupObject &>(e).next;
     }
-    if (std::strcmp(hull, "CollectionObject") == 0) {
+    if (BlendCStrEq(hull, "CollectionObject")) {
         return static_cast<const CollectionObject &>(e).next;
     }
-    if (std::strcmp(hull, "CollectionChild") == 0) {
+    if (BlendCStrEq(hull, "CollectionChild")) {
         return static_cast<const CollectionChild &>(e).next;
     }
-    if (std::strcmp(hull, "LayoutPanelState") == 0) {
+    if (BlendCStrEq(hull, "LayoutPanelState")) {
         return static_cast<const LayoutPanelState &>(e).next;
     }
-    if (std::strcmp(hull, "CollectionExport") == 0) {
+    if (BlendCStrEq(hull, "CollectionExport")) {
         return static_cast<const CollectionExport &>(e).next;
     }
-    if (std::strcmp(hull, "bNodeSocket") == 0) {
+    if (BlendCStrEq(hull, "bNodeSocket")) {
         return static_cast<const bNodeSocket &>(e).next;
     }
-    if (std::strcmp(hull, "bNode") == 0) {
+    if (BlendCStrEq(hull, "bNode")) {
         return static_cast<const bNode &>(e).next;
     }
-    if (std::strcmp(hull, "bNodeLink") == 0) {
+    if (BlendCStrEq(hull, "bNodeLink")) {
         return static_cast<const bNodeLink &>(e).next;
     }
-    if (std::strcmp(hull, "DynamicPaintSurface") == 0) {
+    if (BlendCStrEq(hull, "DynamicPaintSurface")) {
         return static_cast<const DynamicPaintSurface &>(e).next;
     }
-    if (std::strcmp(hull, "bConstraint") == 0) {
+    if (BlendCStrEq(hull, "bConstraint")) {
         return static_cast<const bConstraint &>(e).next;
     }
-    if (std::strcmp(hull, "bPoseChannel") == 0) {
+    if (BlendCStrEq(hull, "bPoseChannel")) {
         return static_cast<const bPoseChannel &>(e).next;
     }
-    if (std::strcmp(hull, "IDProperty") == 0) {
+    if (BlendCStrEq(hull, "IDProperty")) {
         return static_cast<const IDProperty &>(e).next;
     }
-    if (std::strcmp(hull, "ParticleDupliWeight") == 0) {
+    if (BlendCStrEq(hull, "ParticleDupliWeight")) {
         return static_cast<const ParticleDupliWeight &>(e).next;
     }
-    if (std::strcmp(hull, "bDeformGroup") == 0) {
+    if (BlendCStrEq(hull, "bDeformGroup")) {
         return static_cast<const bDeformGroup &>(e).next;
     }
-    if (std::strcmp(hull, "PointCache") == 0) {
+    if (BlendCStrEq(hull, "PointCache")) {
         return static_cast<const PointCache &>(e).next;
     }
-    if (std::strcmp(hull, "ParticleSystem") == 0) {
+    if (BlendCStrEq(hull, "ParticleSystem")) {
         return static_cast<const ParticleSystem &>(e).next;
     }
-    if (std::strcmp(hull, "Base") == 0) {
+    if (BlendCStrEq(hull, "Base")) {
         return static_cast<const Base &>(e).next;
     }
-    if (std::strcmp(hull, "FreestyleModuleConfig") == 0) {
+    if (BlendCStrEq(hull, "FreestyleModuleConfig")) {
         return static_cast<const FreestyleModuleConfig &>(e).next;
     }
-    if (std::strcmp(hull, "FreestyleLineSet") == 0) {
+    if (BlendCStrEq(hull, "FreestyleLineSet")) {
         return static_cast<const FreestyleLineSet &>(e).next;
     }
-    if (std::strcmp(hull, "ViewLayerAOV") == 0) {
+    if (BlendCStrEq(hull, "ViewLayerAOV")) {
         return static_cast<const ViewLayerAOV &>(e).next;
     }
-    if (std::strcmp(hull, "ViewLayerLightgroup") == 0) {
+    if (BlendCStrEq(hull, "ViewLayerLightgroup")) {
         return static_cast<const ViewLayerLightgroup &>(e).next;
     }
-    if (std::strcmp(hull, "LayerCollection") == 0) {
+    if (BlendCStrEq(hull, "LayerCollection")) {
         return static_cast<const LayerCollection &>(e).next;
     }
-    if (std::strcmp(hull, "ViewLayer") == 0) {
+    if (BlendCStrEq(hull, "ViewLayer")) {
         return static_cast<const ViewLayer &>(e).next;
     }
-    if (std::strcmp(hull, "SceneRenderLayer") == 0) {
+    if (BlendCStrEq(hull, "SceneRenderLayer")) {
         return static_cast<const SceneRenderLayer &>(e).next;
     }
-    if (std::strcmp(hull, "Nurb") == 0) {
+    if (BlendCStrEq(hull, "Nurb")) {
         return static_cast<const Nurb &>(e).next;
     }
-    if (std::strcmp(hull, "DriverVar") == 0) {
+    if (BlendCStrEq(hull, "DriverVar")) {
         return static_cast<const DriverVar &>(e).next;
     }
-    if (std::strcmp(hull, "FCurve") == 0) {
+    if (BlendCStrEq(hull, "FCurve")) {
         return static_cast<const FCurve &>(e).next;
     }
-    if (std::strcmp(hull, "KeyBlock") == 0) {
+    if (BlendCStrEq(hull, "KeyBlock")) {
         return static_cast<const KeyBlock &>(e).next;
     }
-    if (std::strcmp(hull, "Bone") == 0) {
+    if (BlendCStrEq(hull, "Bone")) {
         return static_cast<const Bone &>(e).next;
     }
-    if (std::strcmp(hull, "NlaStrip") == 0) {
+    if (BlendCStrEq(hull, "NlaStrip")) {
         return static_cast<const NlaStrip &>(e).next;
     }
-    if (std::strcmp(hull, "NlaTrack") == 0) {
+    if (BlendCStrEq(hull, "NlaTrack")) {
         return static_cast<const NlaTrack &>(e).next;
     }
     return {};
@@ -6275,7 +6271,7 @@ void BlendDnaListNextReset(ElemBase &e, const char *fallback) {
     if (hull == nullptr) {
         return;
     }
-    if (std::strcmp(hull, "ModifierData") == 0) {
+    if (BlendCStrEq(hull, "ModifierData")) {
         static_cast<ModifierData &>(e).next.reset();
         return;
     }
@@ -6283,69 +6279,69 @@ void BlendDnaListNextReset(ElemBase &e, const char *fallback) {
         static_cast<SharedModifierData &>(e).modifier.next.reset();
         return;
     }
-    if (std::strcmp(hull, "ImagePackedFile") == 0) {
+    if (BlendCStrEq(hull, "ImagePackedFile")) {
         static_cast<ImagePackedFile &>(e).next.reset();
-    } else if (std::strcmp(hull, "GroupObject") == 0) {
+    } else if (BlendCStrEq(hull, "GroupObject")) {
         static_cast<GroupObject &>(e).next.reset();
-    } else if (std::strcmp(hull, "CollectionObject") == 0) {
+    } else if (BlendCStrEq(hull, "CollectionObject")) {
         static_cast<CollectionObject &>(e).next.reset();
-    } else if (std::strcmp(hull, "CollectionChild") == 0) {
+    } else if (BlendCStrEq(hull, "CollectionChild")) {
         static_cast<CollectionChild &>(e).next.reset();
-    } else if (std::strcmp(hull, "LayoutPanelState") == 0) {
+    } else if (BlendCStrEq(hull, "LayoutPanelState")) {
         static_cast<LayoutPanelState &>(e).next.reset();
-    } else if (std::strcmp(hull, "CollectionExport") == 0) {
+    } else if (BlendCStrEq(hull, "CollectionExport")) {
         static_cast<CollectionExport &>(e).next.reset();
-    } else if (std::strcmp(hull, "bNodeSocket") == 0) {
+    } else if (BlendCStrEq(hull, "bNodeSocket")) {
         static_cast<bNodeSocket &>(e).next.reset();
-    } else if (std::strcmp(hull, "bNode") == 0) {
+    } else if (BlendCStrEq(hull, "bNode")) {
         static_cast<bNode &>(e).next.reset();
-    } else if (std::strcmp(hull, "bNodeLink") == 0) {
+    } else if (BlendCStrEq(hull, "bNodeLink")) {
         static_cast<bNodeLink &>(e).next.reset();
-    } else if (std::strcmp(hull, "DynamicPaintSurface") == 0) {
+    } else if (BlendCStrEq(hull, "DynamicPaintSurface")) {
         static_cast<DynamicPaintSurface &>(e).next.reset();
-    } else if (std::strcmp(hull, "bConstraint") == 0) {
+    } else if (BlendCStrEq(hull, "bConstraint")) {
         static_cast<bConstraint &>(e).next.reset();
-    } else if (std::strcmp(hull, "bPoseChannel") == 0) {
+    } else if (BlendCStrEq(hull, "bPoseChannel")) {
         static_cast<bPoseChannel &>(e).next.reset();
-    } else if (std::strcmp(hull, "IDProperty") == 0) {
+    } else if (BlendCStrEq(hull, "IDProperty")) {
         static_cast<IDProperty &>(e).next.reset();
-    } else if (std::strcmp(hull, "ParticleDupliWeight") == 0) {
+    } else if (BlendCStrEq(hull, "ParticleDupliWeight")) {
         static_cast<ParticleDupliWeight &>(e).next.reset();
-    } else if (std::strcmp(hull, "bDeformGroup") == 0) {
+    } else if (BlendCStrEq(hull, "bDeformGroup")) {
         static_cast<bDeformGroup &>(e).next.reset();
-    } else if (std::strcmp(hull, "PointCache") == 0) {
+    } else if (BlendCStrEq(hull, "PointCache")) {
         static_cast<PointCache &>(e).next.reset();
-    } else if (std::strcmp(hull, "ParticleSystem") == 0) {
+    } else if (BlendCStrEq(hull, "ParticleSystem")) {
         static_cast<ParticleSystem &>(e).next.reset();
-    } else if (std::strcmp(hull, "Base") == 0) {
+    } else if (BlendCStrEq(hull, "Base")) {
         static_cast<Base &>(e).next.reset();
-    } else if (std::strcmp(hull, "FreestyleModuleConfig") == 0) {
+    } else if (BlendCStrEq(hull, "FreestyleModuleConfig")) {
         static_cast<FreestyleModuleConfig &>(e).next.reset();
-    } else if (std::strcmp(hull, "FreestyleLineSet") == 0) {
+    } else if (BlendCStrEq(hull, "FreestyleLineSet")) {
         static_cast<FreestyleLineSet &>(e).next.reset();
-    } else if (std::strcmp(hull, "ViewLayerAOV") == 0) {
+    } else if (BlendCStrEq(hull, "ViewLayerAOV")) {
         static_cast<ViewLayerAOV &>(e).next.reset();
-    } else if (std::strcmp(hull, "ViewLayerLightgroup") == 0) {
+    } else if (BlendCStrEq(hull, "ViewLayerLightgroup")) {
         static_cast<ViewLayerLightgroup &>(e).next.reset();
-    } else if (std::strcmp(hull, "LayerCollection") == 0) {
+    } else if (BlendCStrEq(hull, "LayerCollection")) {
         static_cast<LayerCollection &>(e).next.reset();
-    } else if (std::strcmp(hull, "ViewLayer") == 0) {
+    } else if (BlendCStrEq(hull, "ViewLayer")) {
         static_cast<ViewLayer &>(e).next.reset();
-    } else if (std::strcmp(hull, "SceneRenderLayer") == 0) {
+    } else if (BlendCStrEq(hull, "SceneRenderLayer")) {
         static_cast<SceneRenderLayer &>(e).next.reset();
-    } else if (std::strcmp(hull, "Nurb") == 0) {
+    } else if (BlendCStrEq(hull, "Nurb")) {
         static_cast<Nurb &>(e).next.reset();
-    } else if (std::strcmp(hull, "DriverVar") == 0) {
+    } else if (BlendCStrEq(hull, "DriverVar")) {
         static_cast<DriverVar &>(e).next.reset();
-    } else if (std::strcmp(hull, "FCurve") == 0) {
+    } else if (BlendCStrEq(hull, "FCurve")) {
         static_cast<FCurve &>(e).next.reset();
-    } else if (std::strcmp(hull, "KeyBlock") == 0) {
+    } else if (BlendCStrEq(hull, "KeyBlock")) {
         static_cast<KeyBlock &>(e).next.reset();
-    } else if (std::strcmp(hull, "Bone") == 0) {
+    } else if (BlendCStrEq(hull, "Bone")) {
         static_cast<Bone &>(e).next.reset();
-    } else if (std::strcmp(hull, "NlaStrip") == 0) {
+    } else if (BlendCStrEq(hull, "NlaStrip")) {
         static_cast<NlaStrip &>(e).next.reset();
-    } else if (std::strcmp(hull, "NlaTrack") == 0) {
+    } else if (BlendCStrEq(hull, "NlaTrack")) {
         static_cast<NlaTrack &>(e).next.reset();
     }
 }
@@ -6361,16 +6357,13 @@ const ModifierData *BlendModifierHeader(const ElemBase &e) {
     if (hull == nullptr) {
         return nullptr;
     }
-    if (std::strcmp(hull, "ModifierData") == 0) {
+    if (BlendCStrEq(hull, "ModifierData")) {
         return static_cast<const ModifierData *>(&e);
     }
-    if (std::strcmp(hull, "GenericModifierData") == 0) {
+    if (BlendCStrEq(hull, "GenericModifierData")) {
         return &static_cast<const SharedModifierData &>(e).modifier;
     }
-    const size_t n = std::strlen(hull);
-    static const char kSuffix[] = "ModifierData";
-    const size_t m = sizeof(kSuffix) - 1;
-    if (n >= m && std::strcmp(hull + (n - m), kSuffix) == 0) {
+    if (BlendCStrEndsWith(hull, "ModifierData")) {
         return &static_cast<const SharedModifierData &>(e).modifier;
     }
     return nullptr;
@@ -6421,7 +6414,19 @@ void BlendConvertCachedObject(const FileDatabase &db, const std::shared_ptr<Elem
             usedGeneric ? "GenericModifierData" : s.name.c_str());
 }
 
+static bool BlendStructureHasListNext(const Structure &s) {
+    const Field *next = s.Get("next");
+    if (next != nullptr && (next->flags & FieldFlag_Pointer) != 0) {
+        return true;
+    }
+    // XXXModifierData wrappers keep next on the nested ModifierData header.
+    return s.Get("modifier") != nullptr;
+}
+
 void BlendConvertUnconvertedListNext(const Structure &s, ElemBase &head, const FileDatabase &db) {
+    if (!BlendStructureHasListNext(s)) {
+        return;
+    }
     BlendPtrVisit visit;
     visit.enter(&head);
     ElemBase *prev = &head;
@@ -6436,6 +6441,46 @@ void BlendConvertUnconvertedListNext(const Structure &s, ElemBase &head, const F
         }
         prev = next.get();
         next = BlendDnaListNextNamed(*next, s.name.c_str());
+    }
+}
+
+static Bone *BlendCachedBone(ElemBase *e) {
+    if (e == nullptr) {
+        return nullptr;
+    }
+    const char *hull = e->converted_hull != nullptr ? e->converted_hull : e->dna_type;
+    if (hull == nullptr || !BlendCStrEq(hull, "Bone")) {
+        return nullptr;
+    }
+    return static_cast<Bone *>(e);
+}
+
+static void BlendBreakBoneChildCycles(Bone &root, BlendPtrVisit &seen) {
+    std::vector<Bone *> stack;
+    stack.push_back(&root);
+    while (!stack.empty()) {
+        Bone *bone = stack.back();
+        stack.pop_back();
+        ElemBase *prev = nullptr;
+        std::shared_ptr<ElemBase> cur = bone->childbase.first;
+        BlendPtrVisit siblings;
+        while (cur && siblings.enter(cur.get())) {
+            Bone *child = BlendCachedBone(cur.get());
+            if (child == nullptr) {
+                break;
+            }
+            if (!seen.enter(child)) {
+                if (prev == nullptr) {
+                    bone->childbase.first.reset();
+                } else {
+                    static_cast<Bone *>(prev)->next.reset();
+                }
+                break;
+            }
+            stack.push_back(child);
+            prev = child;
+            cur = child->next;
+        }
     }
 }
 
@@ -6456,6 +6501,14 @@ void BlendBreakCachedListCycles(FileDatabase &db) {
             prev = next.get();
             next = BlendDnaListNext(*next);
         }
+    });
+    BlendPtrVisit bonesSeen;
+    db.forEachCached([&](const std::shared_ptr<ElemBase> &cached) {
+        Bone *bone = BlendCachedBone(cached.get());
+        if (bone == nullptr || !bonesSeen.enter(bone)) {
+            return;
+        }
+        BlendBreakBoneChildCycles(*bone, bonesSeen);
     });
 }
 

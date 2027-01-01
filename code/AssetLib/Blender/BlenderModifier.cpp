@@ -117,9 +117,9 @@ void BlendRecordWeightTransfer(ConversionData &conv, unsigned int meshIndex, con
     entry.AddMember("modifierName", rapidjson::Value(modifier.name, allocator), allocator);
     entry.AddMember("modifierType", modifier.type, allocator);
     entry.AddMember("status", rapidjson::Value(status, allocator), allocator);
-    const bool hostDeferred = std::strcmp(status, "deferred_host") == 0 ||
-                              std::strcmp(status, "not_evaluated") == 0;
-    const bool unresolved = std::strcmp(status, "unresolved") == 0;
+    const bool hostDeferred = BlendCStrEq(status, "deferred_host") ||
+                              BlendCStrEq(status, "not_evaluated");
+    const bool unresolved = BlendCStrEq(status, "unresolved");
     const int armIdx = (binding.HasMember("modifierIndex") && binding["modifierIndex"].IsInt()) ?
                                binding["modifierIndex"].GetInt() :
                                -1;
@@ -246,11 +246,11 @@ void BlendRecordWeightTransfer(ConversionData &conv, unsigned int meshIndex, con
     if (binding.HasMember("finalWeightsStatus") && binding["finalWeightsStatus"].IsString()) {
         rapidjson::Value &finalStatus = binding["finalWeightsStatus"];
         const char *previous = finalStatus.GetString();
-        if (std::strcmp(previous, "not_emitted") != 0) {
+        if (!BlendCStrEq(previous, "not_emitted")) {
             if (unresolved) {
                 finalStatus.SetString("unresolved", allocator);
-            } else if (std::strcmp(status, "preserved") == 0 &&
-                       (std::strcmp(previous, "source_weights") == 0 || std::strcmp(previous, "preserved") == 0)) {
+            } else if (BlendCStrEq(status, "preserved") &&
+                       (BlendCStrEq(previous, "source_weights") || BlendCStrEq(previous, "preserved"))) {
                 finalStatus.SetString("preserved", allocator);
             }
             // deferred_host / not_evaluated must not clobber source_weights: Host applies those mods.
@@ -284,7 +284,7 @@ void BlenderModifierShowcase::ApplyModifiers(aiNode &out, ConversionData &conv_d
         }
 
         const char *hull = node->converted_hull != nullptr ? node->converted_hull : node->dna_type;
-        if (hull == nullptr || std::strcmp(hull, "ModifierData") != 0) {
+        if (hull == nullptr || !BlendCStrEq(hull, "ModifierData")) {
             // this is a common trait of all XXXModifierData structures in BlenderDNA
             const Field *f = s->Get("modifier");
             if (!f || f->offset != 0) {

@@ -224,10 +224,10 @@ bool BlendSockNameIs(const Assimp::Blender::bNodeSocket &sock, const char *want)
     if (want == nullptr) {
         return false;
     }
-    if (sock.identifier[0] != '\0' && std::strcmp(sock.identifier, want) == 0) {
+    if (sock.identifier[0] != '\0' && BlendDnaCStrEq(sock.identifier, want)) {
         return true;
     }
-    return std::strcmp(sock.name, want) == 0;
+    return BlendDnaCStrEq(sock.name, want);
 }
 
 bool BlendSockNameIsAny(const Assimp::Blender::bNodeSocket &sock, std::initializer_list<const char *> names) {
@@ -362,7 +362,7 @@ bool BlendReadSocketMenu(const Assimp::Blender::bNodeSocket &sock, int &out) {
 }
 
 bool BlendNodeIsMapping(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeMapping") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeMapping")) {
         return true;
     }
     // SH_NODE_MAPPING legacy type id (BKE_node_legacy_types.hh).
@@ -392,21 +392,21 @@ const Assimp::Blender::bNodeSocket *BlendCastSocket(const Assimp::Blender::ElemB
 }
 
 bool BlendNodeIsPrincipled(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeBsdfPrincipled") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeBsdfPrincipled")) {
         return true;
     }
     return n.type == kSH_NODE_BSDF_PRINCIPLED;
 }
 
 bool BlendNodeIsVolumePrincipled(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeVolumePrincipled") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeVolumePrincipled")) {
         return true;
     }
     return n.type == kSH_NODE_VOLUME_PRINCIPLED;
 }
 
 bool BlendNodeIsGlass(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeBsdfGlass") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeBsdfGlass")) {
         return true;
     }
     return n.type == kSH_NODE_BSDF_GLASS;
@@ -414,8 +414,8 @@ bool BlendNodeIsGlass(const Assimp::Blender::bNode &n) {
 
 bool BlendNodeIsGlossy(const Assimp::Blender::bNode &n) {
     if (n.idname[0] != '\0' &&
-            (std::strcmp(n.idname, "ShaderNodeBsdfGlossy") == 0 ||
-                    std::strcmp(n.idname, "ShaderNodeBsdfAnisotropic") == 0)) {
+            (BlendDnaCStrEq(n.idname, "ShaderNodeBsdfGlossy") ||
+                    BlendDnaCStrEq(n.idname, "ShaderNodeBsdfAnisotropic"))) {
         return true;
     }
     return n.type == kSH_NODE_BSDF_GLOSSY || n.type == kSH_NODE_BSDF_GLOSSY_LEGACY;
@@ -443,7 +443,7 @@ bool BlendNodeNeedsSquaredRoughnessSqrt(const Assimp::Blender::bNode &n) {
     if (BlendNodeIsGlass(n) || BlendNodeIsGlossy(n)) {
         return true;
     }
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeBsdfRefraction") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeBsdfRefraction")) {
         return true;
     }
     return false;
@@ -611,7 +611,7 @@ bool BlendLampRadiusDnaToRna(const Assimp::Blender::Lamp &lamp,
 }
 
 bool BlendNodeIsDiffuse(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeBsdfDiffuse") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeBsdfDiffuse")) {
         return true;
     }
     return n.type == kSH_NODE_BSDF_DIFFUSE;
@@ -619,41 +619,41 @@ bool BlendNodeIsDiffuse(const Assimp::Blender::bNode &n) {
 
 bool BlendNodeIsHair(const Assimp::Blender::bNode &n) {
     if (n.idname[0] != '\0') {
-        return std::strcmp(n.idname, "ShaderNodeBsdfHair") == 0;
+        return BlendDnaCStrEq(n.idname, "ShaderNodeBsdfHair");
     }
     return n.type == kSH_NODE_BSDF_HAIR;
 }
 
 bool BlendNodeIsOutput(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeOutputMaterial") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeOutputMaterial")) {
         return true;
     }
     return n.type == kSH_NODE_OUTPUT_MATERIAL;
 }
 
 bool BlendNodeIsOutputWorld(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeOutputWorld") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeOutputWorld")) {
         return true;
     }
     return n.type == kSH_NODE_OUTPUT_WORLD;
 }
 
 bool BlendNodeIsOutputLight(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeOutputLight") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeOutputLight")) {
         return true;
     }
     return n.type == kSH_NODE_OUTPUT_LIGHT;
 }
 
 bool BlendNodeIsOutputLineStyle(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeOutputLineStyle") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeOutputLineStyle")) {
         return true;
     }
     return n.type == kSH_NODE_OUTPUT_LINESTYLE;
 }
 
 bool BlendNodeIsOutputAov(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeOutputAOV") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeOutputAOV")) {
         return true;
     }
     return n.type == kSH_NODE_OUTPUT_AOV;
@@ -665,53 +665,53 @@ bool BlendNodeIsAnyShaderOutput(const Assimp::Blender::bNode &n) {
 }
 
 bool BlendNodeIsBackground(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeBackground") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeBackground")) {
         return true;
     }
     return n.type == kSH_NODE_BACKGROUND;
 }
 
 bool BlendNodeIsTexEnvironment(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeTexEnvironment") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeTexEnvironment")) {
         return true;
     }
     return n.type == kSH_NODE_TEX_ENVIRONMENT;
 }
 
 bool BlendNodeIsAddShader(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeAddShader") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeAddShader")) {
         return true;
     }
     return n.type == kSH_NODE_ADD_SHADER;
 }
 
 bool BlendNodeIsEmission(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeEmission") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeEmission")) {
         return true;
     }
     return n.type == kSH_NODE_EMISSION;
 }
 
 bool BlendNodeIsTexImage(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeTexImage") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeTexImage")) {
         return true;
     }
     return n.type == kSH_NODE_TEX_IMAGE;
 }
 
 bool BlendNodeIsTexBrick(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeTexBrick") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeTexBrick")) {
         return true;
     }
     return n.type == kSH_NODE_TEX_BRICK;
 }
 
 bool BlendNodeIsTexNoise(const Assimp::Blender::bNode &n) {
-    return n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeTexNoise") == 0;
+    return n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeTexNoise");
 }
 
 bool BlendNodeIsTexMusgrave(const Assimp::Blender::bNode &n) {
-    return n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeTexMusgrave") == 0;
+    return n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeTexMusgrave");
 }
 
 /** Blender MAIN_VERSION_FILE_ATLEAST(ver, sub). Missing subversion compares as 0. */
@@ -741,8 +741,8 @@ const char *BlendMusgraveTypeAlias(int type) {
 
 bool BlendNodeIsRGBCurve(const Assimp::Blender::bNode &n) {
     if (n.idname[0] != '\0' &&
-            (std::strcmp(n.idname, "ShaderNodeRGBCurve") == 0 ||
-                    std::strcmp(n.idname, "ShaderNodeRGBCurves") == 0)) {
+            (BlendDnaCStrEq(n.idname, "ShaderNodeRGBCurve") ||
+                    BlendDnaCStrEq(n.idname, "ShaderNodeRGBCurves"))) {
         return true;
     }
     return n.idname[0] == '\0' && n.type == 111; // legacy SH_NODE_CURVE_RGB
@@ -751,8 +751,8 @@ bool BlendNodeIsRGBCurve(const Assimp::Blender::bNode &n) {
 /** Shader nodes whose bNode.storage is a DNA CurveMapping (RGB / Vector / Float curves). */
 bool BlendNodeIsCurveMapping(const Assimp::Blender::bNode &n) {
     if (n.idname[0] != '\0') {
-        return std::strcmp(n.idname, "ShaderNodeRGBCurve") == 0 || std::strcmp(n.idname, "ShaderNodeRGBCurves") == 0 ||
-               std::strcmp(n.idname, "ShaderNodeVectorCurve") == 0 || std::strcmp(n.idname, "ShaderNodeFloatCurve") == 0;
+        return BlendDnaCStrEq(n.idname, "ShaderNodeRGBCurve") || BlendDnaCStrEq(n.idname, "ShaderNodeRGBCurves") ||
+               BlendDnaCStrEq(n.idname, "ShaderNodeVectorCurve") || BlendDnaCStrEq(n.idname, "ShaderNodeFloatCurve");
     }
     return n.type == 110 || n.type == 111 || n.type == 709;
 }
@@ -763,14 +763,14 @@ bool BlendNodeIsColorRamp(const Assimp::Blender::bNode &n) {
     if (BlendNodeIsRGBCurve(n)) {
         return false;
     }
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeValToRGB") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeValToRGB")) {
         return true;
     }
     return n.type == kSH_NODE_VALTORGB;
 }
 
 bool BlendNodeIsUVMap(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeUVMap") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeUVMap")) {
         return true;
     }
     // SH_NODE_UVMAP historically 311 in DNA_node_types.h
@@ -778,7 +778,7 @@ bool BlendNodeIsUVMap(const Assimp::Blender::bNode &n) {
 }
 
 bool BlendNodeIsTexCoord(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeTexCoord") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeTexCoord")) {
         return true;
     }
     // SH_NODE_TEX_COORD historically 311+; idname is authoritative on 2.8+.
@@ -786,19 +786,19 @@ bool BlendNodeIsTexCoord(const Assimp::Blender::bNode &n) {
 }
 
 bool BlendNodeIsMixShader(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeMixShader") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeMixShader")) {
         return true;
     }
     // Unified ShaderNodeMix with data_type SOCK_SHADER (eNodeSocketDatatype=3).
     // custom1 is data_type only for ShaderNodeMix - not for MixRGB (blend mode).
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeMix") == 0 && n.custom1 == 3) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeMix") && n.custom1 == 3) {
         return true;
     }
     return n.type == kSH_NODE_MIX_SHADER;
 }
 
 bool BlendNodeIsFresnel(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeFresnel") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeFresnel")) {
         return true;
     }
     // SH_NODE_FRESNEL historically 302 in DNA_node_types.h; idname authoritative on 2.8+.
@@ -806,30 +806,30 @@ bool BlendNodeIsFresnel(const Assimp::Blender::bNode &n) {
 }
 
 bool BlendNodeIsRGB(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && (std::strcmp(n.idname, "ShaderNodeRGB") == 0 ||
-                                       std::strcmp(n.idname, "ShaderNodeCombineRGB") == 0 ||
-                                       std::strcmp(n.idname, "ShaderNodeCombineColor") == 0)) {
+    if (n.idname[0] != '\0' && (BlendDnaCStrEq(n.idname, "ShaderNodeRGB") ||
+                                       BlendDnaCStrEq(n.idname, "ShaderNodeCombineRGB") ||
+                                       BlendDnaCStrEq(n.idname, "ShaderNodeCombineColor"))) {
         return true;
     }
     return n.type == kSH_NODE_RGB;
 }
 
 bool BlendNodeIsValue(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeValue") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeValue")) {
         return true;
     }
     return n.type == kSH_NODE_VALUE;
 }
 
 bool BlendNodeIsNormalMap(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeNormalMap") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeNormalMap")) {
         return true;
     }
     return n.type == kSH_NODE_NORMAL_MAP;
 }
 
 bool BlendNodeIsBump(const Assimp::Blender::bNode &n) {
-    if (n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeBump") == 0) {
+    if (n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeBump")) {
         return true;
     }
     return n.type == kSH_NODE_BUMP;
@@ -837,16 +837,16 @@ bool BlendNodeIsBump(const Assimp::Blender::bNode &n) {
 
 bool BlendNodeIsDisplacement(const Assimp::Blender::bNode &n) {
     if (n.idname[0] != '\0') {
-        return std::strcmp(n.idname, "ShaderNodeDisplacement") == 0 ||
-               std::strcmp(n.idname, "ShaderNodeVectorDisplacement") == 0;
+        return BlendDnaCStrEq(n.idname, "ShaderNodeDisplacement") ||
+               BlendDnaCStrEq(n.idname, "ShaderNodeVectorDisplacement");
     }
     return false;
 }
 
 bool BlendNodeIsGroup(const Assimp::Blender::bNode &n) {
     if (n.idname[0] != '\0') {
-        return std::strcmp(n.idname, "ShaderNodeGroup") == 0 ||
-               std::strcmp(n.idname, "NodeGroup") == 0;
+        return BlendDnaCStrEq(n.idname, "ShaderNodeGroup") ||
+               BlendDnaCStrEq(n.idname, "NodeGroup");
     }
     // Legacy NODE_GROUP
     return n.type == 2;
@@ -854,11 +854,11 @@ bool BlendNodeIsGroup(const Assimp::Blender::bNode &n) {
 
 bool BlendNodeIsMixColor(const Assimp::Blender::bNode &n) {
     if (n.idname[0] != '\0') {
-        if (std::strcmp(n.idname, "ShaderNodeMixRGB") == 0) {
+        if (BlendDnaCStrEq(n.idname, "ShaderNodeMixRGB")) {
             return true;
         }
         // ShaderNodeMix: custom1 = eNodeSocketDatatype; SOCK_SHADER=3 is Mix Shader, not color.
-        if (std::strcmp(n.idname, "ShaderNodeMix") == 0) {
+        if (BlendDnaCStrEq(n.idname, "ShaderNodeMix")) {
             return n.custom1 != 3;
         }
         return false;
@@ -869,14 +869,14 @@ bool BlendNodeIsMixColor(const Assimp::Blender::bNode &n) {
 /** MixRGB / ShaderNodeMixRGB: custom1 is MA_RAMP_* blend type. ShaderNodeMix uses custom1 as data_type. */
 bool BlendNodeIsMixRgbBlendType(const Assimp::Blender::bNode &n) {
     if (n.idname[0] != '\0') {
-        return std::strcmp(n.idname, "ShaderNodeMixRGB") == 0;
+        return BlendDnaCStrEq(n.idname, "ShaderNodeMixRGB");
     }
     return n.type == 75; // SH_NODE_MIX_RGB_LEGACY
 }
 
 bool BlendNodeIsGroupOutput(const Assimp::Blender::bNode &n) {
     if (n.idname[0] != '\0') {
-        return std::strcmp(n.idname, "NodeGroupOutput") == 0;
+        return BlendDnaCStrEq(n.idname, "NodeGroupOutput");
     }
     // NODE_GROUP_OUTPUT
     return n.type == 3;
@@ -884,7 +884,7 @@ bool BlendNodeIsGroupOutput(const Assimp::Blender::bNode &n) {
 
 bool BlendNodeIsGroupInput(const Assimp::Blender::bNode &n) {
     if (n.idname[0] != '\0') {
-        return std::strcmp(n.idname, "NodeGroupInput") == 0;
+        return BlendDnaCStrEq(n.idname, "NodeGroupInput");
     }
     // NODE_GROUP_INPUT
     return n.type == 7;
@@ -966,8 +966,7 @@ void BlendCopyUvName(char out[64], const char *src) {
     if (src == nullptr || src[0] == '\0') {
         return;
     }
-    std::strncpy(out, src, 63);
-    out[63] = '\0';
+    BlendCopyCStr(out, 64, src, 64);
 }
 
 /** Match UV layer to aiMesh texcoord index (Blender: name, or default/render when empty).
@@ -1365,13 +1364,14 @@ void BlendBoneRestLocalM4(const Assimp::Blender::Bone *bone, const Assimp::Blend
 /** Recursively emit bone aiNodes under an Armature object node. */
 void BlendEmitBoneNodeTree(aiNode *parentNode, const Assimp::Blender::Bone *bone,
         const Assimp::Blender::Bone *parentBone, const Assimp::Blender::Object &armObj,
-        Assimp::Blender::ConversionData &conv_data, std::vector<aiNode *> &outChildren) {
+        Assimp::Blender::ConversionData &conv_data, std::vector<aiNode *> &outChildren,
+        BlendPtrVisit &bonesSeen) {
     using namespace Assimp::Blender;
-    if (bone == nullptr || parentNode == nullptr) {
+    if (bone == nullptr || parentNode == nullptr || !bonesSeen.enter(bone)) {
         return;
     }
-    const std::string armName = armObj.id.name + 2;
-    const std::string boneName = bone->name;
+    const std::string armName = BlendBoundedString(armObj.id.name + 2, MaxNameLen - 2);
+    const std::string boneName = BlendBoundedString(bone->name);
     // Unique Assimp node name: ArmatureObject|BoneName (pose channels target this).
     const std::string nodeName = BlendArmatureBoneNodeName(armName, boneName);
     conv_data.armatureBoneNodeNames[armName][boneName] = nodeName;
@@ -1388,7 +1388,7 @@ void BlendEmitBoneNodeTree(aiNode *parentNode, const Assimp::Blender::Bone *bone
         if (child == nullptr) {
             break;
         }
-        BlendEmitBoneNodeTree(node.get(), child, bone, armObj, conv_data, childNodes);
+        BlendEmitBoneNodeTree(node.get(), child, bone, armObj, conv_data, childNodes, bonesSeen);
         cur = child->next;
     }
     if (!childNodes.empty()) {
@@ -1412,13 +1412,13 @@ void BlendAttachArmatureBones(aiNode *armNode, const Assimp::Blender::Object &ob
         return;
     }
     const bArmature *arm = static_cast<const bArmature *>(obj.data.get());
-    BlendPtrVisit blendVisit5;
-    for (std::shared_ptr<ElemBase> cur = arm->bonebase.first; cur && blendVisit5.enter(cur.get());) {
+    BlendPtrVisit bones;
+    for (std::shared_ptr<ElemBase> cur = arm->bonebase.first; cur && bones.enter(cur.get());) {
         const Bone *bone = BlendCastBone(cur.get());
         if (bone == nullptr) {
             break;
         }
-        BlendEmitBoneNodeTree(armNode, bone, nullptr, obj, conv_data, boneRoots);
+        BlendEmitBoneNodeTree(armNode, bone, nullptr, obj, conv_data, boneRoots, bones);
         cur = bone->next;
     }
 }
@@ -1527,7 +1527,8 @@ bool BlendEnsureEmbeddedPackedTexture(const Assimp::Blender::Image *img,
     conv_data.textures->push_back(new aiTexture());
     aiTexture *curTex = conv_data.textures->back();
     const char *dispPath = BlendImageDisplayPath(img);
-    const size_t nlen = std::strlen(dispPath);
+    const size_t pathBound = (img != nullptr && dispPath == img->id.name + 2) ? (MaxNameLen - 2) : MaxNameLen;
+    const size_t nlen = BlendStrnlen(dispPath, pathBound);
     const char *s = dispPath + nlen, *e = s;
     while (s >= dispPath && *s != '.') {
         --s;
@@ -1685,15 +1686,15 @@ struct BlendNodeGraph {
                 return true;
             }
             if (a.identifier[0] != '\0' && b.identifier[0] != '\0' &&
-                    std::strcmp(a.identifier, b.identifier) == 0) {
+                    BlendDnaCStrEq(a.identifier, b.identifier)) {
                 return true;
             }
             if (a.identifier[0] != '\0' &&
-                    (BlendSockNameIs(b, a.identifier) || std::strcmp(b.name, a.identifier) == 0)) {
+                    (BlendSockNameIs(b, a.identifier) || BlendDnaCStrEq(b.name, a.identifier))) {
                 return true;
             }
             if (b.identifier[0] != '\0' &&
-                    (BlendSockNameIs(a, b.identifier) || std::strcmp(a.name, b.identifier) == 0)) {
+                    (BlendSockNameIs(a, b.identifier) || BlendDnaCStrEq(a.name, b.identifier))) {
                 return true;
             }
             return false;
@@ -1815,10 +1816,10 @@ struct BlendNodeGraph {
                 if (sock.identifier[0] == '\0') {
                     return true; // legacy MixRGB: identifier often empty
                 }
-                if (std::strcmp(sock.identifier, sock.name) == 0) {
+                if (BlendDnaCStrEq(sock.identifier, sock.name)) {
                     return true;
                 }
-                return std::strstr(sock.identifier, colorTag) != nullptr;
+                return BlendDnaCStrContains(sock.identifier, colorTag);
             };
             BlendPtrVisit blendVisit11;
             for (std::shared_ptr<ElemBase> cur = n->inputs.first; cur && blendVisit11.enter(cur.get());) {
@@ -1833,7 +1834,7 @@ struct BlendNodeGraph {
                            (BlendSockNameIs(*sock, "B") && mixIdentOk(*sock, "Color"))) {
                     sockB = sock;
                 } else if (BlendSockNameIsAny(*sock, { "Fac", "Factor" }) &&
-                           (sock->identifier[0] == '\0' || std::strstr(sock->identifier, "Vector") == nullptr)) {
+                           (sock->identifier[0] == '\0' || !BlendDnaCStrContains(sock->identifier, "Vector"))) {
                     sockFac = sock;
                 }
                 cur = sock->next;
@@ -2276,10 +2277,10 @@ void BlendResolveTexImageUvName(const BlendNodeGraph &g, const Assimp::Blender::
                 }
                 const bool passthroughVec =
                         (src->idname[0] != '\0' &&
-                                (std::strcmp(src->idname, "NodeReroute") == 0 ||
-                                        std::strcmp(src->idname, "ShaderNodeMapping") == 0 ||
-                                        std::strcmp(src->idname, "ShaderNodeVectorMath") == 0 ||
-                                        std::strcmp(src->idname, "ShaderNodeVectorTransform") == 0));
+                                (BlendDnaCStrEq(src->idname, "NodeReroute") ||
+                                        BlendDnaCStrEq(src->idname, "ShaderNodeMapping") ||
+                                        BlendDnaCStrEq(src->idname, "ShaderNodeVectorMath") ||
+                                        BlendDnaCStrEq(src->idname, "ShaderNodeVectorTransform")));
                 if (!passthroughVec) {
                     break;
                 }
@@ -2290,12 +2291,12 @@ void BlendResolveTexImageUvName(const BlendNodeGraph &g, const Assimp::Blender::
                     if (is == nullptr) {
                         break;
                     }
-                    if (std::strcmp(src->idname, "ShaderNodeMapping") == 0 &&
+                    if (BlendDnaCStrEq(src->idname, "ShaderNodeMapping") &&
                             !BlendSockNameIsAny(*is, { "Vector", "Vector2" })) {
                         ic = is->next;
                         continue;
                     }
-                    if (std::strcmp(src->idname, "ShaderNodeVectorMath") == 0 &&
+                    if (BlendDnaCStrEq(src->idname, "ShaderNodeVectorMath") &&
                             !BlendSockNameIsAny(*is, { "Vector", "Vector2", "A" })) {
                         ic = is->next;
                         continue;
@@ -2456,9 +2457,9 @@ void BlendResolveTexImageUvTrafo(const BlendNodeGraph &g, const Assimp::Blender:
                 }
                 const bool passthrough =
                         (src->idname[0] != '\0' &&
-                                (std::strcmp(src->idname, "NodeReroute") == 0 ||
-                                        std::strcmp(src->idname, "ShaderNodeVectorMath") == 0 ||
-                                        std::strcmp(src->idname, "ShaderNodeVectorTransform") == 0));
+                                (BlendDnaCStrEq(src->idname, "NodeReroute") ||
+                                        BlendDnaCStrEq(src->idname, "ShaderNodeVectorMath") ||
+                                        BlendDnaCStrEq(src->idname, "ShaderNodeVectorTransform")));
                 if (!passthrough) {
                     break;
                 }
@@ -2926,7 +2927,7 @@ BlendShaderFlat BlendFlattenMaterialNodes(const Assimp::Blender::Material &mat, 
                 const bNodeLink *l = g.FindLinkToSocket(*sock);
                 const bNode *vn = l ? BlendCastNode(l->fromnode.get()) : nullptr;
                 if (vn != nullptr &&
-                        ((vn->idname[0] != '\0' && std::strcmp(vn->idname, "NodeReroute") == 0) ||
+                        ((vn->idname[0] != '\0' && BlendDnaCStrEq(vn->idname, "NodeReroute")) ||
                                 vn->type == kSH_NODE_REROUTE)) {
                     for (const bNodeLink *rl : g.links) {
                         if (BlendCastNode(rl->tonode.get()) == vn) {
@@ -3145,12 +3146,11 @@ bool BlendClassifySocketUsage(const char *sockName, const Assimp::Blender::bNode
         return false;
     }
     out.socket[0] = '\0';
-    std::strncpy(out.socket, sockName, sizeof(out.socket) - 1);
-    out.socket[sizeof(out.socket) - 1] = '\0';
+    BlendCopyCStr(out.socket, sizeof(out.socket), sockName, sizeof(out.socket));
 
     // Fac into ColorRamp selects the ramp - not a terminal usage (keep walking).
     // Mix Shader Fac ≠ Mix RGB Fac (Enterprise Decals / Aztec_Base_Material).
-    if (std::strcmp(sockName, "Fac") == 0 || std::strcmp(sockName, "Factor") == 0) {
+    if (BlendCStrEq(sockName, "Fac", 64) || BlendCStrEq(sockName, "Factor", 64)) {
         if (BlendNodeIsColorRamp(toNode)) {
             return false;
         }
@@ -3169,171 +3169,171 @@ bool BlendClassifySocketUsage(const char *sockName, const Assimp::Blender::bNode
     }
     // Mix Color1/Color2/A/B are pass-through operands - not a terminal usage.
     if (BlendNodeIsMixColor(toNode) &&
-            (std::strcmp(sockName, "Color1") == 0 || std::strcmp(sockName, "Color2") == 0 ||
-                    std::strcmp(sockName, "Color") == 0 || std::strcmp(sockName, "A") == 0 ||
-                    std::strcmp(sockName, "B") == 0 || std::strcmp(sockName, "Result") == 0)) {
+            (BlendCStrEq(sockName, "Color1", 64) || BlendCStrEq(sockName, "Color2", 64) ||
+                    BlendCStrEq(sockName, "Color", 64) || BlendCStrEq(sockName, "A", 64) ||
+                    BlendCStrEq(sockName, "B", 64) || BlendCStrEq(sockName, "Result", 64))) {
         return false;
     }
     // Glossy BSDF Color = specular/gloss lobe (not albedo baseColor / mixColor).
     if (BlendNodeIsGlossy(toNode) &&
-            (std::strcmp(sockName, "Color") == 0 || std::strcmp(sockName, "color") == 0)) {
+            (BlendCStrEq(sockName, "Color", 64) || BlendCStrEq(sockName, "color", 64))) {
         out.type = aiTextureType_SPECULAR;
         out.usage = "glossyColor";
         return true;
     }
     if (BlendNodeIsBump(toNode) || BlendNodeIsDisplacement(toNode)) {
-        if (std::strcmp(sockName, "Height") == 0 || std::strcmp(sockName, "height") == 0) {
+        if (BlendCStrEq(sockName, "Height", 64) || BlendCStrEq(sockName, "height", 64)) {
             out.type = aiTextureType_HEIGHT;
             out.usage = "height";
             return true;
         }
-        if (std::strcmp(sockName, "Displacement") == 0) {
+        if (BlendCStrEq(sockName, "Displacement", 64)) {
             out.type = aiTextureType_DISPLACEMENT;
             out.usage = "displacement";
             return true;
         }
     }
     if (BlendNodeIsNormalMap(toNode)) {
-        if (std::strcmp(sockName, "Color") == 0 || std::strcmp(sockName, "color") == 0) {
+        if (BlendCStrEq(sockName, "Color", 64) || BlendCStrEq(sockName, "color", 64)) {
             out.type = aiTextureType_NORMALS;
             out.usage = "normal";
             return true;
         }
     }
-    if (std::strcmp(sockName, "Base Color") == 0 || std::strcmp(sockName, "BaseColor") == 0) {
+    if (BlendCStrEq(sockName, "Base Color", 64) || BlendCStrEq(sockName, "BaseColor", 64)) {
         out.type = aiTextureType_BASE_COLOR;
         out.usage = "baseColor";
         return true;
     }
     // Color on Principled/Diffuse/Emission/Glass = base (not Mix - handled above).
-    if (std::strcmp(sockName, "Color") == 0 && BlendNodeIsFlattenable(toNode)) {
+    if (BlendCStrEq(sockName, "Color", 64) && BlendNodeIsFlattenable(toNode)) {
         out.type = aiTextureType_BASE_COLOR;
         out.usage = "baseColor";
         return true;
     }
-    if (std::strcmp(sockName, "Normal") == 0) {
+    if (BlendCStrEq(sockName, "Normal", 64)) {
         out.type = aiTextureType_NORMALS;
         out.usage = "normal";
         return true;
     }
-    if (std::strcmp(sockName, "Roughness") == 0) {
+    if (BlendCStrEq(sockName, "Roughness", 64)) {
         out.type = aiTextureType_DIFFUSE_ROUGHNESS;
         out.usage = "roughness";
         return true;
     }
-    if (std::strcmp(sockName, "Metallic") == 0 || std::strcmp(sockName, "Metalness") == 0) {
+    if (BlendCStrEq(sockName, "Metallic", 64) || BlendCStrEq(sockName, "Metalness", 64)) {
         out.type = aiTextureType_METALNESS;
         out.usage = "metallic";
         return true;
     }
-    if (std::strcmp(sockName, "Emission Color") == 0 || std::strcmp(sockName, "Emission") == 0) {
+    if (BlendCStrEq(sockName, "Emission Color", 64) || BlendCStrEq(sockName, "Emission", 64)) {
         out.type = aiTextureType_EMISSIVE;
         out.usage = "emission";
         return true;
     }
-    if (std::strcmp(sockName, "Alpha") == 0) {
+    if (BlendCStrEq(sockName, "Alpha", 64)) {
         out.type = aiTextureType_OPACITY;
         out.usage = "opacity";
         return true;
     }
-    if (std::strcmp(sockName, "Specular") == 0 || std::strcmp(sockName, "Specular IOR Level") == 0 ||
-            std::strcmp(sockName, "Specular Tint") == 0) {
+    if (BlendCStrEq(sockName, "Specular", 64) || BlendCStrEq(sockName, "Specular IOR Level", 64) ||
+            BlendCStrEq(sockName, "Specular Tint", 64)) {
         out.type = aiTextureType_SPECULAR;
         out.usage = "specular";
         return true;
     }
-    if (std::strcmp(sockName, "Sheen") == 0 || std::strcmp(sockName, "Sheen Weight") == 0 ||
-            std::strcmp(sockName, "Sheen Color") == 0 || std::strcmp(sockName, "Sheen Roughness") == 0) {
+    if (BlendCStrEq(sockName, "Sheen", 64) || BlendCStrEq(sockName, "Sheen Weight", 64) ||
+            BlendCStrEq(sockName, "Sheen Color", 64) || BlendCStrEq(sockName, "Sheen Roughness", 64)) {
         out.type = aiTextureType_SHEEN;
         out.usage = "sheen";
         return true;
     }
-    if (std::strcmp(sockName, "Coat Weight") == 0 || std::strcmp(sockName, "Clearcoat") == 0 ||
-            std::strcmp(sockName, "Coat Roughness") == 0 || std::strcmp(sockName, "Clearcoat Roughness") == 0 ||
-            std::strcmp(sockName, "Coat Normal") == 0 || std::strcmp(sockName, "Clearcoat Normal") == 0) {
+    if (BlendCStrEq(sockName, "Coat Weight", 64) || BlendCStrEq(sockName, "Clearcoat", 64) ||
+            BlendCStrEq(sockName, "Coat Roughness", 64) || BlendCStrEq(sockName, "Clearcoat Roughness", 64) ||
+            BlendCStrEq(sockName, "Coat Normal", 64) || BlendCStrEq(sockName, "Clearcoat Normal", 64)) {
         out.type = aiTextureType_CLEARCOAT;
         out.usage = "clearcoat";
         return true;
     }
-    if (std::strcmp(sockName, "Transmission") == 0 || std::strcmp(sockName, "Transmission Weight") == 0) {
+    if (BlendCStrEq(sockName, "Transmission", 64) || BlendCStrEq(sockName, "Transmission Weight", 64)) {
         out.type = aiTextureType_TRANSMISSION;
         out.usage = "transmission";
         return true;
     }
-    if (std::strcmp(sockName, "Anisotropic") == 0 || std::strcmp(sockName, "Anisotropy") == 0) {
+    if (BlendCStrEq(sockName, "Anisotropic", 64) || BlendCStrEq(sockName, "Anisotropy", 64)) {
         out.type = aiTextureType_ANISOTROPY;
         out.usage = "anisotropy";
         return true;
     }
-    if (std::strcmp(sockName, "Ambient Occlusion") == 0 || std::strcmp(sockName, "AO") == 0) {
+    if (BlendCStrEq(sockName, "Ambient Occlusion", 64) || BlendCStrEq(sockName, "AO", 64)) {
         out.type = aiTextureType_AMBIENT_OCCLUSION;
         out.usage = "ambientOcclusion";
         return true;
     }
     // Volume / principled density maps - no dedicated Assimp type; UNKNOWN + usage for Host.
-    if (std::strcmp(sockName, "Density") == 0 || std::strcmp(sockName, "density") == 0) {
+    if (BlendCStrEq(sockName, "Density", 64) || BlendCStrEq(sockName, "density", 64)) {
         out.type = aiTextureType_UNKNOWN;
         out.usage = "density";
         return true;
     }
-    if (std::strcmp(sockName, "Height") == 0 || std::strcmp(sockName, "height") == 0) {
+    if (BlendCStrEq(sockName, "Height", 64) || BlendCStrEq(sockName, "height", 64)) {
         out.type = aiTextureType_HEIGHT;
         out.usage = "height";
         return true;
     }
     if (BlendNodeIsOutput(toNode) &&
-            (std::strcmp(sockName, "Displacement") == 0 || std::strcmp(sockName, "displacement") == 0)) {
+            (BlendCStrEq(sockName, "Displacement", 64) || BlendCStrEq(sockName, "displacement", 64))) {
         out.type = aiTextureType_DISPLACEMENT;
         out.usage = "displacement";
         return true;
     }
     if (BlendNodeIsOutput(toNode) &&
-            (std::strcmp(sockName, "Thickness") == 0 || std::strcmp(sockName, "thickness") == 0)) {
+            (BlendCStrEq(sockName, "Thickness", 64) || BlendCStrEq(sockName, "thickness", 64))) {
         out.type = aiTextureType_UNKNOWN;
         out.usage = "thickness";
         return true;
     }
     if (BlendNodeIsOutput(toNode) &&
-            (std::strcmp(sockName, "Volume") == 0 || std::strcmp(sockName, "volume") == 0)) {
+            (BlendCStrEq(sockName, "Volume", 64) || BlendCStrEq(sockName, "volume", 64))) {
         out.type = aiTextureType_UNKNOWN;
         out.usage = "volume";
         return true;
     }
     if (BlendNodeIsOutputLight(toNode) &&
-            (std::strcmp(sockName, "Surface") == 0 || std::strcmp(sockName, "surface") == 0)) {
+            (BlendCStrEq(sockName, "Surface", 64) || BlendCStrEq(sockName, "surface", 64))) {
         out.type = aiTextureType_EMISSIVE;
         out.usage = "lightSurface";
         return true;
     }
     if (BlendNodeIsOutputAov(toNode)) {
-        if (std::strcmp(sockName, "Color") == 0 || std::strcmp(sockName, "color") == 0) {
+        if (BlendCStrEq(sockName, "Color", 64) || BlendCStrEq(sockName, "color", 64)) {
             out.type = aiTextureType_UNKNOWN;
             out.usage = "aovColor";
             return true;
         }
-        if (std::strcmp(sockName, "Value") == 0 || std::strcmp(sockName, "value") == 0) {
+        if (BlendCStrEq(sockName, "Value", 64) || BlendCStrEq(sockName, "value", 64)) {
             out.type = aiTextureType_UNKNOWN;
             out.usage = "aovValue";
             return true;
         }
     }
     if (BlendNodeIsOutputLineStyle(toNode)) {
-        if (std::strcmp(sockName, "Color") == 0) {
+        if (BlendCStrEq(sockName, "Color", 64)) {
             out.type = aiTextureType_UNKNOWN;
             out.usage = "lineStyleColor";
             return true;
         }
-        if (std::strcmp(sockName, "Color Fac") == 0 || std::strcmp(sockName, "ColorFac") == 0) {
+        if (BlendCStrEq(sockName, "Color Fac", 64) || BlendCStrEq(sockName, "ColorFac", 64)) {
             out.type = aiTextureType_UNKNOWN;
             out.usage = "lineStyleColorFac";
             return true;
         }
-        if (std::strcmp(sockName, "Alpha") == 0) {
+        if (BlendCStrEq(sockName, "Alpha", 64)) {
             out.type = aiTextureType_UNKNOWN;
             out.usage = "lineStyleAlpha";
             return true;
         }
-        if (std::strcmp(sockName, "Alpha Fac") == 0 || std::strcmp(sockName, "AlphaFac") == 0) {
+        if (BlendCStrEq(sockName, "Alpha Fac", 64) || BlendCStrEq(sockName, "AlphaFac", 64)) {
             out.type = aiTextureType_UNKNOWN;
             out.usage = "lineStyleAlphaFac";
             return true;
@@ -3407,9 +3407,9 @@ void BlendCollectTexImageUsages(const BlendNodeGraph &g, const Assimp::Blender::
     };
     auto already = [&](const BlendTexUsageHit &h) -> bool {
         for (const BlendTexUsageHit &e : out) {
-            if (e.type == h.type && std::strcmp(e.usage, h.usage) == 0 &&
-                    std::strcmp(e.socket, h.socket) == 0 &&
-                    std::strcmp(e.fromSocket, h.fromSocket) == 0) {
+            if (e.type == h.type && BlendCStrEq(e.usage, h.usage) &&
+                    BlendCStrEq(e.socket, h.socket, sizeof(e.socket)) &&
+                    BlendCStrEq(e.fromSocket, h.fromSocket, sizeof(e.fromSocket))) {
                 return true;
             }
         }
@@ -3417,15 +3417,15 @@ void BlendCollectTexImageUsages(const BlendNodeGraph &g, const Assimp::Blender::
     };
     auto markMixLayer = [&](BlendTexUsageHit &h) {
         // Mix Color1/Color2 layers that reach Principled Base Color are not the folded primary.
-        if (throughMixColor && std::strcmp(h.usage, "baseColor") == 0) {
+        if (throughMixColor && BlendCStrEq(h.usage, "baseColor")) {
             h.usage = "mixColor";
         }
     };
     auto isMixColorOperand = [](const char *sockName) -> bool {
         return sockName != nullptr &&
-               (std::strcmp(sockName, "Color1") == 0 || std::strcmp(sockName, "Color2") == 0 ||
-                       std::strcmp(sockName, "Color") == 0 || std::strcmp(sockName, "A") == 0 ||
-                       std::strcmp(sockName, "B") == 0 || std::strcmp(sockName, "Result") == 0);
+               (BlendCStrEq(sockName, "Color1", 64) || BlendCStrEq(sockName, "Color2", 64) ||
+                       BlendCStrEq(sockName, "Color", 64) || BlendCStrEq(sockName, "A", 64) ||
+                       BlendCStrEq(sockName, "B", 64) || BlendCStrEq(sockName, "Result", 64));
     };
     auto fillFromSock = [&](BlendTexUsageHit &hit, const bNodeLink *link) {
         if (link == nullptr) {
@@ -3435,8 +3435,7 @@ void BlendCollectTexImageUsages(const BlendNodeGraph &g, const Assimp::Blender::
         if (fs == nullptr || fs[0] == '\0') {
             return;
         }
-        std::strncpy(hit.fromSocket, fs, sizeof(hit.fromSocket) - 1);
-        hit.fromSocket[sizeof(hit.fromSocket) - 1] = '\0';
+        BlendCopyCStr(hit.fromSocket, sizeof(hit.fromSocket), fs, sizeof(hit.fromSocket));
     };
     for (const bNodeLink *l : g.links) {
         if (l == nullptr || BlendCastNode(l->fromnode.get()) != texNode) {
@@ -3457,7 +3456,7 @@ void BlendCollectTexImageUsages(const BlendNodeGraph &g, const Assimp::Blender::
                 out.push_back(hit);
             }
             // MixRGB.Fac / MixShader.Fac: do not attribute Mix Color/Shader operands to this map.
-            if (std::strcmp(hit.usage, "mixFac") == 0 || std::strcmp(hit.usage, "shaderMixFac") == 0) {
+            if (BlendCStrEq(hit.usage, "mixFac") || BlendCStrEq(hit.usage, "shaderMixFac")) {
                 continue;
             }
         }
@@ -3480,7 +3479,7 @@ void BlendCollectTexImageUsages(const BlendNodeGraph &g, const Assimp::Blender::
                     }
                     const bool nameHit =
                             (hos->identifier[0] && ts->identifier[0] &&
-                                    std::strcmp(hos->identifier, ts->identifier) == 0) ||
+                                    BlendDnaCStrEq(hos->identifier, ts->identifier)) ||
                             BlendSockNameIs(*hos, ts->name) || BlendSockNameIs(*ts, hos->name);
                     if (!nameHit) {
                         continue;
@@ -3528,7 +3527,7 @@ void BlendCollectTexImageUsages(const BlendNodeGraph &g, const Assimp::Blender::
                     }
                     const bool nameHit =
                             (fos->identifier[0] && ts->identifier[0] &&
-                                    std::strcmp(fos->identifier, ts->identifier) == 0) ||
+                                    BlendDnaCStrEq(fos->identifier, ts->identifier)) ||
                             BlendSockNameIs(*fos, ts->name) || BlendSockNameIs(*ts, fos->name) ||
                             (ts->identifier[0] && BlendSockNameIs(*fos, ts->identifier));
                     if (!nameHit) {
@@ -3546,8 +3545,8 @@ void BlendCollectTexImageUsages(const BlendNodeGraph &g, const Assimp::Blender::
                         if (!already(ih)) {
                             out.push_back(ih);
                         }
-                        if (std::strcmp(ih.usage, "mixFac") == 0 ||
-                                std::strcmp(ih.usage, "shaderMixFac") == 0) {
+                        if (BlendCStrEq(ih.usage, "mixFac") ||
+                                BlendCStrEq(ih.usage, "shaderMixFac")) {
                             continue;
                         }
                     }
@@ -3824,7 +3823,7 @@ BlendWorldEnvFlat BlendFlattenWorldNodes(const Assimp::Blender::World &world,
         return out;
     }
     // Peel single Reroute.
-    if ((bg->idname[0] != '\0' && std::strcmp(bg->idname, "NodeReroute") == 0) || bg->type == kSH_NODE_REROUTE) {
+    if ((bg->idname[0] != '\0' && BlendDnaCStrEq(bg->idname, "NodeReroute")) || bg->type == kSH_NODE_REROUTE) {
         for (const bNodeLink *rl : g.links) {
             if (BlendCastNode(rl->tonode.get()) == bg) {
                 bg = BlendCastNode(rl->fromnode.get());
@@ -3882,11 +3881,11 @@ static const Assimp::Blender::IDProperty *BlendIdPropChildByName(const Assimp::B
     BlendPtrVisit blendVisit33;
     for (std::shared_ptr<ElemBase> e = group->data.group.first; e && blendVisit33.enter(e.get());) {
         if (!BlendElemConvertedHullIs(*e, "IDProperty") &&
-                (e->dna_type == nullptr || std::strcmp(e->dna_type, "IDProperty") != 0)) {
+                (e->dna_type == nullptr || !BlendCStrEq(e->dna_type, "IDProperty"))) {
             break;
         }
         const IDProperty *p = static_cast<const IDProperty *>(e.get());
-        if (std::strcmp(p->name, want) == 0) {
+        if (BlendDnaCStrEq(p->name, want)) {
             return p;
         }
         e = p->next;
@@ -3901,7 +3900,7 @@ static const Assimp::Blender::IDProperty *BlendIdPropNamedGroup(const Assimp::Bl
     if (root == nullptr || want == nullptr || root->type != IDProperty::Type_Group) {
         return nullptr;
     }
-    if (std::strcmp(root->name, want) == 0) {
+    if (BlendDnaCStrEq(root->name, want)) {
         return root;
     }
     return BlendIdPropChildByName(root, want);
@@ -4308,7 +4307,7 @@ static bool BlendIdPropIsEngineGroupName(const char *name) {
         nullptr
     };
     for (const char **p = kNames; *p; ++p) {
-        if (std::strcmp(name, *p) == 0) {
+        if (BlendCStrEq(name, *p, 64)) {
             return true;
         }
     }
@@ -4329,7 +4328,7 @@ static bool BlendIdPropGroupToObject(const Assimp::Blender::IDProperty *group, r
     BlendPtrVisit blendVisit34;
     for (std::shared_ptr<ElemBase> e = group->data.group.first; e && blendVisit34.enter(e.get());) {
         if (!BlendElemConvertedHullIs(*e, "IDProperty") &&
-                (e->dna_type == nullptr || std::strcmp(e->dna_type, "IDProperty") != 0)) {
+                (e->dna_type == nullptr || !BlendCStrEq(e->dna_type, "IDProperty"))) {
             break;
         }
         const IDProperty *child = static_cast<const IDProperty *>(e.get());
@@ -4551,23 +4550,23 @@ static bool BlendCyclesEmissionSamplingToInt(const rapidjson::Value &v, int &out
     }
     if (v.IsString()) {
         const char *s = v.GetString();
-        if (std::strcmp(s, "NONE") == 0) {
+        if (BlendCStrEq(s, "NONE")) {
             out = 0;
             return true;
         }
-        if (std::strcmp(s, "AUTO") == 0) {
+        if (BlendCStrEq(s, "AUTO")) {
             out = 1;
             return true;
         }
-        if (std::strcmp(s, "FRONT") == 0) {
+        if (BlendCStrEq(s, "FRONT")) {
             out = 2;
             return true;
         }
-        if (std::strcmp(s, "BACK") == 0) {
+        if (BlendCStrEq(s, "BACK")) {
             out = 3;
             return true;
         }
-        if (std::strcmp(s, "FRONT_BACK") == 0) {
+        if (BlendCStrEq(s, "FRONT_BACK")) {
             out = 4;
             return true;
         }
@@ -4689,7 +4688,7 @@ static void BlendEmitEngineIdPropGroups(const Assimp::Blender::IDProperty *root,
     BlendPtrVisit blendVisit35;
     for (std::shared_ptr<ElemBase> e = root->data.group.first; e && blendVisit35.enter(e.get());) {
         if (!BlendElemConvertedHullIs(*e, "IDProperty") &&
-                (e->dna_type == nullptr || std::strcmp(e->dna_type, "IDProperty") != 0)) {
+                (e->dna_type == nullptr || !BlendCStrEq(e->dna_type, "IDProperty"))) {
             break;
         }
         const IDProperty *child = static_cast<const IDProperty *>(e.get());
@@ -4873,7 +4872,7 @@ static void BlendAppendWorldCyclesSampling(const Assimp::Blender::World &world, 
     }
     const IDProperty *cycles = nullptr;
     if (root->type == IDProperty::Type_Group) {
-        if (std::strcmp(root->name, "cycles") == 0) {
+        if (BlendDnaCStrEq(root->name, "cycles")) {
             cycles = root;
         } else {
             cycles = BlendIdPropChildByName(root, "cycles");
@@ -5040,7 +5039,7 @@ void BlendEmitWorldEnv(const Assimp::Blender::Scene &in, Assimp::Blender::Conver
             haveBody = true;
             const char *disp = BlendImageDisplayPath(flat.img);
             if (flat.img->name[0] != '\0') {
-                BlendJsonAddString(doc, a, "image", flat.img->name + 2);
+                BlendJsonAddStringN(doc, a, "image", flat.img->name + 2, MaxNameLen - 2);
             }
             if (disp != nullptr && disp[0] != '\0') {
                 BlendJsonAddString(doc, a, "path", disp);
@@ -5258,7 +5257,7 @@ void BlendEmitMixBlendPresence(rapidjson::Value &nj, rapidjson::Document::Alloca
         return;
     }
     // ShaderNodeMix color: blend_type in NodeShaderMix storage (custom1 = data_type).
-    if (n.idname[0] == '\0' || std::strcmp(n.idname, "ShaderNodeMix") != 0) {
+    if (n.idname[0] == '\0' || !BlendDnaCStrEq(n.idname, "ShaderNodeMix")) {
         return;
     }
     if (!n.storage || n.storage->dna_type == nullptr ||
@@ -5348,11 +5347,11 @@ const char *BlendMapRangeInterpName(int code) {
 }
 
 bool BlendNodeIsMath(const Assimp::Blender::bNode &n) {
-    return n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeMath") == 0;
+    return n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeMath");
 }
 
 bool BlendNodeIsMapRange(const Assimp::Blender::bNode &n) {
-    return n.idname[0] != '\0' && std::strcmp(n.idname, "ShaderNodeMapRange") == 0;
+    return n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, "ShaderNodeMapRange");
 }
 
 void BlendEmitMathMapRangePresence(rapidjson::Value &nj, rapidjson::Document::AllocatorType &a,
@@ -5396,7 +5395,7 @@ void BlendEmitMathMapRangePresence(rapidjson::Value &nj, rapidjson::Document::Al
 }
 
 bool BlendNodeIdIs(const Assimp::Blender::bNode &n, const char *idname) {
-    return n.idname[0] != '\0' && std::strcmp(n.idname, idname) == 0;
+    return n.idname[0] != '\0' && BlendDnaCStrEq(n.idname, idname);
 }
 
 const char *BlendGlossyDistName(int code, bool allowAshikhmin, bool allowMultiGgx) {
@@ -5818,18 +5817,18 @@ std::string BlendDnaIdNameBody(const char *idName) {
 bool BlendNetworkSocketsMatch(const Assimp::Blender::bNodeSocket &a,
         const Assimp::Blender::bNodeSocket &b) {
     if (a.identifier[0] != '\0' && b.identifier[0] != '\0' &&
-            std::strcmp(a.identifier, b.identifier) == 0) {
+            BlendDnaCStrEq(a.identifier, b.identifier)) {
         return true;
     }
     if (BlendSockNameIs(a, b.name) || BlendSockNameIs(b, a.name)) {
         return true;
     }
     if (a.identifier[0] != '\0' &&
-            (BlendSockNameIs(b, a.identifier) || std::strcmp(b.name, a.identifier) == 0)) {
+            (BlendSockNameIs(b, a.identifier) || BlendDnaCStrEq(b.name, a.identifier))) {
         return true;
     }
     if (b.identifier[0] != '\0' &&
-            (BlendSockNameIs(a, b.identifier) || std::strcmp(a.name, b.identifier) == 0)) {
+            (BlendSockNameIs(a, b.identifier) || BlendDnaCStrEq(a.name, b.identifier))) {
         return true;
     }
     return false;
@@ -6033,7 +6032,7 @@ static void BlendFillVolumeJson(rapidjson::Document &doc, const Assimp::Blender:
     auto &a = doc.GetAllocator();
     BlendJsonAddString(doc, a, "dna", "Volume");
     BlendJsonAddString(doc, a, "kind", "Volume");
-    BlendJsonAddString(doc, a, "name", vo.id.name + 2);
+    BlendJsonAddStringN(doc, a, "name", vo.id.name + 2, MaxNameLen - 2);
     if (objectName != nullptr && objectName[0] != '\0') {
         BlendJsonAddString(doc, a, "object", objectName);
     }
@@ -6070,7 +6069,13 @@ static void BlendFillVolumeJson(rapidjson::Document &doc, const Assimp::Blender:
     if (!vo.mat.empty()) {
         rapidjson::Value mats(rapidjson::kArrayType);
         for (const auto &m : vo.mat) {
-            rapidjson::Value mv(m ? m->id.name + 2 : "", a);
+            rapidjson::Value mv;
+            if (m) {
+                const std::string body = BlendBoundedString(m->id.name + 2, MaxNameLen - 2);
+                mv.SetString(body.c_str(), static_cast<rapidjson::SizeType>(body.size()), a);
+            } else {
+                mv.SetString("", a);
+            }
             mats.PushBack(mv, a);
         }
         doc.AddMember(rapidjson::Value("materials", a), mats, a);
@@ -6111,7 +6116,7 @@ static std::string BlendBuildCurveJson(const Assimp::Blender::Curve &cu, const c
     doc.SetObject();
     auto &a = doc.GetAllocator();
     BlendJsonAddString(doc, a, "dna", "Curve");
-    BlendJsonAddString(doc, a, "name", cu.id.name + 2);
+    BlendJsonAddStringN(doc, a, "name", cu.id.name + 2, MaxNameLen - 2);
     BlendJsonAddString(doc, a, "objectType", objType);
     BlendJsonAddInt(doc, a, "ob_type", cu.ob_type);
     BlendJsonAddFloat3(doc, a, "texspace_location", cu.texspace_location[0], cu.texspace_location[1], cu.texspace_location[2]);
@@ -6146,24 +6151,30 @@ static std::string BlendBuildCurveJson(const Assimp::Blender::Curve &cu, const c
     BlendJsonAddInt(doc, a, "bevfac2_mapping", static_cast<int>(cu.bevfac2_mapping));
     BlendJsonAddDouble(doc, a, "ctime", cu.ctime);
     if (cu.bevobj) {
-        BlendJsonAddString(doc, a, "bevobj", cu.bevobj->id.name + 2);
+        BlendJsonAddStringN(doc, a, "bevobj", cu.bevobj->id.name + 2, MaxNameLen - 2);
     }
     if (cu.taperobj) {
-        BlendJsonAddString(doc, a, "taperobj", cu.taperobj->id.name + 2);
+        BlendJsonAddStringN(doc, a, "taperobj", cu.taperobj->id.name + 2, MaxNameLen - 2);
     }
     if (cu.textoncurve) {
-        BlendJsonAddString(doc, a, "textoncurve", cu.textoncurve->id.name + 2);
+        BlendJsonAddStringN(doc, a, "textoncurve", cu.textoncurve->id.name + 2, MaxNameLen - 2);
     }
     BlendJsonAddInt(doc, a, "pos", cu.pos);
     BlendJsonAddInt(doc, a, "selstart", cu.selstart);
     BlendJsonAddInt(doc, a, "selend", cu.selend);
     if (cu.key) {
-        BlendJsonAddString(doc, a, "key", cu.key->id.name + 2);
+        BlendJsonAddStringN(doc, a, "key", cu.key->id.name + 2, MaxNameLen - 2);
     }
     if (!cu.mat.empty()) {
         rapidjson::Value mats(rapidjson::kArrayType);
         for (const auto &m : cu.mat) {
-            rapidjson::Value mv(m ? m->id.name + 2 : "", a);
+            rapidjson::Value mv;
+            if (m) {
+                const std::string body = BlendBoundedString(m->id.name + 2, MaxNameLen - 2);
+                mv.SetString(body.c_str(), static_cast<rapidjson::SizeType>(body.size()), a);
+            } else {
+                mv.SetString("", a);
+            }
             mats.PushBack(mv, a);
         }
         doc.AddMember(rapidjson::Value("materials", a), mats, a);
@@ -6229,7 +6240,7 @@ static std::string BlendBuildCurveJson(const Assimp::Blender::Curve &cu, const c
         for (const auto &e : vf) {
             if (*e.second) {
                 rapidjson::Value fo(rapidjson::kObjectType);
-                BlendJsonAddString(fo, a, "name", (*e.second)->id.name + 2);
+                BlendJsonAddStringN(fo, a, "name", (*e.second)->id.name + 2, MaxNameLen - 2);
                 BlendJsonAddString(fo, a, "filepath", (*e.second)->filepath);
                 font.AddMember(rapidjson::Value(e.first, a), fo, a);
             }
@@ -6753,14 +6764,14 @@ void BlendAnnotateShaderNetworkWalk(rapidjson::Document &nj) {
         const bool isGraphRoot = rootSet.find(nname) != rootSet.end();
         if (isGraphRoot && node.HasMember("target") && node["target"].IsString()) {
             const char *tg = node["target"].GetString();
-            if (std::strcmp(tg, "ALL") == 0 || std::strcmp(tg, "EEVEE") == 0) {
+            if (BlendCStrEq(tg, "ALL") || BlendCStrEq(tg, "EEVEE")) {
                 eeveeRoots.push_back(nname);
                 if (node.HasMember("isActiveOutput") && node["isActiveOutput"].IsBool() &&
                         node["isActiveOutput"].GetBool()) {
                     activeEeveeOutputs.push_back(nname);
                 }
             }
-            if (std::strcmp(tg, "ALL") == 0 || std::strcmp(tg, "CYCLES") == 0) {
+            if (BlendCStrEq(tg, "ALL") || BlendCStrEq(tg, "CYCLES")) {
                 cyclesRoots.push_back(nname);
                 if (node.HasMember("isActiveOutput") && node["isActiveOutput"].IsBool() &&
                         node["isActiveOutput"].GetBool()) {
@@ -6769,7 +6780,7 @@ void BlendAnnotateShaderNetworkWalk(rapidjson::Document &nj) {
             }
         }
 
-        if (std::strcmp(idname, "ShaderNodeUVMap") == 0 || std::strcmp(kind, "UVMap") == 0) {
+        if (BlendCStrEq(idname, "ShaderNodeUVMap") || BlendCStrEq(kind, "UVMap")) {
             rapidjson::Value bind(rapidjson::kObjectType);
             BlendJsonAddString(bind, a, "node", nname);
             BlendJsonAddString(bind, a, "kind", "UVMap");
@@ -6786,7 +6797,7 @@ void BlendAnnotateShaderNetworkWalk(rapidjson::Document &nj) {
                 BlendJsonAddBool(bind, a, "activeUv", true);
             }
             attributeBindings.PushBack(bind, a);
-        } else if (std::strcmp(idname, "ShaderNodeVertexColor") == 0) {
+        } else if (BlendCStrEq(idname, "ShaderNodeVertexColor")) {
             rapidjson::Value bind(rapidjson::kObjectType);
             BlendJsonAddString(bind, a, "node", nname);
             BlendJsonAddString(bind, a, "kind", "VertexColor");
@@ -6804,7 +6815,7 @@ void BlendAnnotateShaderNetworkWalk(rapidjson::Document &nj) {
                 BlendJsonAddBool(bind, a, "activeColor", true);
             }
             attributeBindings.PushBack(bind, a);
-        } else if (std::strcmp(idname, "ShaderNodeAttribute") == 0 || std::strcmp(kind, "Attribute") == 0) {
+        } else if (BlendCStrEq(idname, "ShaderNodeAttribute") || BlendCStrEq(kind, "Attribute")) {
             rapidjson::Value bind(rapidjson::kObjectType);
             BlendJsonAddString(bind, a, "node", nname);
             BlendJsonAddString(bind, a, "kind", "Attribute");
@@ -7033,7 +7044,7 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
         if (s == nullptr) {
             return {};
         }
-        return s->identifier[0] != '\0' ? std::string(s->identifier) : std::string(s->name);
+        return s->identifier[0] != '\0' ? BlendBoundedString(s->identifier) : BlendBoundedString(s->name);
     };
 
     std::function<void(const BlendNodeGraph &, const std::string &, int)> appendGraph;
@@ -7349,9 +7360,9 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
             BlendJsonAddString(node, a, "procedural", "TexBrick");
         } else if (BlendNodeIsRGBCurve(*n)) {
             BlendJsonAddString(node, a, "kind", "RGBCurve");
-        } else if (n->idname[0] != '\0' && std::strcmp(n->idname, "ShaderNodeVertexColor") == 0) {
+        } else if (n->idname[0] != '\0' && BlendDnaCStrEq(n->idname, "ShaderNodeVertexColor")) {
             BlendJsonAddString(node, a, "kind", "VertexColor");
-        } else if (n->idname[0] != '\0' && std::strcmp(n->idname, "ShaderNodeAttribute") == 0) {
+        } else if (n->idname[0] != '\0' && BlendDnaCStrEq(n->idname, "ShaderNodeAttribute")) {
             BlendJsonAddString(node, a, "kind", "Attribute");
             if (n->storage && BlendElemConvertedHullIs(*(n->storage), "NodeShaderAttribute")) {
                 const auto *attr = static_cast<const NodeShaderAttribute *>(n->storage.get());
@@ -7359,7 +7370,7 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
                     BlendJsonAddString(node, a, "attributeName", attr->name);
                 }
             }
-        } else if (n->idname[0] != '\0' && std::strcmp(n->idname, "ShaderNodeObjectInfo") == 0) {
+        } else if (n->idname[0] != '\0' && BlendDnaCStrEq(n->idname, "ShaderNodeObjectInfo")) {
             BlendJsonAddString(node, a, "kind", "ObjectInfo");
         } else if (BlendNodeIsColorRamp(*n)) {
             BlendJsonAddString(node, a, "procedural", "ColorRamp");
@@ -7387,11 +7398,11 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
             BlendJsonAddString(node, a, "kind", "Diffuse");
         } else if (BlendNodeIsHair(*n)) {
             BlendJsonAddString(node, a, "kind", "Hair");
-        } else if (n->idname[0] != '\0' && std::strcmp(n->idname, "ShaderNodeTexIES") == 0) {
+        } else if (n->idname[0] != '\0' && BlendDnaCStrEq(n->idname, "ShaderNodeTexIES")) {
             BlendJsonAddString(node, a, "kind", "TexIES");
-        } else if (n->idname[0] != '\0' && std::strcmp(n->idname, "ShaderNodeShaderToRGB") == 0) {
+        } else if (n->idname[0] != '\0' && BlendDnaCStrEq(n->idname, "ShaderNodeShaderToRGB")) {
             BlendJsonAddString(node, a, "kind", "ShaderToRGB");
-        } else if (n->idname[0] != '\0' && std::strcmp(n->idname, "ShaderNodeEeveeSpecular") == 0) {
+        } else if (n->idname[0] != '\0' && BlendDnaCStrEq(n->idname, "ShaderNodeEeveeSpecular")) {
             BlendJsonAddString(node, a, "kind", "EeveeSpecular");
         } else if (BlendNodeIsAnyShaderOutput(*n)) {
             BlendEmitOutputPresence(node, a, *n);
@@ -7534,7 +7545,7 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
         }
         if (const bNode *par = BlendCastNode(n->parent.get())) {
             if (par->name[0] != '\0') {
-                const size_t own = std::strlen(n->name);
+                const size_t own = BlendStrnlen(n->name, sizeof(n->name));
                 const std::string prefix = fn.name.size() >= own ? fn.name.substr(0, fn.name.size() - own) : std::string();
                 BlendJsonAddString(node, a, "parentFrame", prefix + par->name);
             }
@@ -7579,8 +7590,8 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
         }
 
         // RGB / Value nodes carry their constant in the output socket default_value.
-        const bool constNode = (n->idname[0] != '\0' && (std::strcmp(n->idname, "ShaderNodeRGB") == 0 ||
-                                                                std::strcmp(n->idname, "ShaderNodeValue") == 0)) ||
+        const bool constNode = (n->idname[0] != '\0' && (BlendDnaCStrEq(n->idname, "ShaderNodeRGB") ||
+                                                                BlendDnaCStrEq(n->idname, "ShaderNodeValue"))) ||
                                n->type == kSH_NODE_RGB || n->type == kSH_NODE_VALUE;
         if (constNode) {
             rapidjson::Value outputs(rapidjson::kArrayType);
@@ -7815,7 +7826,7 @@ rapidjson::Document BlendBuildMaterialSidecarJson(const Assimp::Blender::Materia
     }
     {
         rapidjson::Value sh(rapidjson::kObjectType);
-        BlendJsonAddString(sh, a, "name", mat.id.name + 2);
+        BlendJsonAddStringN(sh, a, "name", mat.id.name + 2, MaxNameLen - 2);
         if (mat.nodetree) {
             BlendJsonAddBool(sh, a, "use_nodes", true);
             BlendJsonAddString(sh, a, "engine", "CYCLES|EEVEE");
@@ -7866,7 +7877,7 @@ rapidjson::Document BlendBuildMaterialSidecarJson(const Assimp::Blender::Materia
         if (dnaName != nullptr) {
             rapidjson::Value alpha(rapidjson::kObjectType);
             BlendJsonAddString(alpha, a, "blendMethod", dnaName);
-            if (mat.hasAlphaThreshold && std::strcmp(dnaName, "CLIP") == 0) {
+            if (mat.hasAlphaThreshold && BlendCStrEq(dnaName, "CLIP")) {
                 BlendJsonAddDouble(alpha, a, "alphaThreshold", mat.alpha_threshold);
             }
             rapidjson::Value k("BLEND_alpha", a);
@@ -7957,7 +7968,7 @@ rapidjson::Document BlendBuildMaterialSidecarJson(const Assimp::Blender::Materia
             const bool hasFile = BlendEnsureEmbeddedImage(e.img, conv_data, embedName, &embedIndex);
             rapidjson::Value ent(rapidjson::kObjectType);
             if (e.img->name[0] != '\0') {
-                BlendJsonAddString(ent, a, "image", e.img->name + 2);
+                BlendJsonAddStringN(ent, a, "image", e.img->name + 2, MaxNameLen - 2);
             }
             if (e.node != nullptr && e.node->name[0] != '\0') {
                 BlendJsonAddString(ent, a, "node", e.node->name);
@@ -8041,7 +8052,7 @@ rapidjson::Document BuildBlendCustomDataLayersJson(const Assimp::Blender::Mesh *
         BlendJsonAddString(source, a, "format", "blend");
         BlendJsonAddMember(json, a, "source", std::move(source));
     }
-    BlendJsonAddString(json, a, "meshName", mesh->id.name + 2);
+    BlendJsonAddStringN(json, a, "meshName", mesh->id.name + 2, MaxNameLen - 2);
     rapidjson::Value layers(rapidjson::kArrayType);
     auto emitLayers = [&](const CustomData &cd, const char *domain) {
         for (const auto &layer : cd.layers) {
@@ -8164,14 +8175,14 @@ static void BlendAppendNodeMeshMaterialBind(rapidjson::Value &obj, rapidjson::Do
     }
     BlendJsonAddUint(obj, a, "materialIndex", mats[0]);
     if (mats[0] < conv.materials_raw.size() && conv.materials_raw[mats[0]]) {
-        BlendJsonAddString(obj, a, "materialName", conv.materials_raw[mats[0]]->id.name + 2);
+        BlendJsonAddStringN(obj, a, "materialName", conv.materials_raw[mats[0]]->id.name + 2, MaxNameLen - 2);
     }
     rapidjson::Value materials(rapidjson::kArrayType);
     for (size_t i = 0; i < mats.size(); ++i) {
         rapidjson::Value mo(rapidjson::kObjectType);
         BlendJsonAddUint(mo, a, "index", mats[i]);
         if (mats[i] < conv.materials_raw.size() && conv.materials_raw[mats[i]]) {
-            BlendJsonAddString(mo, a, "name", conv.materials_raw[mats[i]]->id.name + 2);
+            BlendJsonAddStringN(mo, a, "name", conv.materials_raw[mats[i]]->id.name + 2, MaxNameLen - 2);
         }
         materials.PushBack(mo, a);
     }
@@ -8279,10 +8290,10 @@ static void BlendEmitSPHFluidSettings(rapidjson::Value &o, rapidjson::Document::
         const Assimp::Blender::SPHFluidSettings &s) {
     using Assimp::Blender::BlendJsonAddBool;
     using Assimp::Blender::BlendJsonAddDouble;
-    using Assimp::Blender::BlendJsonAddInt;
-    using Assimp::Blender::BlendJsonAddString;
-    using Assimp::Blender::BlendJsonAddMember;
     using Assimp::Blender::BlendJsonAddFloat3;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddString;
     const auto &p = s.present;
     if (p.count("radius") != 0) { BlendJsonAddDouble(o, a, "radius", s.radius); }
     if (p.count("spring_k") != 0) { BlendJsonAddDouble(o, a, "spring_k", s.spring_k); }
@@ -8305,10 +8316,10 @@ static void BlendEmitBoidSettings(rapidjson::Value &o, rapidjson::Document::Allo
         const Assimp::Blender::BoidSettings &s) {
     using Assimp::Blender::BlendJsonAddBool;
     using Assimp::Blender::BlendJsonAddDouble;
-    using Assimp::Blender::BlendJsonAddInt;
-    using Assimp::Blender::BlendJsonAddString;
-    using Assimp::Blender::BlendJsonAddMember;
     using Assimp::Blender::BlendJsonAddFloat3;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddString;
     const auto &p = s.present;
     if (p.count("options") != 0) { BlendJsonAddInt(o, a, "options", static_cast<int>(s.options)); }
     if (p.count("last_state_id") != 0) { BlendJsonAddInt(o, a, "last_state_id", static_cast<int>(s.last_state_id)); }
@@ -8337,10 +8348,10 @@ static void BlendEmitPhysicsSettings(rapidjson::Value &o, rapidjson::Document::A
         const Assimp::Blender::PhysicsSettings &s) {
     using Assimp::Blender::BlendJsonAddBool;
     using Assimp::Blender::BlendJsonAddDouble;
-    using Assimp::Blender::BlendJsonAddInt;
-    using Assimp::Blender::BlendJsonAddString;
-    using Assimp::Blender::BlendJsonAddMember;
     using Assimp::Blender::BlendJsonAddFloat3;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddString;
     const auto &p = s.present;
     if (p.count("gravity") != 0) { BlendJsonAddFloat3(o, a, "gravity", s.gravity[0], s.gravity[1], s.gravity[2]); }
     if (p.count("flag") != 0) { BlendJsonAddInt(o, a, "flag", static_cast<int>(s.flag)); }
@@ -8350,10 +8361,10 @@ static void BlendEmitCameraStereoSettings(rapidjson::Value &o, rapidjson::Docume
         const Assimp::Blender::CameraStereoSettings &s) {
     using Assimp::Blender::BlendJsonAddBool;
     using Assimp::Blender::BlendJsonAddDouble;
-    using Assimp::Blender::BlendJsonAddInt;
-    using Assimp::Blender::BlendJsonAddString;
-    using Assimp::Blender::BlendJsonAddMember;
     using Assimp::Blender::BlendJsonAddFloat3;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddString;
     const auto &p = s.present;
     if (p.count("interocular_distance") != 0) { BlendJsonAddDouble(o, a, "interocular_distance", s.interocular_distance); }
     if (p.count("convergence_distance") != 0) { BlendJsonAddDouble(o, a, "convergence_distance", s.convergence_distance); }
@@ -8367,10 +8378,10 @@ static void BlendEmitColorManagedDisplaySettings(rapidjson::Value &o, rapidjson:
         const Assimp::Blender::ColorManagedDisplaySettings &s) {
     using Assimp::Blender::BlendJsonAddBool;
     using Assimp::Blender::BlendJsonAddDouble;
-    using Assimp::Blender::BlendJsonAddInt;
-    using Assimp::Blender::BlendJsonAddString;
-    using Assimp::Blender::BlendJsonAddMember;
     using Assimp::Blender::BlendJsonAddFloat3;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddString;
     const auto &p = s.present;
     if (p.count("display_device") != 0 && s.display_device[0] != '\0') { BlendJsonAddString(o, a, "display_device", s.display_device); }
     if (p.count("emulation") != 0) { BlendJsonAddInt(o, a, "emulation", static_cast<int>(s.emulation)); }
@@ -8387,10 +8398,10 @@ static void BlendEmitDynamicPaintBrushSettings(rapidjson::Value &o, rapidjson::D
         const Assimp::Blender::DynamicPaintBrushSettings &s) {
     using Assimp::Blender::BlendJsonAddBool;
     using Assimp::Blender::BlendJsonAddDouble;
-    using Assimp::Blender::BlendJsonAddInt;
-    using Assimp::Blender::BlendJsonAddString;
-    using Assimp::Blender::BlendJsonAddMember;
     using Assimp::Blender::BlendJsonAddFloat3;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddString;
     const auto &p = s.present;
     if (p.count("flags") != 0) { BlendJsonAddInt(o, a, "flags", static_cast<int>(s.flags)); }
     if (p.count("collision") != 0) { BlendJsonAddInt(o, a, "collision", static_cast<int>(s.collision)); }
@@ -8442,10 +8453,10 @@ static void BlendEmitDynamicPaintBrushSettings(rapidjson::Value &o, rapidjson::D
 static void BlendEmitDynamicPaintSurface(rapidjson::Value &o, rapidjson::Document::AllocatorType &a,
         const Assimp::Blender::DynamicPaintSurface &s) {
     using Assimp::Blender::BlendJsonAddDouble;
-    using Assimp::Blender::BlendJsonAddInt;
-    using Assimp::Blender::BlendJsonAddString;
-    using Assimp::Blender::BlendJsonAddMember;
     using Assimp::Blender::BlendJsonAddFloat4;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddString;
     const auto &p = s.present;
     if (p.count("name") != 0 && s.name[0] != '\0') { BlendJsonAddString(o, a, "name", s.name); }
     if (p.count("format") != 0) { BlendJsonAddInt(o, a, "format", static_cast<int>(s.format)); }
@@ -8494,10 +8505,10 @@ static void BlendEmitDynamicPaintCanvasSettings(rapidjson::Value &o, rapidjson::
         const Assimp::Blender::DynamicPaintCanvasSettings &s) {
     using Assimp::Blender::BlendJsonAddBool;
     using Assimp::Blender::BlendJsonAddDouble;
-    using Assimp::Blender::BlendJsonAddInt;
-    using Assimp::Blender::BlendJsonAddString;
-    using Assimp::Blender::BlendJsonAddMember;
     using Assimp::Blender::BlendJsonAddFloat3;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddString;
     const auto &p = s.present;
     if (p.count("active_sur") != 0) { BlendJsonAddInt(o, a, "active_sur", static_cast<int>(s.active_sur)); }
     if (p.count("flags") != 0) { BlendJsonAddInt(o, a, "flags", static_cast<int>(s.flags)); }
@@ -8519,10 +8530,10 @@ static void BlendEmitFluidDomainSettings(rapidjson::Value &o, rapidjson::Documen
     if (s.present.count("error") != 0 && s.error[0] != '\0') { Assimp::Blender::BlendJsonAddString(o, a, "error", s.error); }
     using Assimp::Blender::BlendJsonAddBool;
     using Assimp::Blender::BlendJsonAddDouble;
-    using Assimp::Blender::BlendJsonAddInt;
-    using Assimp::Blender::BlendJsonAddString;
-    using Assimp::Blender::BlendJsonAddMember;
     using Assimp::Blender::BlendJsonAddFloat3;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddString;
     const auto &p = s.present;
     if (p.count("p0") != 0) { BlendJsonAddFloat3(o, a, "p0", s.p0[0], s.p0[1], s.p0[2]); }
     if (p.count("p1") != 0) { BlendJsonAddFloat3(o, a, "p1", s.p1[0], s.p1[1], s.p1[2]); }
@@ -8757,10 +8768,10 @@ static void BlendEmitFluidFlowSettings(rapidjson::Value &o, rapidjson::Document:
     if (s.present.count("uvlayer_name") != 0 && s.uvlayer_name[0] != '\0') { Assimp::Blender::BlendJsonAddString(o, a, "uvlayer_name", s.uvlayer_name); }
     using Assimp::Blender::BlendJsonAddBool;
     using Assimp::Blender::BlendJsonAddDouble;
-    using Assimp::Blender::BlendJsonAddInt;
-    using Assimp::Blender::BlendJsonAddString;
-    using Assimp::Blender::BlendJsonAddMember;
     using Assimp::Blender::BlendJsonAddFloat3;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddString;
     const auto &p = s.present;
     if (p.count("numverts") != 0) { BlendJsonAddInt(o, a, "numverts", static_cast<int>(s.numverts)); }
     if (p.count("vel_multi") != 0) { BlendJsonAddDouble(o, a, "vel_multi", s.vel_multi); }
@@ -8788,10 +8799,10 @@ static void BlendEmitFluidEffectorSettings(rapidjson::Value &o, rapidjson::Docum
         const Assimp::Blender::FluidEffectorSettings &s) {
     using Assimp::Blender::BlendJsonAddBool;
     using Assimp::Blender::BlendJsonAddDouble;
-    using Assimp::Blender::BlendJsonAddInt;
-    using Assimp::Blender::BlendJsonAddString;
-    using Assimp::Blender::BlendJsonAddMember;
     using Assimp::Blender::BlendJsonAddFloat3;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddString;
     const auto &p = s.present;
     if (p.count("numverts") != 0) { BlendJsonAddInt(o, a, "numverts", static_cast<int>(s.numverts)); }
     if (p.count("surface_distance") != 0) { BlendJsonAddDouble(o, a, "surface_distance", s.surface_distance); }
@@ -8805,10 +8816,10 @@ static void BlendEmitFluidsimSettings(rapidjson::Value &o, rapidjson::Document::
         const Assimp::Blender::FluidsimSettings &s) {
     using Assimp::Blender::BlendJsonAddBool;
     using Assimp::Blender::BlendJsonAddDouble;
-    using Assimp::Blender::BlendJsonAddInt;
-    using Assimp::Blender::BlendJsonAddString;
-    using Assimp::Blender::BlendJsonAddMember;
     using Assimp::Blender::BlendJsonAddFloat3;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddString;
     const auto &p = s.present;
     if (p.count("threads") != 0) { BlendJsonAddInt(o, a, "threads", static_cast<int>(s.threads)); }
     if (p.count("type") != 0) { BlendJsonAddInt(o, a, "type", static_cast<int>(s.type)); }
@@ -8862,10 +8873,10 @@ static void BlendEmitUnitSettings(rapidjson::Value &o, rapidjson::Document::Allo
         const Assimp::Blender::UnitSettings &s) {
     using Assimp::Blender::BlendJsonAddBool;
     using Assimp::Blender::BlendJsonAddDouble;
-    using Assimp::Blender::BlendJsonAddInt;
-    using Assimp::Blender::BlendJsonAddString;
-    using Assimp::Blender::BlendJsonAddMember;
     using Assimp::Blender::BlendJsonAddFloat3;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddString;
     const auto &p = s.present;
     if (p.count("scale_length") != 0) { BlendJsonAddDouble(o, a, "scale_length", s.scale_length); }
     if (p.count("system") != 0) { BlendJsonAddInt(o, a, "system", static_cast<int>(s.system)); }
@@ -8880,10 +8891,10 @@ static void BlendEmitCameraDOFSettings(rapidjson::Value &o, rapidjson::Document:
         const Assimp::Blender::CameraDOFSettings &s) {
     using Assimp::Blender::BlendJsonAddBool;
     using Assimp::Blender::BlendJsonAddDouble;
-    using Assimp::Blender::BlendJsonAddInt;
-    using Assimp::Blender::BlendJsonAddString;
-    using Assimp::Blender::BlendJsonAddMember;
     using Assimp::Blender::BlendJsonAddFloat3;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddString;
     const auto &p = s.present;
     if (p.count("focus_subtarget") != 0 && s.focus_subtarget[0] != '\0') { BlendJsonAddString(o, a, "focus_subtarget", s.focus_subtarget); }
     if (p.count("focus_distance") != 0) { BlendJsonAddDouble(o, a, "focus_distance", s.focus_distance); }
@@ -8900,10 +8911,10 @@ static void BlendEmitClothSimSettings(rapidjson::Value &o, rapidjson::Document::
         const Assimp::Blender::ClothSimSettings &s) {
     using Assimp::Blender::BlendJsonAddBool;
     using Assimp::Blender::BlendJsonAddDouble;
-    using Assimp::Blender::BlendJsonAddInt;
-    using Assimp::Blender::BlendJsonAddString;
-    using Assimp::Blender::BlendJsonAddMember;
     using Assimp::Blender::BlendJsonAddFloat3;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddString;
     const auto &p = s.present;
     if (p.count("mingoal") != 0) { BlendJsonAddDouble(o, a, "mingoal", s.mingoal); }
     if (p.count("Cdis") != 0) { BlendJsonAddDouble(o, a, "Cdis", s.Cdis); }
@@ -8996,10 +9007,10 @@ static void BlendEmitClothCollSettings(rapidjson::Value &o, rapidjson::Document:
         const Assimp::Blender::ClothCollSettings &s) {
     using Assimp::Blender::BlendJsonAddBool;
     using Assimp::Blender::BlendJsonAddDouble;
-    using Assimp::Blender::BlendJsonAddInt;
-    using Assimp::Blender::BlendJsonAddString;
-    using Assimp::Blender::BlendJsonAddMember;
     using Assimp::Blender::BlendJsonAddFloat3;
+    using Assimp::Blender::BlendJsonAddInt;
+    using Assimp::Blender::BlendJsonAddMember;
+    using Assimp::Blender::BlendJsonAddString;
     const auto &p = s.present;
     if (p.count("epsilon") != 0) { BlendJsonAddDouble(o, a, "epsilon", s.epsilon); }
     if (p.count("self_friction") != 0) { BlendJsonAddDouble(o, a, "self_friction", s.self_friction); }
@@ -9481,8 +9492,8 @@ static void BlendStampMemCacheTiming(rapidjson::Value &v, rapidjson::Document::A
         for (const char *k : { "frs_sec", "frs_sec_base", "sfra", "efra" }) {
             if (r.HasMember(k) && r[k].IsNumber()) {
                 rapidjson::Value c(r[k], a);
-                const char *name = std::strcmp(k, "frs_sec") == 0 ? "fps" : std::strcmp(k, "frs_sec_base") == 0 ? "fpsBase" :
-                                                                    std::strcmp(k, "sfra") == 0                 ? "frameStart" :
+                const char *name = BlendCStrEq(k, "frs_sec") ? "fps" : BlendCStrEq(k, "frs_sec_base") ? "fpsBase" :
+                                                               BlendCStrEq(k, "sfra")                 ? "frameStart" :
                                                                                                                   "frameEnd";
                 BlendJsonAddMember(t, a, name, std::move(c));
             }
@@ -10042,7 +10053,7 @@ static void BlendEmitParticleTypedMTexMaterials(Assimp::Blender::ConversionData 
         if (part == nullptr || part->id.name[2] == '\0') {
             continue;
         }
-        const std::string settingsName = part->id.name + 2;
+        const std::string settingsName = BlendBoundedString(part->id.name + 2, MaxNameLen - 2);
         // Dedupe by material name (shared ParticleSettings across systems).
         bool already = false;
         for (const aiMaterial *existing : conv.materials.get()) {
@@ -10374,7 +10385,7 @@ static void BlendAppendNodesModifierPresence(rapidjson::Value &settings,
     using Assimp::Blender::IDProperty;
 
     if (nmd.node_group && nmd.node_group->id.name[0] != '\0') {
-        BlendJsonAddString(settings, a, "node_group", nmd.node_group->id.name + 2);
+        BlendJsonAddStringN(settings, a, "node_group", nmd.node_group->id.name + 2, MaxNameLen - 2);
     }
     if (nmd.present.count("flag") != 0) {
         BlendJsonAddInt(settings, a, "flag", static_cast<int>(static_cast<unsigned char>(nmd.flag)));
@@ -10411,8 +10422,8 @@ static void BlendAppendNodesModifierPresence(rapidjson::Value &settings,
     const ElemBase *childFirst = nullptr;
     if (root->type == IDProperty::Type_Group) {
         childFirst = root->data.group.first.get();
-    } else if (std::strncmp(root->name, "Input_", 6) == 0 ||
-               std::strncmp(root->name, "Socket_", 7) == 0) {
+    } else if (BlendDnaCStrStartsWith(root->name, "Input_") ||
+               BlendDnaCStrStartsWith(root->name, "Socket_")) {
         childFirst = root;
     }
     if (childFirst == nullptr) {
@@ -10467,8 +10478,8 @@ static void BlendAppendNodesModifierPresence(rapidjson::Value &settings,
     for (const ElemBase *e = childFirst; e != nullptr && props.enter(e);) {
         const IDProperty *prop = static_cast<const IDProperty *>(e);
         const char *ident = prop->name;
-        if (ident[0] == '\0' || std::strstr(ident, "_use_attribute") != nullptr ||
-                std::strstr(ident, "_attribute_name") != nullptr) {
+        if (ident[0] == '\0' || BlendDnaCStrContains(prop->name, "_use_attribute") ||
+                BlendDnaCStrContains(prop->name, "_attribute_name")) {
             e = prop->next.get();
             continue;
         }
@@ -10665,18 +10676,21 @@ static void BlendModifierTypeLabel(int type, char out[32]) {
     default: break;
     }
     if (lab != nullptr) {
-        std::strncpy(out, lab, 31);
-        out[31] = '\0';
+        BlendCopyCStr(out, 32, lab, 32);
         return;
     }
     std::snprintf(out, 32, "type%d", type);
 }
 
-static bool BlendHayContains(const char *hay, const char *needle) {
-    if (hay == nullptr || needle == nullptr || needle[0] == '\0') {
+static bool BlendHayContains(const char *hay, size_t hayMax, const char *needle) {
+    if (hay == nullptr || needle == nullptr || needle[0] == '\0' || hayMax == 0) {
         return false;
     }
-    std::string a(hay), b(needle);
+    const size_t hayLen = BlendStrnlen(hay, hayMax);
+    if (hayLen == hayMax) {
+        return false;
+    }
+    std::string a(hay, hayLen), b(needle);
     for (char &c : a) {
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
@@ -10695,10 +10709,10 @@ static void BlendClassifyNodesModifierBag(const char *modName, const char *objNa
     gnBlast = false;
     bagKey = nullptr;
     auto hit = [&](const char *needle) -> bool {
-        return BlendHayContains(modName, needle) || BlendHayContains(objName, needle);
+        return BlendHayContains(modName, 32, needle) || BlendHayContains(objName, MaxNameLen - 2, needle);
     };
-    if (hit("fractur") || hit("blast") || hit("shatter") || BlendHayContains(modName, "cut") ||
-            BlendHayContains(modName, "break")) {
+    if (hit("fractur") || hit("blast") || hit("shatter") || BlendHayContains(modName, 32, "cut") ||
+            BlendHayContains(modName, 32, "break")) {
         emitClass = "unreadable";
         gnBlast = true;
         return;
@@ -10708,17 +10722,18 @@ static void BlendClassifyNodesModifierBag(const char *modName, const char *objNa
         bagKey = "cloth";
         return;
     }
-    if (hit("soft") || BlendHayContains(objName, "pudding") || BlendHayContains(objName, "jiggle")) {
+    if (hit("soft") || BlendHayContains(objName, MaxNameLen - 2, "pudding") ||
+            BlendHayContains(objName, MaxNameLen - 2, "jiggle")) {
         emitClass = "deferred";
         bagKey = "softbody";
         return;
     }
-    if (hit("fluid") || hit("smoke") || BlendHayContains(modName, "liquid")) {
+    if (hit("fluid") || hit("smoke") || BlendHayContains(modName, 32, "liquid")) {
         emitClass = "deferred";
         bagKey = "fluid";
         return;
     }
-    if (hit("particle") || hit("emitter") || BlendHayContains(modName, "hair")) {
+    if (hit("particle") || hit("emitter") || BlendHayContains(modName, 32, "hair")) {
         emitClass = "deferred";
         bagKey = "particles";
         return;
@@ -10863,7 +10878,7 @@ static void BlendEmitModifierStackOnNode(aiNode *node, const Assimp::Blender::Ob
             BlendJsonAddString(item, sa, "bag", bagKey);
         }
         stackDoc.PushBack(item, sa);
-        if (std::strcmp(emitClass, "unreadable") == 0 && !gnBlast) {
+        if (BlendCStrEq(emitClass, "unreadable") && !gnBlast) {
             // Specific blast GN token is emitted in CollectBlendPhysicsModifiers.
             std::string sk = "BLEND_modifier_unreadable:";
             sk += objName ? objName : "?";
@@ -10945,13 +10960,17 @@ static void BlendEmitModifierMarkerChildren(aiNode *node, const Assimp::Blender:
         if (ps->name[0] == '\0') {
             continue;
         }
-        std::string nm = std::string("ParticleSystem:") + ps->name;
+        std::string nm = std::string("ParticleSystem:") + BlendBoundedString(ps->name);
         auto *mn = new aiNode(nm);
         mn->mParent = node;
         mn->mMetaData = new aiMetadata();
-        mn->mMetaData->Add("$node.blend.particleSystem", aiString(ps->name));
+        aiString psName;
+        psName.Set(ps->name, sizeof(ps->name));
+        mn->mMetaData->Add("$node.blend.particleSystem", psName);
         if (ps->part && ps->part->id.name[2] != '\0') {
-            mn->mMetaData->Add("$node.blend.particleSettings", aiString(ps->part->id.name + 2));
+            aiString partName;
+            partName.Set(ps->part->id.name + 2, MaxNameLen - 2);
+            mn->mMetaData->Add("$node.blend.particleSettings", partName);
         }
         if (ps->part) {
             mn->mMetaData->Add("$node.blend.particleTotpart", static_cast<int32_t>(ps->part->totpart));
@@ -11190,10 +11209,10 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
         BlendJsonAddInt(settings, ja, "flag", jc.flag);
         BlendJsonAddDouble(settings, ja, "breaking_threshold", jc.breaking_threshold);
         if (jc.ob1 && jc.ob1->id.name[0] != '\0') {
-            BlendJsonAddString(settings, ja, "object1", jc.ob1->id.name + 2);
+            BlendJsonAddStringN(settings, ja, "object1", jc.ob1->id.name + 2, MaxNameLen - 2);
         }
         if (jc.ob2 && jc.ob2->id.name[0] != '\0') {
-            BlendJsonAddString(settings, ja, "object2", jc.ob2->id.name + 2);
+            BlendJsonAddStringN(settings, ja, "object2", jc.ob2->id.name + 2, MaxNameLen - 2);
         }
         BlendJsonAddMember(jointJson, ja, "settings", std::move(settings));
         BlendPushPhysicsInv(conv.physicsJointNodes, objName, std::move(jointJson));
@@ -11201,10 +11220,10 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
         ConversionData::KhrJointPending jp;
         jp.constraintName = objName ? objName : "";
         if (jc.ob1 && jc.ob1->id.name[0] != '\0') {
-            jp.ob1Name = jc.ob1->id.name + 2;
+            jp.ob1Name = BlendBoundedString(jc.ob1->id.name + 2, MaxNameLen - 2);
         }
         if (jc.ob2 && jc.ob2->id.name[0] != '\0') {
-            jp.ob2Name = jc.ob2->id.name + 2;
+            jp.ob2Name = BlendBoundedString(jc.ob2->id.name + 2, MaxNameLen - 2);
         }
         jp.type = jc.type;
         jp.flag = jc.flag;
@@ -12191,7 +12210,7 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                 }
             }
             if (p.id.name[0] != '\0') {
-                BlendJsonAddString(settings, pa, "settings_name", p.id.name + 2);
+                BlendJsonAddStringN(settings, pa, "settings_name", p.id.name + 2, MaxNameLen - 2);
             }
             // 0al4: PS vertex groups + density face mask from DNA dvert (no invent).
             {
@@ -12268,7 +12287,7 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                     }
                 }
                 if (slotShared && slotShared->id.name[2] != '\0') {
-                    const std::string slotName = slotShared->id.name + 2;
+                    const std::string slotName = BlendBoundedString(slotShared->id.name + 2, MaxNameLen - 2);
                     BlendJsonAddString(settings, pa, "typedMaterial", slotName);
                     bool inRaw = false;
                     for (const auto &mr : conv.materials_raw) {
@@ -12296,7 +12315,7 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                     break;
                 }
                 if (anyMtex) {
-                    const std::string settingsName = p.id.name + 2;
+                    const std::string settingsName = BlendBoundedString(p.id.name + 2, MaxNameLen - 2);
                     BlendJsonAddString(settings, pa, "settingsMaterial", settingsName);
                     bool queued = false;
                     for (const ParticleSettings *queuedPart : conv.pendingParticleMtex) {
@@ -12336,7 +12355,7 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                 pi.emitterName = objName;
                 pi.systemName = psName;
                 if (p.id.name[0] != '\0') {
-                    pi.settingsName = p.id.name + 2;
+                    pi.settingsName = BlendBoundedString(p.id.name + 2, MaxNameLen - 2);
                 }
                 pi.ren_as = p.ren_as;
                 pi.from = p.from;
@@ -12457,19 +12476,19 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                     pi.hasTanphase = true;
                 }
                 if (p.instance_collection && p.instance_collection->id.name[0] != '\0') {
-                    pi.collectionName = p.instance_collection->id.name + 2;
+                    pi.collectionName = BlendBoundedString(p.instance_collection->id.name + 2, MaxNameLen - 2);
                 } else if (p.dup_group && p.dup_group->id.name[0] != '\0') {
-                    pi.collectionName = p.dup_group->id.name + 2;
+                    pi.collectionName = BlendBoundedString(p.dup_group->id.name + 2, MaxNameLen - 2);
                 }
                 if (p.dup_ob && p.dup_ob->id.name[0] != '\0') {
-                    pi.instanceObjectName = p.dup_ob->id.name + 2;
+                    pi.instanceObjectName = BlendBoundedString(p.dup_ob->id.name + 2, MaxNameLen - 2);
                 }
                 for (std::shared_ptr<ParticleDupliWeight> dw =
                                 std::static_pointer_cast<ParticleDupliWeight>(p.dupliweights.first);
                         dw;
                         dw = std::static_pointer_cast<ParticleDupliWeight>(dw->next)) {
                     if (dw->ob && dw->ob->id.name[0] != '\0') {
-                        pi.prototypeNames.emplace_back(dw->ob->id.name + 2);
+                        pi.prototypeNames.emplace_back(BlendBoundedString(dw->ob->id.name + 2, MaxNameLen - 2));
                         pi.prototypeCounts.push_back(static_cast<int>(dw->count));
                         pi.prototypeIndices.push_back(static_cast<int>(dw->index));
                     }
@@ -12649,20 +12668,20 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
             if (nodesBag == nullptr) {
                 break;
             }
-            if (std::strcmp(nodesBag, "cloth") == 0) {
+            if (BlendCStrEq(nodesBag, "cloth")) {
                 bag = &conv.physicsClothNodes;
                 bagKey = "cloth";
-            } else if (std::strcmp(nodesBag, "softbody") == 0) {
+            } else if (BlendCStrEq(nodesBag, "softbody")) {
                 bag = &conv.physicsSoftNodes;
                 bagKey = "softbody";
-            } else if (std::strcmp(nodesBag, "fluid") == 0) {
+            } else if (BlendCStrEq(nodesBag, "fluid")) {
                 bag = &conv.physicsFluidNodes;
                 bagKey = "fluid";
                 wantMeshMatBind = true;
-            } else if (std::strcmp(nodesBag, "particles") == 0) {
+            } else if (BlendCStrEq(nodesBag, "particles")) {
                 bag = &conv.physicsParticleNodes;
                 bagKey = "particles";
-            } else if (std::strcmp(nodesBag, "nodes") == 0) {
+            } else if (BlendCStrEq(nodesBag, "nodes")) {
                 bag = &conv.physicsNodesModifierNodes;
                 bagKey = "nodes";
             }
@@ -12989,7 +13008,7 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                 BlendJsonAddString(settings, na, "vgroup", cm->name);
             }
             if (cm->object != nullptr && cm->object->id.name[0] != '\0') {
-                BlendJsonAddString(settings, na, "curveObject", cm->object->id.name + 2);
+                BlendJsonAddStringN(settings, na, "curveObject", cm->object->id.name + 2, MaxNameLen - 2);
             }
         }
 
@@ -13187,15 +13206,15 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                 if (path == nullptr || path[0] == '\0') {
                     return nullptr;
                 }
-                const char *dot = std::strrchr(path, '.');
+                const char *dot = BlendCStrRchr(path, '.', 1024);
                 if (dot == nullptr) {
                     return nullptr;
                 }
-                if (std::strcmp(dot, ".abc") == 0) {
+                if (BlendCStrEq(dot, ".abc")) {
                     return "alembic";
                 }
-                if (std::strcmp(dot, ".usd") == 0 || std::strcmp(dot, ".usda") == 0 ||
-                        std::strcmp(dot, ".usdc") == 0 || std::strcmp(dot, ".usdz") == 0) {
+                if (BlendCStrEq(dot, ".usd") || BlendCStrEq(dot, ".usda") ||
+                        BlendCStrEq(dot, ".usdc") || BlendCStrEq(dot, ".usdz")) {
                     return "usd";
                 }
                 return nullptr;
@@ -13222,7 +13241,7 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                             "/" + dat.name);
                 }
                 if (ms->cache_file->id.name[0] != '\0') {
-                    BlendJsonAddString(settings, na, "cacheFile", ms->cache_file->id.name + 2);
+                    BlendJsonAddStringN(settings, na, "cacheFile", ms->cache_file->id.name + 2, MaxNameLen - 2);
                 }
                 BlendJsonAddDouble(settings, na, "cacheFileFrame", ms->cache_file->frame);
                 BlendJsonAddDouble(settings, na, "cacheFileFrameOffset", ms->cache_file->frame_offset);
@@ -13752,7 +13771,7 @@ static void BlendIndexCollections(
             cur && objects.enter(cur.get());
             cur = cur->next) {
         if (BlendCastObject(cur->ob) != nullptr && cur->ob->id.name[0] != '\0') {
-            names.emplace_back(cur->ob->id.name + 2);
+            names.emplace_back(BlendBoundedString(cur->ob->id.name + 2, MaxNameLen - 2));
         }
     }
     if (collection->id.name[0] != '\0') {
@@ -13778,7 +13797,7 @@ static void BlendForEachList(const Assimp::Blender::ListBase &lb, const char *hu
     std::shared_ptr<Assimp::Blender::ElemBase> e = lb.first;
     // Base/LayerCollection chains are resolved iteratively by their converters, which do not bind the
     // hull name on the follow-up elements; only the head element is checked.
-    const bool iterative = std::strcmp(hull, "Base") == 0 || std::strcmp(hull, "LayerCollection") == 0;
+    const bool iterative = BlendCStrEq(hull, "Base") || BlendCStrEq(hull, "LayerCollection");
     bool head = true;
     BlendPtrVisit visit;
     while (e && visit.enter(e.get()) &&
@@ -13838,7 +13857,7 @@ static void BlendEmitCollectionDna(const Assimp::Blender::Collection &c, rapidjs
             return;
         }
         rapidjson::Value l(rapidjson::kObjectType);
-        BlendJsonAddString(l, a, "object", co.ob->id.name + 2);
+        BlendJsonAddStringN(l, a, "object", co.ob->id.name + 2, MaxNameLen - 2);
         if (co.present.count("light_linking") != 0) {
             BlendJsonAddInt(l, a, "light_linking_state", co.light_linking.link_state);
         }
@@ -13855,7 +13874,7 @@ static void BlendEmitCollectionDna(const Assimp::Blender::Collection &c, rapidjs
             return;
         }
         rapidjson::Value l(rapidjson::kObjectType);
-        BlendJsonAddString(l, a, "collection", cc.collection->id.name + 2);
+        BlendJsonAddStringN(l, a, "collection", cc.collection->id.name + 2, MaxNameLen - 2);
         if (cc.present.count("light_linking") != 0) {
             BlendJsonAddInt(l, a, "light_linking_state", cc.light_linking.link_state);
         }
@@ -14058,7 +14077,7 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
         if (ob == nullptr || ob->id.name[0] == '\0') {
             return;
         }
-        const std::string oname = ob->id.name + 2;
+        const std::string oname = BlendBoundedString(ob->id.name + 2, MaxNameLen - 2);
         const std::string &cname = cols[ci].name;
         if (cols[ci].objectSet.insert(oname).second) {
             cols[ci].objects.push_back(oname);
@@ -14107,7 +14126,7 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
             if (!cur->collection || cur->collection->id.name[0] == '\0') {
                 continue;
             }
-            const std::string childName = cur->collection->id.name + 2;
+            const std::string childName = BlendBoundedString(cur->collection->id.name + 2, MaxNameLen - 2);
             if (cols[ci].childSet.insert(childName).second) {
                 cols[ci].children.push_back(childName);
             }
@@ -14223,7 +14242,7 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
                 continue;
             }
             // Skip if a Collection of the same name already exists (2.8 rename).
-            const std::string gname = g->id.name + 2;
+            const std::string gname = BlendBoundedString(g->id.name + 2, MaxNameLen - 2);
             if (byName.count(gname) && !cols[byName[gname]].fromLayer) {
                 continue;
             }
@@ -14324,7 +14343,7 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
     treeDoc.SetArray();
     auto &ta = treeDoc.GetAllocator();
     if (in.master_collection && in.master_collection->id.name[0] != '\0') {
-        const std::string masterName = in.master_collection->id.name + 2;
+        const std::string masterName = BlendBoundedString(in.master_collection->id.name + 2, MaxNameLen - 2);
         auto it = byName.find(masterName);
         if (it != byName.end()) {
             for (const std::string &ch : cols[it->second].children) {
@@ -15039,8 +15058,8 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
                             const char *st = (wt.HasMember("status") && wt["status"].IsString()) ?
                                                      wt["status"].GetString() :
                                                      "";
-                            const bool deferred = std::strcmp(st, "deferred_host") == 0 ||
-                                                  std::strcmp(st, "not_evaluated") == 0;
+                            const bool deferred = BlendCStrEq(st, "deferred_host") ||
+                                                  BlendCStrEq(st, "not_evaluated");
                             if (wi > armIdx && deferred) {
                                 deferredAfter = true;
                             }
@@ -15158,7 +15177,7 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
             body.AddMember(sk, source, ba);
             rapidjson::Value sh(rapidjson::kObjectType);
             if (mati < conv.materials_raw.size() && conv.materials_raw[mati]) {
-                BlendJsonAddString(sh, ba, "name", conv.materials_raw[mati]->id.name + 2);
+                BlendJsonAddStringN(sh, ba, "name", conv.materials_raw[mati]->id.name + 2, MaxNameLen - 2);
             }
             rapidjson::Value k("BLEND_shader", ba);
             body.AddMember(k, sh, ba);
@@ -15637,8 +15656,8 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         }
         auto &aa = ajson.GetAllocator();
         rapidjson::Value identity(rapidjson::kObjectType);
-        BlendJsonAddString(identity, aa, "action", source.action->id.name + 2);
-        BlendJsonAddString(identity, aa, "ownerObject", source.object->id.name + 2);
+        BlendJsonAddStringN(identity, aa, "action", source.action->id.name + 2, MaxNameLen - 2);
+        BlendJsonAddStringN(identity, aa, "ownerObject", source.object->id.name + 2, MaxNameLen - 2);
         bool isActive = false;
         rapidjson::Value occurrences(rapidjson::kArrayType);
         for (const auto &occ : source.occurrences) {
@@ -15821,7 +15840,7 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
     if (in.camera && in.camera->id.name[0] != '\0') {
         sceneCameraName = in.camera->id.name + 2;
         for (unsigned int ci = 0; ci < out->mNumCameras; ++ci) {
-            if (std::strcmp(out->mCameras[ci]->mName.C_Str(), sceneCameraName) == 0) {
+            if (BlendCStrEq(sceneCameraName, out->mCameras[ci]->mName.C_Str(), MaxNameLen - 2)) {
                 sceneCameraIndex = static_cast<int>(ci);
                 break;
             }
@@ -15885,16 +15904,16 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
     {
         rapidjson::Value blendScene(rapidjson::kObjectType);
         if (in.id.name[0] != '\0') {
-            BlendJsonAddString(blendScene, sa, "name", in.id.name + 2);
+            BlendJsonAddStringN(blendScene, sa, "name", in.id.name + 2, MaxNameLen - 2);
         }
         if (sceneCameraName != nullptr) {
-            BlendJsonAddString(blendScene, sa, "camera", sceneCameraName);
+            BlendJsonAddStringN(blendScene, sa, "camera", sceneCameraName, MaxNameLen - 2);
             if (sceneCameraIndex >= 0) {
                 BlendJsonAddInt(blendScene, sa, "cameraIndex", sceneCameraIndex);
             }
         }
         if (in.world && in.world->id.name[0] != '\0') {
-            BlendJsonAddString(blendScene, sa, "world", in.world->id.name + 2);
+            BlendJsonAddStringN(blendScene, sa, "world", in.world->id.name + 2, MaxNameLen - 2);
         }
         BlendJsonAddCopied(blendScene, sa, "worldEnv", conv.worldEnv);
         BlendJsonAddCopied(blendScene, sa, "worldShaderNetwork", conv.worldShaderNetwork);
@@ -16022,7 +16041,7 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
             rapidjson::Value cam(rapidjson::kObjectType);
             BlendJsonAddUint(cam, sa, "index", ci);
             BlendJsonAddString(cam, sa, "name", cname);
-            if (sceneCameraName != nullptr && std::strcmp(cname, sceneCameraName) == 0) {
+            if (sceneCameraName != nullptr && BlendCStrEq(sceneCameraName, cname, MaxNameLen - 2)) {
                 BlendJsonAddBool(cam, sa, "sceneCamera", true);
             }
             const auto itEx = conv.cameraSidecarExtras.find(cname);
@@ -16308,7 +16327,7 @@ void BlenderImporter::BuildDefaultMaterial(Blender::ConversionData &conv_data) {
 
             if (index == static_cast<unsigned int>(-1)) {
                 std::shared_ptr<Material> p(new Material());
-                const size_t len = ::strlen(AI_DEFAULT_MATERIAL_NAME);
+                const size_t len = sizeof(AI_DEFAULT_MATERIAL_NAME) - 1;
                 ai_assert(len < sizeof(p->id.name) - 2);
                 memcpy(p->id.name + 2, AI_DEFAULT_MATERIAL_NAME, len);
 
@@ -16510,7 +16529,7 @@ static void BlendBuildReferencedMaterials(ConversionData &conv) {
         }
         rapidjson::Document body = BlendBuildMaterialSidecarJson(*mat, flat, conv, inventory, graph);
         rapidjson::Value e(rapidjson::kObjectType);
-        BlendJsonAddString(e, a, "name", mat->id.name + 2);
+        BlendJsonAddStringN(e, a, "name", mat->id.name + 2, MaxNameLen - 2);
         BlendJsonAddBool(e, a, "useNodes", mat->nodetree != nullptr);
         BlendJsonAddCopied(e, a, "sidecar", body);
         arr.PushBack(e, a);
@@ -16540,7 +16559,8 @@ void BlenderImporter::BuildMaterials(ConversionData &conv_data) {
         conv_data.materials->push_back(mout);
 
         // set material name
-        aiString name = aiString(mat->id.name + 2); // skip over the name prefix 'MA'
+        aiString name;
+        name.Set(mat->id.name + 2, MaxNameLen - 2); // skip over the name prefix 'MA'
         mout->AddProperty(&name, AI_MATKEY_NAME);
 
         // MA_BL_CULL_BACKFACE (1 << 2) authored in Material::blend_flag: culling on = single sided.
@@ -16551,7 +16571,7 @@ void BlenderImporter::BuildMaterials(ConversionData &conv_data) {
 
         // Assimp DefaultMaterial policy (ScenePreprocessor): name + diffuse 0.6 only.
         // Do not invent $mat.blend.* / Ka / Ks / procedural $tex.file for this placeholder.
-        if (std::strcmp(mat->id.name + 2, AI_DEFAULT_MATERIAL_NAME) == 0) {
+        if (BlendCStrEq(mat->id.name + 2, AI_DEFAULT_MATERIAL_NAME, MaxNameLen - 2)) {
             aiColor3D clr(0.6f, 0.6f, 0.6f);
             mout->AddProperty(&clr, 1, AI_MATKEY_COLOR_DIFFUSE);
             conv_data.materialSidecarJson.emplace_back();
@@ -16672,7 +16692,7 @@ void BlenderImporter::BuildMaterials(ConversionData &conv_data) {
                 const aiString alphaMode(gltfMode);
                 mout->AddProperty(&alphaMode, AI_MATKEY_GLTF_ALPHAMODE);
             }
-            if (gltfMode != nullptr && std::strcmp(gltfMode, "MASK") == 0 && mat->hasAlphaThreshold) {
+            if (gltfMode != nullptr && BlendCStrEq(gltfMode, "MASK") && mat->hasAlphaThreshold) {
                 mout->AddProperty(&mat->alpha_threshold, 1, AI_MATKEY_GLTF_ALPHACUTOFF);
             }
         }
@@ -16704,7 +16724,7 @@ void BlenderImporter::BuildMaterials(ConversionData &conv_data) {
             rapidjson::Document vj = BlendJsonNewObject();
             auto &va = vj.GetAllocator();
             BlendJsonAddUint(vj, va, "materialIndex", mi);
-            BlendJsonAddString(vj, va, "name", mat->id.name + 2);
+            BlendJsonAddStringN(vj, va, "name", mat->id.name + 2, MaxNameLen - 2);
             BlendJsonAddString(vj, va, "source", "Principled Volume");
             if (flat.hasVolumeDensity) {
                 BlendJsonAddDouble(vj, va, "density", flat.volumeDensity);
@@ -16961,7 +16981,7 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
 
         // all sub-meshes created from this mesh are named equally. this allows
         // curious users to recover the original adjacency.
-        out->mName = aiString(mesh->id.name + 2);
+        out->mName.Set(mesh->id.name + 2, MaxNameLen - 2);
         // skip over the name prefix 'ME'
 
         // Effective material: Object.matbits/colbits select OBJECT vs DATA slot.
@@ -17603,10 +17623,10 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
                         (slot >= 0) ? BlendEffectiveSlotMaterial(obj, mesh, slot, &linkLabel) : nullptr;
                 rapidjson::Value mats(rapidjson::kObjectType);
                 if (obj != nullptr && obj->id.name[0] != '\0') {
-                    BlendJsonAddString(mats, a, "objectName", obj->id.name + 2);
+                    BlendJsonAddStringN(mats, a, "objectName", obj->id.name + 2, MaxNameLen - 2);
                 }
                 if (mesh->id.name[0] != '\0') {
-                    BlendJsonAddString(mats, a, "meshDataName", mesh->id.name + 2);
+                    BlendJsonAddStringN(mats, a, "meshDataName", mesh->id.name + 2, MaxNameLen - 2);
                 }
                 if (linkLabel != nullptr) {
                     BlendJsonAddString(mats, a, "matSlotLink", linkLabel);
@@ -17615,7 +17635,7 @@ void BlenderImporter::ConvertMesh(const Scene & /*in*/, const Object *obj, const
                     BlendJsonAddInt(mats, a, "slot", slot);
                 }
                 if (smat && smat->id.name[0] != '\0') {
-                    BlendJsonAddString(mats, a, "mat", smat->id.name + 2);
+                    BlendJsonAddStringN(mats, a, "mat", smat->id.name + 2, MaxNameLen - 2);
                 }
                 auto faceIt = per_mat.find(slot);
                 if (faceIt != per_mat.end()) {
@@ -17713,7 +17733,7 @@ static void BlendEmitCameraFilmNodeMetadata(aiNode *node, const Assimp::Blender:
 // ------------------------------------------------------------------------------------------------
 aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj, const Camera *cam, ConversionData &conv_data) {
     std::unique_ptr<aiCamera> out(new aiCamera());
-    out->mName = obj->id.name + 2;
+    out->mName.Set(obj->id.name + 2, MaxNameLen - 2);
     out->mPosition = aiVector3D(0.f, 0.f, 0.f);
     out->mUp = aiVector3D(0.f, 1.f, 0.f);
     out->mLookAt = aiVector3D(0.f, 0.f, -1.f);
@@ -17792,7 +17812,7 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
         if (cam->gpu_dof.focus_distance > 0.f || cam->gpu_dof.fstop > 0.f || cam->gpu_dof.num_blades > 0) {
             if (dofSource == nullptr) {
                 dofSource = "Camera.gpu_dof";
-            } else if (std::strcmp(dofSource, "Camera.dof_ob") == 0) {
+            } else if (BlendCStrEq(dofSource, "Camera.dof_ob")) {
                 // keep dof_ob as primary source; gpu_dof supplies numeric params
             }
             if (!hasFocusDistance && cam->gpu_dof.focus_distance > 0.f) {
@@ -17909,7 +17929,7 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
 // ------------------------------------------------------------------------------------------------
 aiLight *BlenderImporter::ConvertLight(const Scene & /*in*/, const Object *obj, const Lamp *lamp, ConversionData &conv_data) {
     std::unique_ptr<aiLight> out(new aiLight());
-    out->mName = obj->id.name + 2;
+    out->mName.Set(obj->id.name + 2, MaxNameLen - 2);
     BlendFillTypedAiLight(out.get(), lamp, conv_data.db);
 
     if (lamp->nodetree) {
@@ -18420,7 +18440,7 @@ void BlenderImporter::ExpandDupliInstance(const Scene &in, const Object *obj,
         if (collection != nullptr) {
             collection = nullptr;
             for (const auto &c : linked->collections) {
-                if (c && std::strcmp(BlendIdBody(c->id.name), dupName) == 0) {
+                if (c && BlendCStrEq(BlendIdBody(c->id.name), dupName, MaxNameLen - 2)) {
                     collection = c.get();
                     break;
                 }
@@ -18428,7 +18448,7 @@ void BlenderImporter::ExpandDupliInstance(const Scene &in, const Object *obj,
         } else {
             group = nullptr;
             for (const auto &g : linked->groups) {
-                if (g && std::strcmp(BlendIdBody(g->id.name), dupName) == 0) {
+                if (g && BlendCStrEq(BlendIdBody(g->id.name), dupName, MaxNameLen - 2)) {
                     group = g.get();
                     break;
                 }
@@ -18565,7 +18585,7 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
         ++it;
     }
 
-    std::unique_ptr<aiNode> node(new aiNode(obj->id.name + 2)); // skip over the name prefix 'OB'
+    std::unique_ptr<aiNode> node(new aiNode(BlendBoundedString(obj->id.name + 2, MaxNameLen - 2))); // skip over the name prefix 'OB'
     if (obj->adt) {
         conv_data.trs_anim_objects.push_back(obj);
     }

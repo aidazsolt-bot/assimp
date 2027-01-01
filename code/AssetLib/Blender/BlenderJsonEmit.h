@@ -44,6 +44,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 #pragma once
 
+#include "BlenderDNA.h"
+
 #include <rapidjson/document.h>
 #include <rapidjson/stringbuffer.h>
 #include <rapidjson/writer.h>
@@ -70,13 +72,40 @@ inline void BlendJsonAddString(rapidjson::Value &obj, rapidjson::Document::Alloc
     }
     rapidjson::Value k(key, a);
     rapidjson::Value vv;
-    vv.SetString(val, static_cast<rapidjson::SizeType>(std::strlen(val)), a);
+    vv.SetString(val, static_cast<rapidjson::SizeType>(BlendStrnlen(val, kBlendDnaCStringMax)), a);
     obj.AddMember(k, vv, a);
+}
+
+inline void BlendJsonAddStringN(rapidjson::Value &obj, rapidjson::Document::AllocatorType &a,
+        const char *key, const char *val, size_t maxLen) {
+    if (key == nullptr || val == nullptr || maxLen == 0) {
+        return;
+    }
+    const size_t n = BlendStrnlen(val, maxLen);
+    if (n == maxLen) {
+        return;
+    }
+    rapidjson::Value k(key, a);
+    rapidjson::Value vv;
+    vv.SetString(val, static_cast<rapidjson::SizeType>(n), a);
+    obj.AddMember(k, vv, a);
+}
+
+template <size_t M>
+inline void BlendJsonAddString(rapidjson::Value &obj, rapidjson::Document::AllocatorType &a,
+        const char *key, const char (&val)[M]) {
+    BlendJsonAddStringN(obj, a, key, val, M);
 }
 
 inline void BlendJsonAddString(rapidjson::Value &obj, rapidjson::Document::AllocatorType &a,
         const char *key, const std::string &val) {
-    BlendJsonAddString(obj, a, key, val.c_str());
+    if (key == nullptr) {
+        return;
+    }
+    rapidjson::Value k(key, a);
+    rapidjson::Value vv;
+    vv.SetString(val.c_str(), static_cast<rapidjson::SizeType>(val.size()), a);
+    obj.AddMember(k, vv, a);
 }
 
 inline void BlendJsonAddBool(rapidjson::Value &obj, rapidjson::Document::AllocatorType &a,
@@ -211,13 +240,18 @@ inline void BlendJsonPushString(rapidjson::Value &arr, rapidjson::Document::Allo
         return;
     }
     rapidjson::Value sv;
-    sv.SetString(s, static_cast<rapidjson::SizeType>(std::strlen(s)), a);
+    sv.SetString(s, static_cast<rapidjson::SizeType>(BlendStrnlen(s, kBlendDnaCStringMax)), a);
     arr.PushBack(sv, a);
 }
 
 inline void BlendJsonPushString(rapidjson::Value &arr, rapidjson::Document::AllocatorType &a,
         const std::string &s) {
-    BlendJsonPushString(arr, a, s.c_str());
+    if (!arr.IsArray()) {
+        return;
+    }
+    rapidjson::Value sv;
+    sv.SetString(s.c_str(), static_cast<rapidjson::SizeType>(s.size()), a);
+    arr.PushBack(sv, a);
 }
 
 /** Copy @p src under @p key when it has content. Values stay RapidJSON (no string roundtrip). */
