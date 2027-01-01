@@ -351,7 +351,10 @@ enum FieldFlags {
 /** Represents a single member of a data structure in a BLEND file */
 // -------------------------------------------------------------------------------
 struct Field {
+    /** Bare member identifier used for lookup, e.g. `next`, `name`. */
     std::string name;
+    /** Full DNA declaration from the file NAME table, e.g. `*next`, `name[66]`. */
+    std::string dna_name;
     std::string type;
 
     size_t size;
@@ -360,6 +363,9 @@ struct Field {
     /** Size of each array dimension. For flat arrays,
      *  the second dimension is set to 1. */
     size_t array_sizes[2];
+
+    /** Number of pointer stars in #dna_name. Function pointers count as 1. */
+    unsigned int pointer_depth;
 
     /** Any of the #FieldFlags enumerated values */
     unsigned int flags;
@@ -409,7 +415,8 @@ public:
     size_t size;
 
     // --------------------------------------------------------
-    /** Access a field of the structure by its canonical name. The pointer version
+    /** Access a field of the structure by its identifier (`next`, `name`). Pointer stars
+     *  and array brackets live on Field, not in the lookup key. The pointer version
      *  returns nullptr on failure while the reference version raises an import error. */
     inline const Field &operator[](const std::string &ss) const;
     inline const Field *Get(const std::string &ss) const;

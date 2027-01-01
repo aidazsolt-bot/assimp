@@ -14646,7 +14646,7 @@ static void BlendBuildDnaDump(ConversionData &conv, const Scene &scene) {
         try {
             if (code == "OB") {
                 v = dumper.DumpIdBlock(b, &kObjFields, a);
-                const std::string dataCode = dumper.IdCodeOfPointerField(b, "*data");
+                const std::string dataCode = dumper.IdCodeOfPointerField(b, "data");
                 if (v.IsObject() && !dataCode.empty()) {
                     v.AddMember("dataType", rapidjson::Value(dataCode.c_str(), a), a);
                 }

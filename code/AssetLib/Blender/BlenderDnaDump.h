@@ -104,7 +104,7 @@ public:
 
     /**
      * ID code ("ME", "MB", "CU", ...) of the ID block that the pointer field @p fieldName (e.g.
-     * "*data") of the ID block @p b points to; empty when null/unresolved/not an ID. The reader
+     * "data") of the ID block @p b points to; empty when null/unresolved/not an ID. The reader
      * position is preserved.
      */
     std::string IdCodeOfPointerField(const FileBlockHead &b, const char *fieldName) {
@@ -235,10 +235,7 @@ private:
         if (s.name == "PTCacheMem") {
             const Field *dt = s.Get("data_types");
             const Field *tp = s.Get("totpoint");
-            const Field *df = s.Get("*data");
-            if (df == nullptr) {
-                df = s.Get("**data");
-            }
+            const Field *df = s.Get("data");
             if (dt == nullptr || tp == nullptr || df == nullptr) {
                 return;
             }
@@ -280,10 +277,7 @@ private:
         } else if (s.name == "PTCacheExtra") {
             const Field *ty = s.Get("type");
             const Field *td = s.Get("totdata");
-            const Field *df = s.Get("*data");
-            if (df == nullptr) {
-                df = s.Get("**data");
-            }
+            const Field *df = s.Get("data");
             if (ty == nullptr || td == nullptr || df == nullptr) {
                 return;
             }
@@ -590,13 +584,13 @@ private:
                 }
             }
             arr.PushBack(e, a);
-            const Field *nf = es.Get("*next");
+            const Field *nf = es.Get("next");
             size_t nextBase = blk->start + off;
             if (nf == nullptr) {
                 const Field *header = es.Get("modifier");
                 const Structure *headerType = header != nullptr ? RealStruct(*header) : nullptr;
                 if (headerType != nullptr && headerType->name == "ModifierData") {
-                    nf = headerType->Get("*next");
+                    nf = headerType->Get("next");
                     nextBase += header->offset;
                 }
             }
@@ -796,7 +790,7 @@ private:
             return;
         }
         if (type != 0 && type != 5 && type != 7 && type != 9) return;
-        const Field *pointerField = dataStruct->Get("*pointer");
+        const Field *pointerField = dataStruct->Get("pointer");
         if (pointerField == nullptr) return;
         const uint64_t ptr = ReadPtr(pos + dataField->offset + pointerField->offset);
         if (ptr == 0) return;
@@ -905,15 +899,11 @@ private:
                 mTruncated = true;
                 break;
             }
-            std::string cname = f.name;
-            size_t stars = 0;
-            while (stars < cname.size() && cname[stars] == '*') {
-                ++stars;
-            }
-            if (cname.empty() || cname[0] == '(') {
+            if (f.name.empty() || (!f.dna_name.empty() && f.dna_name[0] == '(')) {
                 continue;
             }
-            cname = cname.substr(stars);
+            const std::string cname = f.name;
+            const size_t stars = f.pointer_depth;
             if (only != nullptr && !only->count(cname)) {
                 continue;
             }

@@ -140,8 +140,25 @@ TEST_F(BlenderIntermediateTest, ParticleDnaArraysAreNotLimitedAndBoidPointersAre
         return structure;
     };
     auto addField = [](Structure &s, const char *name, const char *type, size_t offset, size_t size, unsigned flags) {
-        Field f{ name, type, size, offset, { 1, 1 }, flags };
-        s.indices[name] = s.fields.size();
+        Field f;
+        f.dna_name = name;
+        f.type = type;
+        f.size = size;
+        f.offset = offset;
+        f.array_sizes[0] = f.array_sizes[1] = 1;
+        f.pointer_depth = 0;
+        for (char c : f.dna_name) {
+            if (c == '*') {
+                ++f.pointer_depth;
+            }
+        }
+        f.flags = flags;
+        size_t i = 0;
+        while (i < f.dna_name.size() && f.dna_name[i] == '*') {
+            ++i;
+        }
+        f.name = f.dna_name.substr(i);
+        s.indices[f.name] = s.fields.size();
         s.fields.push_back(f);
     };
     Structure &system = addStructure("ParticleSystem", 8);
@@ -255,8 +272,25 @@ TEST_F(BlenderIntermediateTest, IdPropertyPayloadsRetainStoredStringAndDoubleArr
         return structure;
     };
     auto addField = [](Structure &s, const char *name, const char *type, size_t offset, size_t size, unsigned flags) {
-        Field f{ name, type, size, offset, { 1, 1 }, flags };
-        s.indices[name] = s.fields.size();
+        Field f;
+        f.dna_name = name;
+        f.type = type;
+        f.size = size;
+        f.offset = offset;
+        f.array_sizes[0] = f.array_sizes[1] = 1;
+        f.pointer_depth = 0;
+        for (char c : f.dna_name) {
+            if (c == '*') {
+                ++f.pointer_depth;
+            }
+        }
+        f.flags = flags;
+        size_t i = 0;
+        while (i < f.dna_name.size() && f.dna_name[i] == '*') {
+            ++i;
+        }
+        f.name = f.dna_name.substr(i);
+        s.indices[f.name] = s.fields.size();
         s.fields.push_back(f);
     };
     Structure &settings = addStructure("NodesModifierSettings", 8);
