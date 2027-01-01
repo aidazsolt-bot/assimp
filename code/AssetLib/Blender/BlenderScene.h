@@ -48,6 +48,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BlenderDNA.h"
 
 #include <cstring>
+#include <set>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -145,7 +146,10 @@ struct ID final : ElemBase {
 // -------------------------------------------------------------------------------
 struct ListBase final : ElemBase {
     std::shared_ptr<ElemBase> first;
-    std::weak_ptr<ElemBase> last;
+    ElemBase *last;
+
+    ListBase() :
+            last(nullptr) {}
 };
 
 // -------------------------------------------------------------------------------
@@ -172,8 +176,13 @@ struct ImagePackedFile final : ElemBase {
 
 // -------------------------------------------------------------------------------
 struct GroupObject final : ElemBase {
-    std::shared_ptr<GroupObject> prev, next FAIL;
-    std::shared_ptr<Object> ob;
+    GroupObject *prev FAIL;
+    std::shared_ptr<GroupObject> next FAIL;
+    Object *ob;
+
+    GroupObject() :
+            prev(nullptr),
+            ob(nullptr) {}
 };
 
 // -------------------------------------------------------------------------------
@@ -204,7 +213,7 @@ struct CollectionLightLinking final : ElemBase {
 struct CollectionObject final : ElemBase {
     // CollectionObject* prev;
     std::shared_ptr<CollectionObject> next;
-    Object *ob;
+    Object *ob = nullptr;
     CollectionLightLinking light_linking;
     int sort_index = -1;
     int parented_sort_index = -1;
@@ -213,8 +222,9 @@ struct CollectionObject final : ElemBase {
 
 // -------------------------------------------------------------------------------
 struct CollectionChild final : ElemBase {
-    std::shared_ptr<CollectionChild> next, prev;
-    std::shared_ptr<Collection> collection;
+    std::shared_ptr<CollectionChild> next;
+    CollectionChild *prev = nullptr;
+    Collection *collection = nullptr;
     CollectionLightLinking light_linking;
     int sort_index = -1;
     BlendFieldSet present;
@@ -1189,7 +1199,10 @@ struct Library final : ElemBase {
 
     char name[MaxNameLen] WARN;
     char filename[MaxNameLen] WARN;
-    std::shared_ptr<Library> parent WARN;
+    Library *parent WARN;
+
+    Library() :
+            parent(nullptr) {}
 };
 
 // -------------------------------------------------------------------------------
@@ -1370,7 +1383,7 @@ struct DynamicPaintCanvasSettings final : ElemBase {
 
 struct CameraDOFSettings final : ElemBase {
     enum Flag { Flag_Enabled = (1 << 0) };
-    std::shared_ptr<Object> focus_object WARN;
+    Object *focus_object = nullptr;
     char focus_subtarget[64] = {};
     float focus_distance = 0.f;
     float aperture_fstop = 0.f;
@@ -1545,10 +1558,17 @@ struct ModifierData final : ElemBase {
     };
 
     std::shared_ptr<ElemBase> next WARN;
-    std::weak_ptr<ElemBase> prev WARN;
+    ElemBase *prev WARN;
 
     int type, mode;
     char name[32];
+
+    ModifierData() :
+            prev(nullptr),
+            type(0),
+            mode(0) {
+        memset(name, 0, sizeof name);
+    }
 };
 
 // ------------------------------------------------------------------------------------------------
@@ -1562,13 +1582,14 @@ struct GenericModifierData final : SharedModifierData {};
 
 /** DNA ArmatureModifierData - armature Object* for skinning bind. */
 struct ArmatureModifierData final : SharedModifierData {
-    std::weak_ptr<Object> object;
+    Object *object;
     char defgrp_name[64];
     /** DNA ArmatureModifierData.deformflag (eArmature_DeformFlag). Omit when unread. */
     short deformflag = 0;
     bool hasDeformflag = false;
 
-    ArmatureModifierData() {
+    ArmatureModifierData() :
+            object(nullptr) {
         memset(defgrp_name, 0, sizeof defgrp_name);
     }
 };
@@ -1931,13 +1952,15 @@ struct CurveModifierData final : SharedModifierData {
         Axis_NegZ = 6
     };
 
-    std::weak_ptr<Object> object;
+    Object *object;
     char name[64]; // vertex group
     short defaxis;
     short flag;
 
     CurveModifierData() :
-            defaxis(Axis_PosX), flag(0) {
+            object(nullptr),
+            defaxis(Axis_PosX),
+            flag(0) {
         name[0] = '\0';
     }
 };
@@ -2638,10 +2661,11 @@ struct ChildParticle final : ElemBase {
 /** DNA bDeformGroup - vertex group name (Object.defbase / Mesh.vertex_group_names). */
 struct bDeformGroup final : ElemBase {
     std::shared_ptr<ElemBase> next WARN;
-    std::weak_ptr<ElemBase> prev WARN;
+    ElemBase *prev WARN;
     char name[64] WARN;
 
-    bDeformGroup() {
+    bDeformGroup() :
+            prev(nullptr) {
         name[0] = '\0';
     }
 };
@@ -2649,7 +2673,7 @@ struct bDeformGroup final : ElemBase {
 /** DNA ParticleDupliWeight (ParticleSettings.dupliweights / instance_weights). */
 struct ParticleDupliWeight final : ElemBase {
     std::shared_ptr<ElemBase> next WARN;
-    Object *ob WARN;
+    Object *ob = nullptr;
     short count WARN;
     short flag WARN;
     short index WARN;
@@ -3463,8 +3487,14 @@ struct MirrorModifierData final : SharedModifierData {
     int use_correct_order_on_merge = 0;
     float uv_offset[2] = { 0.f, 0.f };
     float uv_offset_copy[2] = { 0.f, 0.f };
-    std::weak_ptr<Object> mirror_ob;
+    Object *mirror_ob;
     BlendFieldSet present;
+
+    MirrorModifierData() :
+            axis(0),
+            flag(0),
+            tolerance(0.f),
+            mirror_ob(nullptr) {}
 };
 
 // -------------------------------------------------------------------------------
@@ -3527,9 +3557,9 @@ struct Object final : ElemBase {
     char parsubstr[32] WARN{};
 
     Object *parent WARN;
-    std::shared_ptr<Object> track WARN;
+    Object *track WARN;
 
-    std::shared_ptr<Object> proxy, proxy_from, proxy_group WARN;
+    Object *proxy, *proxy_from, *proxy_group WARN;
     std::shared_ptr<Group> dup_group WARN;
     /** Blender 2.8+ DNA name; Group instances used *dup_group. */
     std::shared_ptr<Collection> instance_collection WARN;
@@ -3601,6 +3631,10 @@ struct Object final : ElemBase {
             rotmode(1), // ROT_MODE_EUL / XYZ
             has_world_matrix(false),
             parent(nullptr),
+            track(nullptr),
+            proxy(nullptr),
+            proxy_from(nullptr),
+            proxy_group(nullptr),
             empty_drawtype(0),
             empty_drawsize(0.f),
             totcol(0),
@@ -4074,11 +4108,11 @@ struct Brush final : ElemBase {
 /** DNA Sculpt (ToolSettings.sculpt) - gravity Presence; see DNA_scene_types.h. */
 struct Sculpt final : ElemBase {
     float gravity_factor WARN;
-    std::shared_ptr<Object> gravity_object WARN;
+    Object *gravity_object WARN;
     bool hasGravityFactor WARN;
 
     Sculpt() :
-            gravity_factor(0.f), hasGravityFactor(false) {}
+            gravity_factor(0.f), gravity_object(nullptr), hasGravityFactor(false) {}
 };
 
 /** DNA ToolSettings - sculpt pointer. */
@@ -4343,7 +4377,7 @@ struct MTex final : ElemBase {
     MapType mapto;
 
     BlendType blendtype;
-    std::shared_ptr<Object> object;
+    Object *object = nullptr;
     std::shared_ptr<Tex> tex;
     char uvname[32];
 
@@ -4652,12 +4686,13 @@ struct Key final : ElemBase {
 /** DNA Bone - rest pose bone in an Armature. */
 struct Bone final : ElemBase {
     std::shared_ptr<ElemBase> next WARN;
-    std::weak_ptr<Bone> parent WARN;
+    Bone *parent WARN;
     ListBase childbase; // Bone
     char name[64];
     float arm_mat[4][4];
 
-    Bone() {
+    Bone() :
+            parent(nullptr) {
         memset(name, 0, sizeof name);
         for (unsigned i = 0; i < 4; ++i) {
             for (unsigned j = 0; j < 4; ++j) {
@@ -4769,6 +4804,25 @@ struct AnimData final : ElemBase {
             act_extendmode(0),
             act_influence(0.f),
             slot_handle(0) {}
+};
+
+/** Next pointer of a DNA linked-list node, or null if the type is not a list node. */
+std::shared_ptr<ElemBase> BlendDnaListNext(const ElemBase &e);
+
+/** ModifierData header for both the plain ModifierData hull and SharedModifierData wrappers. */
+const ModifierData *BlendModifierHeader(const ElemBase &e);
+
+/** Sever cyclic DNA next pointers held by the file cache (fuzzed shared_ptr cycles). */
+void BlendBreakCachedListCycles(FileDatabase &db);
+
+/** True on first visit; false if this pointer was already seen (cycle). */
+struct BlendPtrVisit {
+    bool enter(const void *p) {
+        return p != nullptr && seen.insert(p).second;
+    }
+
+private:
+    std::set<const void *> seen;
 };
 
 } // namespace Assimp::Blender

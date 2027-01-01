@@ -47,6 +47,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define INCLUDED_AI_BLEND_DNA_INL
 
 #include <assimp/TinyFormatter.h>
+#include <algorithm>
 #include <memory>
 
 namespace Assimp {
@@ -231,19 +232,17 @@ bool Structure::ReadFieldPtr(TOUT<T> &out, const char *name, const FileDatabase 
     } catch (const Error &e) {
         _defaultInitializer<error_policy>()(out, e.what());
         out.reset();
-        if (!non_recursive) {
-            db.reader->SetCurrentPos(old);
-        }
+        db.reader->SetCurrentPos(old);
 #ifndef ASSIMP_BUILD_BLENDER_NO_STATS
         ++db.stats().fields_read;
 #endif
         return false;
     }
 
-    if (!non_recursive) {
-        // and recover the previous stream position
-        db.reader->SetCurrentPos(old);
-    }
+    // Always restore the caller's stream position. Base conversion used to
+    // rely on a leftover cursor after a non-recursive *next* read; it now
+    // looks the next Base up in the cache.
+    db.reader->SetCurrentPos(old);
 
 #ifndef ASSIMP_BUILD_BLENDER_NO_STATS
     ++db.stats().fields_read;
@@ -456,7 +455,11 @@ bool Structure::ReadFieldPtrVector(vector<TOUT<T>> &out, const char *name, const
             // FIXME: basically, this could cause problems with 64 bit pointers on 32 bit systems.
             // I really ought to improve StreamReader to work with 64 bit indices exclusively.
 
-            for (size_t i = 0; i < block->num; ++i) {
+            size_t n = block->num;
+            if (s.size != 0) {
+                n = std::min(n, block->size / s.size);
+            }
+            for (size_t i = 0; i < n; ++i) {
                 TOUT<T> p(new T);
                 s.Convert(*p, db);
                 out.push_back(p);
@@ -543,6 +546,9 @@ bool Structure::ResolvePointer(TOUT<T> &out, const Pointer &ptrval, const FileDa
     // I really ought to improve StreamReader to work with 64 bit indices exclusively.
 
     // continue conversion after allocating the required storage
+    if (!linkedIdStub && ss.size == 0) {
+        throw Error("BlendDNA: structure `", ss.name, "` has size 0");
+    }
     size_t num = linkedIdStub ? 1 : (block->size / ss.size);
     T *o = _allocate(out, num);
 
@@ -558,12 +564,14 @@ bool Structure::ResolvePointer(TOUT<T> &out, const Pointer &ptrval, const FileDa
             for (size_t i = 0; i < num; ++i, ++o) {
                 BlendFillIdFromStubForType(static_cast<ElemBase *>(o), s.name.c_str(), db);
                 BlendElemBindConvertedHull(static_cast<ElemBase &>(*o), s.name.c_str(), "ID");
+                BlendConvertUnconvertedListNext(s, static_cast<ElemBase &>(*o), db);
             }
         } else {
             for (size_t i = 0; i < num; ++i, ++o) {
                 s.Convert(*o, db);
                 // Typed pointees: converted hull matches file SDNA (ss == s).
                 BlendElemBindConvertedHull(static_cast<ElemBase &>(*o), s.name.c_str(), s.name.c_str());
+                BlendConvertUnconvertedListNext(s, static_cast<ElemBase &>(*o), db);
             }
         }
 
@@ -737,6 +745,7 @@ bool Structure::ResolvePointer<std::shared_ptr, ElemBase>(std::shared_ptr<ElemBa
                                  s.name != "GenericModifierData";
         BlendElemBindConvertedHull(*out, s.name.c_str(),
                 usedGeneric ? "GenericModifierData" : s.name.c_str());
+        BlendConvertUnconvertedListNext(s, *out, db);
     }
 
 #ifndef ASSIMP_BUILD_BLENDER_NO_STATS

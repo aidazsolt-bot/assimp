@@ -170,6 +170,7 @@ struct ConversionData {
     };
 
     ObjectSet objects;
+    std::set<const Object *> converted_objects;
 
     TempArray<std::vector, aiMesh> meshes;
     TempArray<std::vector, aiCamera> cameras;

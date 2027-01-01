@@ -472,7 +472,8 @@ bool BlendFileNeedsPrincipledClearcoatScale(const Assimp::Blender::FileDatabase 
 
 bool BlendNodeHasCoatIorInput(const Assimp::Blender::bNode &n) {
     using namespace Assimp::Blender;
-    for (std::shared_ptr<ElemBase> cur = n.inputs.first; cur;) {
+    BlendPtrVisit blendVisit1;
+    for (std::shared_ptr<ElemBase> cur = n.inputs.first; cur && blendVisit1.enter(cur.get());) {
         const bNodeSocket *sock = BlendCastSocket(cur.get());
         if (sock == nullptr) {
             break;
@@ -1185,7 +1186,8 @@ void BlendCollectObjectDrivers(const Assimp::Blender::Object *obj, Assimp::Blend
         return;
     }
     const char *objName = (obj->id.name[0] != '\0') ? (obj->id.name + 2) : "";
-    for (std::shared_ptr<ElemBase> cur = obj->adt->drivers.first; cur;) {
+    BlendPtrVisit blendVisit2;
+    for (std::shared_ptr<ElemBase> cur = obj->adt->drivers.first; cur && blendVisit2.enter(cur.get());) {
         const FCurve *fc = BlendCastFCurve(cur.get());
         if (fc == nullptr) {
             break;
@@ -1211,7 +1213,8 @@ void BlendCollectObjectDrivers(const Assimp::Blender::Object *obj, Assimp::Blend
         if (drv.expression[0] != '\0') {
             ch.expression.assign(drv.expression);
         }
-        for (std::shared_ptr<ElemBase> vcur = drv.variables.first; vcur;) {
+        BlendPtrVisit blendVisit3;
+        for (std::shared_ptr<ElemBase> vcur = drv.variables.first; vcur && blendVisit3.enter(vcur.get());) {
             const DriverVar *dv = BlendCastDriverVar(vcur.get());
             if (dv == nullptr) {
                 break;
@@ -1379,7 +1382,8 @@ void BlendEmitBoneNodeTree(aiNode *parentNode, const Assimp::Blender::Bone *bone
     BlendCopyMat4ToAi(node->mTransformation, restLocal);
 
     std::vector<aiNode *> childNodes;
-    for (std::shared_ptr<ElemBase> cur = bone->childbase.first; cur;) {
+    BlendPtrVisit blendVisit4;
+    for (std::shared_ptr<ElemBase> cur = bone->childbase.first; cur && blendVisit4.enter(cur.get());) {
         const Bone *child = BlendCastBone(cur.get());
         if (child == nullptr) {
             break;
@@ -1408,7 +1412,8 @@ void BlendAttachArmatureBones(aiNode *armNode, const Assimp::Blender::Object &ob
         return;
     }
     const bArmature *arm = static_cast<const bArmature *>(obj.data.get());
-    for (std::shared_ptr<ElemBase> cur = arm->bonebase.first; cur;) {
+    BlendPtrVisit blendVisit5;
+    for (std::shared_ptr<ElemBase> cur = arm->bonebase.first; cur && blendVisit5.enter(cur.get());) {
         const Bone *bone = BlendCastBone(cur.get());
         if (bone == nullptr) {
             break;
@@ -1427,7 +1432,8 @@ const Assimp::Blender::PackedFile *BlendImageGetPacked(const Assimp::Blender::Im
     if (img->packedfile) {
         return img->packedfile.get();
     }
-    for (std::shared_ptr<ElemBase> cur = img->packedfiles.first; cur;) {
+    BlendPtrVisit blendVisit6;
+    for (std::shared_ptr<ElemBase> cur = img->packedfiles.first; cur && blendVisit6.enter(cur.get());) {
         const ImagePackedFile *ipf = nullptr;
         if (cur->dna_type == nullptr || BlendElemConvertedHullIs(*(cur), "ImagePackedFile")) {
             ipf = static_cast<const ImagePackedFile *>(cur.get());
@@ -1474,7 +1480,8 @@ const char *BlendImageDisplayPath(const Assimp::Blender::Image *img) {
     if (img->name[0] != '\0') {
         return img->name;
     }
-    for (std::shared_ptr<ElemBase> cur = img->packedfiles.first; cur;) {
+    BlendPtrVisit blendVisit7;
+    for (std::shared_ptr<ElemBase> cur = img->packedfiles.first; cur && blendVisit7.enter(cur.get());) {
         const ImagePackedFile *ipf = nullptr;
         if (cur->dna_type == nullptr || BlendElemConvertedHullIs(*(cur), "ImagePackedFile")) {
             ipf = static_cast<const ImagePackedFile *>(cur.get());
@@ -1701,7 +1708,8 @@ struct BlendNodeGraph {
             if (frame.host == nullptr || frame.instance == nullptr) {
                 return nullptr;
             }
-            for (std::shared_ptr<ElemBase> cur = frame.instance->inputs.first; cur;) {
+            BlendPtrVisit blendVisit8;
+            for (std::shared_ptr<ElemBase> cur = frame.instance->inputs.first; cur && blendVisit8.enter(cur.get());) {
                 const bNodeSocket *is = BlendCastSocket(cur.get());
                 if (is == nullptr) {
                     break;
@@ -1744,7 +1752,8 @@ struct BlendNodeGraph {
                 if (gn == nullptr || !BlendNodeIsGroupOutput(*gn)) {
                     continue;
                 }
-                for (std::shared_ptr<ElemBase> cur = gn->inputs.first; cur;) {
+                BlendPtrVisit blendVisit9;
+                for (std::shared_ptr<ElemBase> cur = gn->inputs.first; cur && blendVisit9.enter(cur.get());) {
                     const bNodeSocket *is = BlendCastSocket(cur.get());
                     if (is == nullptr) {
                         break;
@@ -1770,7 +1779,8 @@ struct BlendNodeGraph {
                 if (gn == nullptr || !BlendNodeIsGroupOutput(*gn)) {
                     continue;
                 }
-                for (std::shared_ptr<ElemBase> cur = gn->inputs.first; cur;) {
+                BlendPtrVisit blendVisit10;
+                for (std::shared_ptr<ElemBase> cur = gn->inputs.first; cur && blendVisit10.enter(cur.get());) {
                     const bNodeSocket *is = BlendCastSocket(cur.get());
                     if (is == nullptr) {
                         break;
@@ -1810,7 +1820,8 @@ struct BlendNodeGraph {
                 }
                 return std::strstr(sock.identifier, colorTag) != nullptr;
             };
-            for (std::shared_ptr<ElemBase> cur = n->inputs.first; cur;) {
+            BlendPtrVisit blendVisit11;
+            for (std::shared_ptr<ElemBase> cur = n->inputs.first; cur && blendVisit11.enter(cur.get());) {
                 const bNodeSocket *sock = BlendCastSocket(cur.get());
                 if (sock == nullptr) {
                     break;
@@ -1886,7 +1897,8 @@ struct BlendNodeGraph {
             const bNodeLink *link;
         };
         std::vector<Cand> cands;
-        for (std::shared_ptr<ElemBase> cur = n->inputs.first; cur;) {
+        BlendPtrVisit blendVisit12;
+        for (std::shared_ptr<ElemBase> cur = n->inputs.first; cur && blendVisit12.enter(cur.get());) {
             const bNodeSocket *sock = BlendCastSocket(cur.get());
             if (sock == nullptr) {
                 break;
@@ -1930,7 +1942,8 @@ struct BlendNodeGraph {
                 const bNodeLink *link;
             };
             std::vector<Cand> cands;
-            for (std::shared_ptr<ElemBase> cur = n->inputs.first; cur;) {
+            BlendPtrVisit blendVisit13;
+            for (std::shared_ptr<ElemBase> cur = n->inputs.first; cur && blendVisit13.enter(cur.get());) {
                 const bNodeSocket *sock = BlendCastSocket(cur.get());
                 if (sock == nullptr) {
                     break;
@@ -1957,7 +1970,8 @@ struct BlendNodeGraph {
             return false;
         }
         if (BlendNodeIsValue(*n)) {
-            for (std::shared_ptr<ElemBase> cur = n->outputs.first; cur;) {
+            BlendPtrVisit blendVisit14;
+            for (std::shared_ptr<ElemBase> cur = n->outputs.first; cur && blendVisit14.enter(cur.get());) {
                 const bNodeSocket *sock = BlendCastSocket(cur.get());
                 if (sock == nullptr) {
                     break;
@@ -1971,7 +1985,8 @@ struct BlendNodeGraph {
         }
         if (BlendNodeIsRGB(*n)) {
             float tmp[4]{};
-            for (std::shared_ptr<ElemBase> cur = n->outputs.first; cur;) {
+            BlendPtrVisit blendVisit15;
+            for (std::shared_ptr<ElemBase> cur = n->outputs.first; cur && blendVisit15.enter(cur.get());) {
                 const bNodeSocket *sock = BlendCastSocket(cur.get());
                 if (sock == nullptr) {
                     break;
@@ -1991,7 +2006,8 @@ struct BlendNodeGraph {
                 const bNodeLink *link;
             };
             std::vector<Cand> cands;
-            for (std::shared_ptr<ElemBase> cur = n->inputs.first; cur;) {
+            BlendPtrVisit blendVisit16;
+            for (std::shared_ptr<ElemBase> cur = n->inputs.first; cur && blendVisit16.enter(cur.get());) {
                 const bNodeSocket *sock = BlendCastSocket(cur.get());
                 if (sock == nullptr) {
                     break;
@@ -2027,7 +2043,8 @@ struct BlendNodeGraph {
         if (!BlendNodeIsPrincipled(n) && !BlendNodeIsGlass(n) && !BlendNodeIsGlossy(n) && !BlendNodeIsDiffuse(n)) {
             return score;
         }
-        for (std::shared_ptr<Assimp::Blender::ElemBase> cur = n.inputs.first; cur;) {
+        BlendPtrVisit blendVisit17;
+        for (std::shared_ptr<Assimp::Blender::ElemBase> cur = n.inputs.first; cur && blendVisit17.enter(cur.get());) {
             const Assimp::Blender::bNodeSocket *sock = BlendCastSocket(cur.get());
             if (sock == nullptr) {
                 break;
@@ -2083,7 +2100,8 @@ struct BlendNodeGraph {
                 *sawAdd = true;
             }
             const bNode *best = nullptr;
-            for (std::shared_ptr<ElemBase> cur = n->inputs.first; cur;) {
+            BlendPtrVisit blendVisit18;
+            for (std::shared_ptr<ElemBase> cur = n->inputs.first; cur && blendVisit18.enter(cur.get());) {
                 const bNodeSocket *sock = BlendCastSocket(cur.get());
                 if (sock == nullptr) {
                     break;
@@ -2123,7 +2141,8 @@ struct BlendNodeGraph {
         if (!BlendNodeIsMixShader(*n) && !BlendNodeIsAddShader(*n)) {
             return;
         }
-        for (std::shared_ptr<ElemBase> cur = n->inputs.first; cur;) {
+        BlendPtrVisit blendVisit19;
+        for (std::shared_ptr<ElemBase> cur = n->inputs.first; cur && blendVisit19.enter(cur.get());) {
             const bNodeSocket *sock = BlendCastSocket(cur.get());
             if (sock == nullptr) {
                 break;
@@ -2140,7 +2159,8 @@ struct BlendNodeGraph {
 BlendNodeGraph BlendBuildGraph(const Assimp::Blender::bNodeTree &tree) {
     using namespace Assimp::Blender;
     BlendNodeGraph g;
-    for (std::shared_ptr<ElemBase> cur = tree.nodes.first; cur;) {
+    BlendPtrVisit blendVisit20;
+    for (std::shared_ptr<ElemBase> cur = tree.nodes.first; cur && blendVisit20.enter(cur.get());) {
         const bNode *n = BlendCastNode(cur.get());
         if (n == nullptr) {
             break;
@@ -2148,7 +2168,8 @@ BlendNodeGraph BlendBuildGraph(const Assimp::Blender::bNodeTree &tree) {
         g.nodes.push_back(n);
         cur = n->next;
     }
-    for (std::shared_ptr<ElemBase> cur = tree.links.first; cur;) {
+    BlendPtrVisit blendVisit21;
+    for (std::shared_ptr<ElemBase> cur = tree.links.first; cur && blendVisit21.enter(cur.get());) {
         const bNodeLink *l = BlendCastLink(cur.get());
         if (l == nullptr) {
             break;
@@ -2225,7 +2246,8 @@ void BlendResolveTexImageUvName(const BlendNodeGraph &g, const Assimp::Blender::
         if (!graphHasNode(gg, texNode)) {
             return false;
         }
-        for (std::shared_ptr<ElemBase> cur = texNode.inputs.first; cur;) {
+        BlendPtrVisit blendVisit22;
+        for (std::shared_ptr<ElemBase> cur = texNode.inputs.first; cur && blendVisit22.enter(cur.get());) {
             const bNodeSocket *sock = BlendCastSocket(cur.get());
             if (sock == nullptr) {
                 break;
@@ -2262,7 +2284,8 @@ void BlendResolveTexImageUvName(const BlendNodeGraph &g, const Assimp::Blender::
                     break;
                 }
                 const bNodeLink *rl = nullptr;
-                for (std::shared_ptr<ElemBase> ic = src->inputs.first; ic;) {
+                BlendPtrVisit blendVisit23;
+                for (std::shared_ptr<ElemBase> ic = src->inputs.first; ic && blendVisit23.enter(ic.get());) {
                     const bNodeSocket *is = BlendCastSocket(ic.get());
                     if (is == nullptr) {
                         break;
@@ -2344,7 +2367,8 @@ void BlendResolveTexImageUvTrafo(const BlendNodeGraph &g, const Assimp::Blender:
         float rot[3] = { 0, 0, 0 };
         float scl[3] = { 1, 1, 1 };
         bool gotLoc = false, gotRot = false, gotScl = false;
-        for (std::shared_ptr<ElemBase> cur = mapNode.inputs.first; cur;) {
+        BlendPtrVisit blendVisit24;
+        for (std::shared_ptr<ElemBase> cur = mapNode.inputs.first; cur && blendVisit24.enter(cur.get());) {
             const bNodeSocket *sock = BlendCastSocket(cur.get());
             if (sock == nullptr) {
                 break;
@@ -2411,7 +2435,8 @@ void BlendResolveTexImageUvTrafo(const BlendNodeGraph &g, const Assimp::Blender:
         if (!graphHasNode(gg, texNode)) {
             return false;
         }
-        for (std::shared_ptr<ElemBase> cur = texNode.inputs.first; cur;) {
+        BlendPtrVisit blendVisit25;
+        for (std::shared_ptr<ElemBase> cur = texNode.inputs.first; cur && blendVisit25.enter(cur.get());) {
             const bNodeSocket *sock = BlendCastSocket(cur.get());
             if (sock == nullptr) {
                 break;
@@ -2438,7 +2463,8 @@ void BlendResolveTexImageUvTrafo(const BlendNodeGraph &g, const Assimp::Blender:
                     break;
                 }
                 const bNodeLink *rl = nullptr;
-                for (std::shared_ptr<ElemBase> ic = src->inputs.first; ic;) {
+                BlendPtrVisit blendVisit26;
+                for (std::shared_ptr<ElemBase> ic = src->inputs.first; ic && blendVisit26.enter(ic.get());) {
                     const bNodeSocket *is = BlendCastSocket(ic.get());
                     if (is == nullptr) {
                         break;
@@ -2554,7 +2580,8 @@ BlendShaderFlat BlendFlattenFromNode(const BlendNodeGraph &g, const Assimp::Blen
     using namespace Assimp::Blender;
 
     auto foreachInput = [&](const auto &fn) {
-        for (std::shared_ptr<ElemBase> cur = node.inputs.first; cur;) {
+        BlendPtrVisit blendVisit27;
+        for (std::shared_ptr<ElemBase> cur = node.inputs.first; cur && blendVisit27.enter(cur.get());) {
             const bNodeSocket *sock = BlendCastSocket(cur.get());
             if (sock == nullptr) {
                 break;
@@ -2806,7 +2833,8 @@ BlendShaderFlat BlendFlattenMaterialNodes(const Assimp::Blender::Material &mat, 
     const bNode *surfaceRoot = nullptr;
     const bNode *chosen = nullptr;
     if (outputNode != nullptr) {
-        for (std::shared_ptr<ElemBase> cur = outputNode->inputs.first; cur;) {
+        BlendPtrVisit blendVisit28;
+        for (std::shared_ptr<ElemBase> cur = outputNode->inputs.first; cur && blendVisit28.enter(cur.get());) {
             const bNodeSocket *sock = BlendCastSocket(cur.get());
             if (sock == nullptr) {
                 break;
@@ -2888,7 +2916,8 @@ BlendShaderFlat BlendFlattenMaterialNodes(const Assimp::Blender::Material &mat, 
 
     // Principled Volume on Material Output Volume socket (Water Caustics Material.002).
     if (outputNode != nullptr) {
-        for (std::shared_ptr<ElemBase> cur = outputNode->inputs.first; cur;) {
+        BlendPtrVisit blendVisit29;
+        for (std::shared_ptr<ElemBase> cur = outputNode->inputs.first; cur && blendVisit29.enter(cur.get());) {
             const bNodeSocket *sock = BlendCastSocket(cur.get());
             if (sock == nullptr) {
                 break;
@@ -2911,7 +2940,8 @@ BlendShaderFlat BlendFlattenMaterialNodes(const Assimp::Blender::Material &mat, 
                     if (flat.output == nullptr) {
                         flat.output = "Principled Volume";
                     }
-                    for (std::shared_ptr<ElemBase> sc = vn->inputs.first; sc;) {
+                    BlendPtrVisit blendVisit30;
+                    for (std::shared_ptr<ElemBase> sc = vn->inputs.first; sc && blendVisit30.enter(sc.get());) {
                         const bNodeSocket *vs = BlendCastSocket(sc.get());
                         if (vs == nullptr) {
                             break;
@@ -3776,7 +3806,8 @@ BlendWorldEnvFlat BlendFlattenWorldNodes(const Assimp::Blender::World &world,
         return out;
     }
     const bNode *bg = nullptr;
-    for (std::shared_ptr<ElemBase> cur = outputNode->inputs.first; cur;) {
+    BlendPtrVisit blendVisit31;
+    for (std::shared_ptr<ElemBase> cur = outputNode->inputs.first; cur && blendVisit31.enter(cur.get());) {
         const bNodeSocket *sock = BlendCastSocket(cur.get());
         if (sock == nullptr) {
             break;
@@ -3804,7 +3835,8 @@ BlendWorldEnvFlat BlendFlattenWorldNodes(const Assimp::Blender::World &world,
     if (bg == nullptr || !BlendNodeIsBackground(*bg)) {
         return out;
     }
-    for (std::shared_ptr<ElemBase> cur = bg->inputs.first; cur;) {
+    BlendPtrVisit blendVisit32;
+    for (std::shared_ptr<ElemBase> cur = bg->inputs.first; cur && blendVisit32.enter(cur.get());) {
         const bNodeSocket *sock = BlendCastSocket(cur.get());
         if (sock == nullptr) {
             break;
@@ -3847,7 +3879,8 @@ static const Assimp::Blender::IDProperty *BlendIdPropChildByName(const Assimp::B
     if (group == nullptr || want == nullptr || group->type != IDProperty::Type_Group) {
         return nullptr;
     }
-    for (std::shared_ptr<ElemBase> e = group->data.group.first; e;) {
+    BlendPtrVisit blendVisit33;
+    for (std::shared_ptr<ElemBase> e = group->data.group.first; e && blendVisit33.enter(e.get());) {
         if (!BlendElemConvertedHullIs(*e, "IDProperty") &&
                 (e->dna_type == nullptr || std::strcmp(e->dna_type, "IDProperty") != 0)) {
             break;
@@ -4293,7 +4326,8 @@ static bool BlendIdPropGroupToObject(const Assimp::Blender::IDProperty *group, r
     }
     out.SetObject();
     bool any = false;
-    for (std::shared_ptr<ElemBase> e = group->data.group.first; e;) {
+    BlendPtrVisit blendVisit34;
+    for (std::shared_ptr<ElemBase> e = group->data.group.first; e && blendVisit34.enter(e.get());) {
         if (!BlendElemConvertedHullIs(*e, "IDProperty") &&
                 (e->dna_type == nullptr || std::strcmp(e->dna_type, "IDProperty") != 0)) {
             break;
@@ -4652,7 +4686,8 @@ static void BlendEmitEngineIdPropGroups(const Assimp::Blender::IDProperty *root,
         }
         return;
     }
-    for (std::shared_ptr<ElemBase> e = root->data.group.first; e;) {
+    BlendPtrVisit blendVisit35;
+    for (std::shared_ptr<ElemBase> e = root->data.group.first; e && blendVisit35.enter(e.get());) {
         if (!BlendElemConvertedHullIs(*e, "IDProperty") &&
                 (e->dna_type == nullptr || std::strcmp(e->dna_type, "IDProperty") != 0)) {
             break;
@@ -7389,7 +7424,8 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
         const BlendNodeGraph *own = fn.graph != nullptr ? fn.graph : &g;
         rapidjson::Value inputs(rapidjson::kArrayType);
         bool haveLoc = false, haveRot = false, haveScl = false;
-        for (std::shared_ptr<ElemBase> cur = n->inputs.first; cur;) {
+        BlendPtrVisit blendVisit36;
+        for (std::shared_ptr<ElemBase> cur = n->inputs.first; cur && blendVisit36.enter(cur.get());) {
             const bNodeSocket *sock = BlendCastSocket(cur.get());
             if (sock == nullptr) {
                 break;
@@ -7506,7 +7542,8 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
         for (int dir = 0; dir < 2; ++dir) {
             rapidjson::Value socks(rapidjson::kArrayType);
             int sockIndex = 0;
-            for (std::shared_ptr<ElemBase> cur = (dir == 0 ? n->inputs.first : n->outputs.first); cur;) {
+            BlendPtrVisit blendVisit37;
+            for (std::shared_ptr<ElemBase> cur = (dir == 0 ? n->inputs.first : n->outputs.first); cur && blendVisit37.enter(cur.get());) {
                 const bNodeSocket *sock = BlendCastSocket(cur.get());
                 if (sock == nullptr) {
                     break;
@@ -7547,7 +7584,8 @@ rapidjson::Document BlendBuildShaderNetworkJson(const BlendNodeGraph &g, BlendSh
                                n->type == kSH_NODE_RGB || n->type == kSH_NODE_VALUE;
         if (constNode) {
             rapidjson::Value outputs(rapidjson::kArrayType);
-            for (std::shared_ptr<ElemBase> cur = n->outputs.first; cur;) {
+            BlendPtrVisit blendVisit38;
+            for (std::shared_ptr<ElemBase> cur = n->outputs.first; cur && blendVisit38.enter(cur.get());) {
                 const bNodeSocket *sock = BlendCastSocket(cur.get());
                 if (sock == nullptr) {
                     break;
@@ -10142,9 +10180,10 @@ static void BlendCollectDeformGroupNames(const Assimp::Blender::Object *obj,
         const Assimp::Blender::Mesh *mesh, std::vector<std::string> &out) {
     out.clear();
     auto walk = [&out](const Assimp::Blender::ListBase &lb) {
+        BlendPtrVisit groups;
         for (const Assimp::Blender::bDeformGroup *dg =
                         static_cast<const Assimp::Blender::bDeformGroup *>(lb.first.get());
-                dg != nullptr;
+                dg != nullptr && groups.enter(dg);
                 dg = static_cast<const Assimp::Blender::bDeformGroup *>(dg->next.get())) {
             out.emplace_back(dg->name[0] ? dg->name : "");
         }
@@ -10389,7 +10428,8 @@ static void BlendAppendNodesModifierPresence(rapidjson::Value &settings,
                 idToLabel[sock->identifier] = sock->name;
             }
         };
-        for (const ElemBase *e = tree.inputs.first.get(); e != nullptr;) {
+        BlendPtrVisit socks;
+        for (const ElemBase *e = tree.inputs.first.get(); e != nullptr && socks.enter(e);) {
             const bNodeSocket *sock = BlendCastSocket(e);
             if (sock == nullptr) {
                 break;
@@ -10397,13 +10437,15 @@ static void BlendAppendNodesModifierPresence(rapidjson::Value &settings,
             addSock(sock);
             e = sock->next.get();
         }
-        for (const ElemBase *ne = tree.nodes.first.get(); ne != nullptr;) {
+        BlendPtrVisit nodes;
+        for (const ElemBase *ne = tree.nodes.first.get(); ne != nullptr && nodes.enter(ne);) {
             const bNode *node = BlendCastNode(ne);
             if (node == nullptr) {
                 break;
             }
             if (BlendNodeIsGroupInput(*node)) {
-                for (const ElemBase *se = node->outputs.first.get(); se != nullptr;) {
+                BlendPtrVisit outs;
+                for (const ElemBase *se = node->outputs.first.get(); se != nullptr && outs.enter(se);) {
                     const bNodeSocket *sock = BlendCastSocket(se);
                     if (sock == nullptr) {
                         break;
@@ -10421,7 +10463,8 @@ static void BlendAppendNodesModifierPresence(rapidjson::Value &settings,
         const IDProperty *prop;
     };
     std::vector<NamedVal> vals;
-    for (const ElemBase *e = childFirst; e != nullptr;) {
+    BlendPtrVisit props;
+    for (const ElemBase *e = childFirst; e != nullptr && props.enter(e);) {
         const IDProperty *prop = static_cast<const IDProperty *>(e);
         const char *ident = prop->name;
         if (ident[0] == '\0' || std::strstr(ident, "_use_attribute") != nullptr ||
@@ -10782,9 +10825,16 @@ static void BlendEmitModifierStackOnNode(aiNode *node, const Assimp::Blender::Ob
     stackDoc.SetArray();
     auto &sa = stackDoc.GetAllocator();
     int count = 0;
-    const SharedModifierData *cur = static_cast<const SharedModifierData *>(obj->modifiers.first.get());
-    for (; cur; cur = static_cast<const SharedModifierData *>(cur->modifier.next.get()), ++count) {
-        const ModifierData &dat = cur->modifier;
+    BlendPtrVisit mods;
+    for (std::shared_ptr<ElemBase> modNode = obj->modifiers.first;
+            modNode && mods.enter(modNode.get());
+            modNode = BlendDnaListNext(*modNode), ++count) {
+        const ModifierData *header = BlendModifierHeader(*modNode);
+        if (header == nullptr) {
+            continue;
+        }
+        const ElemBase *cur = modNode.get();
+        const ModifierData &dat = *header;
         const char *emitClass = "unreadable";
         const char *bagKey = nullptr;
         bool gnBlast = false;
@@ -10864,11 +10914,15 @@ static void BlendEmitModifierMarkerChildren(aiNode *node, const Assimp::Blender:
 
     std::vector<aiNode *> markerNodes;
     int modIndex = 0;
-    for (const SharedModifierData *cur =
-                    static_cast<const SharedModifierData *>(obj->modifiers.first.get());
-            cur;
-            cur = static_cast<const SharedModifierData *>(cur->modifier.next.get()), ++modIndex) {
-        const ModifierData &dat = cur->modifier;
+    BlendPtrVisit mods;
+    for (std::shared_ptr<ElemBase> modNode = obj->modifiers.first;
+            modNode && mods.enter(modNode.get());
+            modNode = BlendDnaListNext(*modNode), ++modIndex) {
+        const ModifierData *header = BlendModifierHeader(*modNode);
+        if (header == nullptr) {
+            continue;
+        }
+        const ModifierData &dat = *header;
         if (dat.name[0] == '\0') {
             continue;
         }
@@ -10883,9 +10937,10 @@ static void BlendEmitModifierMarkerChildren(aiNode *node, const Assimp::Blender:
         markerNodes.push_back(mn);
     }
 
+    BlendPtrVisit systems;
     for (const ParticleSystem *ps =
                     static_cast<const ParticleSystem *>(obj->particlesystem.first.get());
-            ps;
+            ps && systems.enter(ps);
             ps = static_cast<const ParticleSystem *>(ps->next.get())) {
         if (ps->name[0] == '\0') {
             continue;
@@ -11186,8 +11241,9 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
     }
 
     // Particle systems (Object.particlesystem ListBase)
+    BlendPtrVisit systems;
     for (const ParticleSystem *ps = static_cast<const ParticleSystem *>(obj->particlesystem.first.get());
-            ps != nullptr;
+            ps != nullptr && systems.enter(ps);
             ps = static_cast<const ParticleSystem *>(ps->next.get())) {
         const char *psName = (ps->name[0] != '\0') ? ps->name : objName;
         rapidjson::Document partDoc = BlendJsonNewObject();
@@ -12016,18 +12072,19 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
                     {
                         float evalFrame = 0.f;
                         bool hasEval = false;
-                        const SharedModifierData *mcur =
-                                static_cast<const SharedModifierData *>(obj->modifiers.first.get());
-                        for (; mcur; mcur = static_cast<const SharedModifierData *>(
-                                             mcur->modifier.next.get())) {
-                            if (mcur->modifier.type != ModifierData::eModifierType_MeshCache) {
+                        BlendPtrVisit mods;
+                        for (std::shared_ptr<ElemBase> mnode = obj->modifiers.first;
+                                mnode && mods.enter(mnode.get());
+                                mnode = BlendDnaListNext(*mnode)) {
+                            const ModifierData *mheader = BlendModifierHeader(*mnode);
+                            if (mheader == nullptr || mheader->type != ModifierData::eModifierType_MeshCache) {
                                 continue;
                             }
-                            if (mcur->dna_type == nullptr ||
-                                    !BlendElemConvertedHullIs(*(mcur), "MeshCacheModifierData")) {
+                            if (mnode->dna_type == nullptr ||
+                                    !BlendElemConvertedHullIs(*mnode, "MeshCacheModifierData")) {
                                 continue;
                             }
-                            const auto *mc = static_cast<const MeshCacheModifierData *>(mcur);
+                            const auto *mc = static_cast<const MeshCacheModifierData *>(mnode.get());
                             evalFrame = mc->eval_frame;
                             hasEval = true;
                             break;
@@ -12503,9 +12560,16 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
     }
 
     int stackSlot = 0;
-    const SharedModifierData *cur = static_cast<const SharedModifierData *>(obj->modifiers.first.get());
-    for (; cur; cur = static_cast<const SharedModifierData *>(cur->modifier.next.get()), ++stackSlot) {
-        const ModifierData &dat = cur->modifier;
+    BlendPtrVisit mods;
+    for (std::shared_ptr<ElemBase> modNode = obj->modifiers.first;
+            modNode && mods.enter(modNode.get());
+            modNode = BlendDnaListNext(*modNode), ++stackSlot) {
+        const ModifierData *header = BlendModifierHeader(*modNode);
+        if (header == nullptr) {
+            continue;
+        }
+        const ElemBase *cur = modNode.get();
+        const ModifierData &dat = *header;
         std::vector<ConversionData::PhysicsInvNode> *bag = nullptr;
         const char *bagKey = nullptr;
         bool wantMeshMatBind = false;
@@ -12924,10 +12988,8 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
             if (cm->name[0] != '\0') {
                 BlendJsonAddString(settings, na, "vgroup", cm->name);
             }
-            if (std::shared_ptr<Object> curveOb = cm->object.lock()) {
-                if (curveOb->id.name[0] != '\0') {
-                    BlendJsonAddString(settings, na, "curveObject", curveOb->id.name + 2);
-                }
+            if (cm->object != nullptr && cm->object->id.name[0] != '\0') {
+                BlendJsonAddString(settings, na, "curveObject", cm->object->id.name + 2);
             }
         }
 
@@ -13211,7 +13273,8 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
             return;
         }
         const char *actName = (act->id.name[0] != '\0') ? (act->id.name + 2) : "";
-        for (std::shared_ptr<ElemBase> cur = act->curves.first; cur;) {
+        BlendPtrVisit blendVisit39;
+        for (std::shared_ptr<ElemBase> cur = act->curves.first; cur && blendVisit39.enter(cur.get());) {
             const FCurve *fc = BlendCastFCurve(cur.get());
             if (fc == nullptr) {
                 break;
@@ -13243,7 +13306,8 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
     };
     if (obj->adt) {
         collectAct(obj->adt->action);
-        for (std::shared_ptr<ElemBase> tcur = obj->adt->nla_tracks.first; tcur;) {
+        BlendPtrVisit blendVisit40;
+        for (std::shared_ptr<ElemBase> tcur = obj->adt->nla_tracks.first; tcur && blendVisit40.enter(tcur.get());) {
             const NlaTrack *track = nullptr;
             if (tcur->dna_type == nullptr || BlendElemConvertedHullIs(*(tcur), "NlaTrack")) {
                 track = static_cast<const NlaTrack *>(tcur.get());
@@ -13251,7 +13315,8 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
             if (track == nullptr) {
                 break;
             }
-            for (std::shared_ptr<ElemBase> scur = track->strips.first; scur;) {
+            BlendPtrVisit blendVisit41;
+            for (std::shared_ptr<ElemBase> scur = track->strips.first; scur && blendVisit41.enter(scur.get());) {
                 const NlaStrip *strip = nullptr;
                 if (scur->dna_type == nullptr || BlendElemConvertedHullIs(*(scur), "NlaStrip")) {
                     strip = static_cast<const NlaStrip *>(scur.get());
@@ -13273,6 +13338,7 @@ void CollectBlendPhysicsModifiers(const Assimp::Blender::Object *obj, Assimp::Bl
 // zlib is needed for compressed blend files
 #ifndef ASSIMP_BUILD_NO_COMPRESSED_BLEND
 #include "Common/Compression.h"
+#include <zlib.h>
 #endif
 
 namespace Assimp {
@@ -13343,6 +13409,15 @@ void BlenderImporter::InternReadFile(const std::string &pFile,
     OpenBlendDatabase(pFile, pIOHandler, file, blenderVersionStr, sizeof(blenderVersionStr));
 
     Scene scene;
+    struct BlendCycleGuard {
+        FileDatabase &db;
+        explicit BlendCycleGuard(FileDatabase &d) :
+                db(d) {}
+        ~BlendCycleGuard() {
+            BlendBreakCachedListCycles(db);
+        }
+    } cycle_guard(file);
+
     ExtractScene(scene, file);
 
     // Relative // paths (textures + linked .blend): resolve against the host blend dir,
@@ -13600,25 +13675,27 @@ void BlenderImporter::ExtractScene(Scene &out, const FileDatabase &file) {
 
 // ------------------------------------------------------------------------------------------------
 /** Gather Object* from a Collection and nested children (Blender 2.8+ view layer). */
-static void BlendCollectCollectionObjects(const std::shared_ptr<Collection> &collection,
-        std::vector<Object *> &out) {
-    if (!collection) {
+static void BlendCollectCollectionObjects(const Collection *collection,
+        std::vector<Object *> &out, BlendPtrVisit &collections) {
+    if (collection == nullptr || !collections.enter(collection)) {
         return;
     }
+    BlendPtrVisit objects;
     for (std::shared_ptr<CollectionObject> cur =
                     std::dynamic_pointer_cast<CollectionObject>(collection->gobject.first);
-            cur;
+            cur && objects.enter(cur.get());
             cur = cur->next) {
         if (BlendCastObject(cur->ob) != nullptr) {
             out.push_back(cur->ob);
         }
     }
+    BlendPtrVisit children;
     for (std::shared_ptr<CollectionChild> cur =
                     std::dynamic_pointer_cast<CollectionChild>(collection->children.first);
-            cur;
+            cur && children.enter(cur.get());
             cur = cur->next) {
         if (cur->collection) {
-            BlendCollectCollectionObjects(cur->collection, out);
+            BlendCollectCollectionObjects(cur->collection, out, collections);
         }
     }
 }
@@ -13662,15 +13739,17 @@ static const char *BlendLibraryDnaPath(const Library &lib) {
 
 /** Collect (collectionName -> object names) from a collection tree for C13 bind. */
 static void BlendIndexCollections(
-        const std::shared_ptr<Collection> &collection,
-        std::vector<std::pair<std::string, std::vector<std::string>>> &out) {
-    if (!collection) {
+        const Collection *collection,
+        std::vector<std::pair<std::string, std::vector<std::string>>> &out,
+        BlendPtrVisit &collections) {
+    if (collection == nullptr || !collections.enter(collection)) {
         return;
     }
     std::vector<std::string> names;
+    BlendPtrVisit objects;
     for (std::shared_ptr<CollectionObject> cur =
                     std::dynamic_pointer_cast<CollectionObject>(collection->gobject.first);
-            cur;
+            cur && objects.enter(cur.get());
             cur = cur->next) {
         if (BlendCastObject(cur->ob) != nullptr && cur->ob->id.name[0] != '\0') {
             names.emplace_back(cur->ob->id.name + 2);
@@ -13679,12 +13758,13 @@ static void BlendIndexCollections(
     if (collection->id.name[0] != '\0') {
         out.emplace_back(collection->id.name + 2, std::move(names));
     }
+    BlendPtrVisit children;
     for (std::shared_ptr<CollectionChild> cur =
                     std::dynamic_pointer_cast<CollectionChild>(collection->children.first);
-            cur;
+            cur && children.enter(cur.get());
             cur = cur->next) {
         if (cur->collection) {
-            BlendIndexCollections(cur->collection, out);
+            BlendIndexCollections(cur->collection, out, collections);
         }
     }
 }
@@ -13700,7 +13780,9 @@ static void BlendForEachList(const Assimp::Blender::ListBase &lb, const char *hu
     // hull name on the follow-up elements; only the head element is checked.
     const bool iterative = std::strcmp(hull, "Base") == 0 || std::strcmp(hull, "LayerCollection") == 0;
     bool head = true;
-    while (e && ((iterative && !head) || Assimp::Blender::BlendElemConvertedHullIs(*e, hull))) {
+    BlendPtrVisit visit;
+    while (e && visit.enter(e.get()) &&
+            ((iterative && !head) || Assimp::Blender::BlendElemConvertedHullIs(*e, hull))) {
         head = false;
         T *x = static_cast<T *>(e.get());
         fn(*x);
@@ -13993,9 +14075,10 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
         }
     };
 
+    BlendPtrVisit walkedCols;
     std::function<void(const std::shared_ptr<Collection> &, bool)> walkCol;
     walkCol = [&](const std::shared_ptr<Collection> &collection, bool sceneLinked) {
-        if (!collection || collection->id.name[0] == '\0') {
+        if (!collection || collection->id.name[0] == '\0' || !walkedCols.enter(collection.get())) {
             return;
         }
         const size_t ci = ensureCol(collection->id.name + 2);
@@ -14007,17 +14090,19 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
             cols[ci].hideRender = (collection->flag & kHideRender) != 0;
             cols[ci].hideViewport = (collection->flag & kHideViewport) != 0;
         }
+        BlendPtrVisit objects;
         for (std::shared_ptr<CollectionObject> cur =
                         std::dynamic_pointer_cast<CollectionObject>(collection->gobject.first);
-                cur;
+                cur && objects.enter(cur.get());
                 cur = cur->next) {
             if (BlendCastObject(cur->ob) != nullptr) {
                 addObjToCol(ci, cur->ob, sceneLinked);
             }
         }
+        BlendPtrVisit children;
         for (std::shared_ptr<CollectionChild> cur =
                         std::dynamic_pointer_cast<CollectionChild>(collection->children.first);
-                cur;
+                cur && children.enter(cur.get());
                 cur = cur->next) {
             if (!cur->collection || cur->collection->id.name[0] == '\0') {
                 continue;
@@ -14026,7 +14111,7 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
             if (cols[ci].childSet.insert(childName).second) {
                 cols[ci].children.push_back(childName);
             }
-            walkCol(cur->collection, sceneLinked);
+            walkCol(std::shared_ptr<Collection>(std::shared_ptr<void>(), const_cast<Collection *>(cur->collection)), sceneLinked);
         }
     };
 
@@ -14062,7 +14147,8 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
             unsigned int lay;
         };
         std::vector<SceneBaseMember> sceneBases;
-        for (std::shared_ptr<Base> cur = BlendCastBasePtr(in.base.first); cur;
+        BlendPtrVisit bases;
+        for (std::shared_ptr<Base> cur = BlendCastBasePtr(in.base.first); cur && bases.enter(cur.get());
                 cur = BlendCastBasePtr(cur->next)) {
             if (BlendCastObject(cur->object.get()) != nullptr) {
                 Object *obj = cur->object.get();
@@ -14143,9 +14229,10 @@ static void BlendBuildCollectionPresence(const Scene &in, ConversionData &conv) 
             }
             const size_t ci = ensureCol(gname);
             cols[ci].sceneLinked = false;
-            for (std::shared_ptr<GroupObject> cur = std::dynamic_pointer_cast<GroupObject>(g->gobject); cur; cur = cur->next) {
-                if (BlendCastObject(cur->ob.get()) != nullptr) {
-                    addObjToCol(ci, cur->ob.get(), false);
+            BlendPtrVisit groups;
+            for (std::shared_ptr<GroupObject> cur = std::dynamic_pointer_cast<GroupObject>(g->gobject); cur && groups.enter(cur.get()); cur = cur->next) {
+                if (BlendCastObject(cur->ob) != nullptr) {
+                    addObjToCol(ci, cur->ob, false);
                 }
             }
         }
@@ -14593,7 +14680,8 @@ static std::string BlendResolveCollectionForPrototypes(
         return {};
     }
     std::vector<std::pair<std::string, std::vector<std::string>>> cols;
-    BlendIndexCollections(in.master_collection, cols);
+    BlendPtrVisit collections;
+    BlendIndexCollections(in.master_collection.get(), cols, collections);
     std::string best;
     size_t bestExtra = static_cast<size_t>(-1);
     for (const auto &col : cols) {
@@ -14653,7 +14741,8 @@ void BlenderImporter::ParseSubCollection(const Blender::Scene &in, aiNode *root,
     // Kept for API stability: build Object.parent hierarchy from all objects in this
     // collection tree (same as ConvertBlendFile master_collection path).
     std::vector<Object *> all;
-    BlendCollectCollectionObjects(collection, all);
+    BlendPtrVisit collections;
+    BlendCollectCollectionObjects(collection.get(), all, collections);
     std::set<const Object *> allSet(all.begin(), all.end());
     std::deque<const Object *> no_parents;
     for (Object *ob : all) {
@@ -14672,10 +14761,17 @@ void BlenderImporter::ParseSubCollection(const Blender::Scene &in, aiNode *root,
         return;
     }
     root->mChildren = new aiNode *[root->mNumChildren]();
+    unsigned int nRoot = 0;
     for (unsigned int i = 0; i < root->mNumChildren; ++i) {
-        root->mChildren[i] = ConvertNode(in, no_parents[i], conv_data, aiMatrix4x4());
-        root->mChildren[i]->mParent = root;
+        aiNode *child = ConvertNode(in, no_parents[i], conv_data, aiMatrix4x4());
+        if (child == nullptr) {
+            continue;
+        }
+        root->mChildren[nRoot] = child;
+        root->mChildren[nRoot]->mParent = root;
+        ++nRoot;
     }
+    root->mNumChildren = nRoot;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -14744,7 +14840,8 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
         ParseSubCollection(in, root, in.master_collection, conv);
     } else {
         std::deque<const Object *> no_parents;
-        for (std::shared_ptr<Base> cur = BlendCastBasePtr(in.base.first); cur; cur = BlendCastBasePtr(cur->next)) {
+        BlendPtrVisit bases;
+        for (std::shared_ptr<Base> cur = BlendCastBasePtr(in.base.first); cur && bases.enter(cur.get()); cur = BlendCastBasePtr(cur->next)) {
             const Object *obj = BlendCastObject(cur->object.get());
             if (obj != nullptr) {
                 if (!obj->parent) {
@@ -14754,7 +14851,8 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
                 }
             }
         }
-        for (std::shared_ptr<Base> cur = BlendCastBasePtr(in.basact); cur; cur = BlendCastBasePtr(cur->next)) {
+        BlendPtrVisit basact;
+        for (std::shared_ptr<Base> cur = BlendCastBasePtr(in.basact); cur && basact.enter(cur.get()); cur = BlendCastBasePtr(cur->next)) {
             const Object *obj = BlendCastObject(cur->object.get());
             if (obj != nullptr) {
                 if (obj->parent) {
@@ -14769,10 +14867,17 @@ void BlenderImporter::ConvertBlendFile(aiScene *out, const Scene &in, const File
 
         root->mNumChildren = static_cast<unsigned int>(no_parents.size());
         root->mChildren = new aiNode *[root->mNumChildren]();
+        unsigned int nRoot = 0;
         for (unsigned int i = 0; i < root->mNumChildren; ++i) {
-            root->mChildren[i] = ConvertNode(in, no_parents[i], conv, aiMatrix4x4());
-            root->mChildren[i]->mParent = root;
+            aiNode *child = ConvertNode(in, no_parents[i], conv, aiMatrix4x4());
+            if (child == nullptr) {
+                continue;
+            }
+            root->mChildren[nRoot] = child;
+            root->mChildren[nRoot]->mParent = root;
+            ++nRoot;
         }
+        root->mNumChildren = nRoot;
     }
 
     BuildMaterials(conv);
@@ -17658,7 +17763,7 @@ aiCamera *BlenderImporter::ConvertCamera(const Scene & /*in*/, const Object *obj
             dofEnabled = (cam->dof.flag & CameraDOFSettings::Flag_Enabled) != 0;
         }
         if (cam->dof.focus_object) {
-            focusObj = cam->dof.focus_object.get();
+            focusObj = cam->dof.focus_object;
         }
         if (cam->dof.present.count("focus_distance") != 0) {
             focusDistance = cam->dof.focus_distance;
@@ -18071,9 +18176,10 @@ void BlendCollectGroupObjects(const Group *g, std::vector<Object *> &out) {
     if (g == nullptr) {
         return;
     }
-    for (std::shared_ptr<GroupObject> cur = std::dynamic_pointer_cast<GroupObject>(g->gobject); cur; cur = cur->next) {
-        if (BlendCastObject(cur->ob.get()) != nullptr) {
-            out.push_back(cur->ob.get());
+    BlendPtrVisit groups;
+    for (std::shared_ptr<GroupObject> cur = std::dynamic_pointer_cast<GroupObject>(g->gobject); cur && groups.enter(cur.get()); cur = cur->next) {
+        if (BlendCastObject(cur->ob) != nullptr) {
+            out.push_back(cur->ob);
         }
     }
 }
@@ -18342,8 +18448,8 @@ void BlenderImporter::ExpandDupliInstance(const Scene &in, const Object *obj,
 
     std::vector<Object *> members;
     if (collection != nullptr) {
-        BlendCollectCollectionObjects(
-                std::shared_ptr<Collection>(const_cast<Collection *>(collection), [](Collection *) {}), members);
+        BlendPtrVisit collections;
+        BlendCollectCollectionObjects(collection, members, collections);
     } else if (group != nullptr) {
         BlendCollectGroupObjects(group, members);
     }
@@ -18361,8 +18467,8 @@ void BlenderImporter::ExpandDupliInstance(const Scene &in, const Object *obj,
             bindFromLinked(linked);
             members.clear();
             if (collection != nullptr) {
-                BlendCollectCollectionObjects(
-                        std::shared_ptr<Collection>(const_cast<Collection *>(collection), [](Collection *) {}), members);
+                BlendPtrVisit collections;
+                BlendCollectCollectionObjects(collection, members, collections);
             } else if (group != nullptr) {
                 BlendCollectGroupObjects(group, members);
             }
@@ -18439,6 +18545,9 @@ void BlenderImporter::ExpandDupliInstance(const Scene &in, const Object *obj,
 aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, ConversionData &conv_data, const aiMatrix4x4 &parentTransform) {
     if (BlendCastObject(obj) == nullptr) {
         ThrowException("Expected Object");
+    }
+    if (!conv_data.converted_objects.insert(obj).second) {
+        return nullptr;
     }
     std::deque<const Object *> children;
     for (ObjectSet::iterator it = conv_data.objects.begin(); it != conv_data.objects.end();) {
@@ -18632,7 +18741,11 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
             (*nd++)->mParent = node.get();
         }
         for (const Object *nobj : children) {
-            *nd = ConvertNode(in, nobj, conv_data, node->mTransformation * parentTransform);
+            aiNode *child = ConvertNode(in, nobj, conv_data, node->mTransformation * parentTransform);
+            if (child == nullptr) {
+                continue;
+            }
+            *nd = child;
             (*nd++)->mParent = node.get();
         }
         for (aiNode *ek : extraKids) {
@@ -18786,9 +18899,10 @@ aiNode *BlenderImporter::ConvertNode(const Scene &in, const Object *obj, Convers
                     if (hasPsys) {
                         df = kDupliViewport;
                         haveDf = true;
+                        BlendPtrVisit systems;
                         for (const ParticleSystem *ps = static_cast<const ParticleSystem *>(
                                      obj->particlesystem.first.get());
-                                ps != nullptr;
+                                ps != nullptr && systems.enter(ps);
                                 ps = static_cast<const ParticleSystem *>(ps->next.get())) {
                             if (ps->part && ps->part->hasDraw &&
                                     (ps->part->draw & kPartDrawEmitter) != 0) {
@@ -18897,11 +19011,33 @@ BlenderImporter::StreamOrError BlenderImporter::ParseMagicToken(const std::strin
 
         // http://www.gzip.org/zlib/rfc-gzip.html#header-trailer
         std::shared_ptr<StreamReaderLE> reader = std::shared_ptr<StreamReaderLE>(new StreamReaderLE(stream));
-        Compression compression;
-        if (compression.open(Compression::Format::Binary, Compression::FlushMode::NoFlush, 16 + Compression::MaxWBits)) {
-            total = compression.decompress((unsigned char *)reader->GetPtr(), reader->GetRemainingSize(), *uncompressed);
-            compression.close();
+        z_stream zs{};
+        if (inflateInit2(&zs, 16 + MAX_WBITS) != Z_OK) {
+            return { {}, {}, "Failed to allocate GZIP decompression context" };
         }
+        const size_t maxSize = static_cast<size_t>(1) << 31;
+        zs.next_in = reinterpret_cast<Bytef *>(const_cast<int8_t *>(reader->GetPtr()));
+        zs.avail_in = static_cast<uInt>(reader->GetRemainingSize());
+        int zret = Z_OK;
+        do {
+            if (uncompressed->size() >= maxSize) {
+                inflateEnd(&zs);
+                return { {}, {}, "GZIP BLEND payload is unreasonably large" };
+            }
+            const size_t old = uncompressed->size();
+            const size_t grow = std::min<size_t>(std::max<size_t>(old, 256 * 1024), maxSize - old);
+            uncompressed->resize(old + grow);
+            zs.next_out = reinterpret_cast<Bytef *>(uncompressed->data() + old);
+            zs.avail_out = static_cast<uInt>(grow);
+            zret = inflate(&zs, Z_NO_FLUSH);
+            uncompressed->resize(old + grow - zs.avail_out);
+            if (zret != Z_OK && zret != Z_STREAM_END) {
+                inflateEnd(&zs);
+                return { {}, {}, "Failure decompressing this file using gzip." };
+            }
+        } while (zret != Z_STREAM_END);
+        inflateEnd(&zs);
+        total = uncompressed->size();
     } else {
 #if defined(ASSIMP_BLEND_SUPPORT_ZSTD)
         // Blender often writes multi-frame ZSTD (not a single frame). Always stream

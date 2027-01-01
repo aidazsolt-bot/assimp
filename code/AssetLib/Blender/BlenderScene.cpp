@@ -49,6 +49,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BlenderDNA.h"
 #include "BlenderDnaDump.h"
 #include "BlenderSceneGen.h"
+#include <algorithm>
 #include <cstring>
 
 namespace Assimp {
@@ -133,10 +134,26 @@ void Structure::Convert<Object>(
         ReadFieldPtr<ErrorPolicy_Warn>(parent, "*parent", db);
         dest.parent = parent.get();
     }
-    ReadFieldPtr<ErrorPolicy_Warn>(dest.track, "*track", db);
-    ReadFieldPtr<ErrorPolicy_Warn>(dest.proxy, "*proxy", db);
-    ReadFieldPtr<ErrorPolicy_Warn>(dest.proxy_from, "*proxy_from", db);
-    ReadFieldPtr<ErrorPolicy_Warn>(dest.proxy_group, "*proxy_group", db);
+    {
+        std::shared_ptr<Object> track;
+        ReadFieldPtr<ErrorPolicy_Warn>(track, "*track", db);
+        dest.track = track.get();
+    }
+    {
+        std::shared_ptr<Object> proxy;
+        ReadFieldPtr<ErrorPolicy_Warn>(proxy, "*proxy", db);
+        dest.proxy = proxy.get();
+    }
+    {
+        std::shared_ptr<Object> proxy_from;
+        ReadFieldPtr<ErrorPolicy_Warn>(proxy_from, "*proxy_from", db);
+        dest.proxy_from = proxy_from.get();
+    }
+    {
+        std::shared_ptr<Object> proxy_group;
+        ReadFieldPtr<ErrorPolicy_Warn>(proxy_group, "*proxy_group", db);
+        dest.proxy_group = proxy_group.get();
+    }
     ReadFieldPtr<ErrorPolicy_Warn>(dest.dup_group, "*dup_group", db);
     if (Get("*instance_collection") != nullptr) {
         ReadFieldPtr<ErrorPolicy_Warn>(dest.instance_collection, "*instance_collection", db);
@@ -466,7 +483,7 @@ template <>
 void Structure::Convert<Nurb>(
         Nurb &dest,
         const FileDatabase &db) const {
-    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db, true);
     ReadField<ErrorPolicy_Igno>(dest.type, "type", db);
     ReadField<ErrorPolicy_Igno>(dest.mat_nr, "mat_nr", db);
     ReadField<ErrorPolicy_Igno>(dest.hide, "hide", db);
@@ -720,7 +737,7 @@ template <>
 void Structure::Convert<DriverVar>(
         DriverVar &dest,
         const FileDatabase &db) const {
-    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db, true);
     ReadFieldArray<ErrorPolicy_Igno>(dest.name, "name", db);
     ReadFieldArray<ErrorPolicy_Igno>(dest.targets, "targets", db);
     ReadField<ErrorPolicy_Igno>(dest.num_targets, "num_targets", db);
@@ -747,7 +764,7 @@ template <>
 void Structure::Convert<FCurve>(
         FCurve &dest,
         const FileDatabase &db) const {
-    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db, true);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.driver, "*driver", db);
     ReadField<ErrorPolicy_Igno>(dest.totvert, "totvert", db);
     ReadField<ErrorPolicy_Igno>(dest.array_index, "array_index", db);
@@ -792,11 +809,11 @@ template <>
 void Structure::Convert<Bone>(
         Bone &dest,
         const FileDatabase &db) const {
-    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db, true);
     {
         std::shared_ptr<Bone> parent;
         ReadFieldPtr<ErrorPolicy_Igno>(parent, "*parent", db);
-        dest.parent = parent;
+        dest.parent = parent.get();
     }
     ReadField<ErrorPolicy_Igno>(dest.childbase, "childbase", db);
     ReadFieldArray<ErrorPolicy_Igno>(dest.name, "name", db);
@@ -850,7 +867,7 @@ template <>
 void Structure::Convert<NlaStrip>(
         NlaStrip &dest,
         const FileDatabase &db) const {
-    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db, true);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.act, "*act", db);
     ReadFieldArray<ErrorPolicy_Igno>(dest.name, "name", db);
     ReadField<ErrorPolicy_Igno>(dest.start, "start", db);
@@ -877,7 +894,7 @@ template <>
 void Structure::Convert<NlaTrack>(
         NlaTrack &dest,
         const FileDatabase &db) const {
-    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db, true);
     ReadField<ErrorPolicy_Igno>(dest.strips, "strips", db);
     ReadFieldArray<ErrorPolicy_Igno>(dest.name, "name", db);
     ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
@@ -939,7 +956,7 @@ void Structure::Convert<CollectionObject>(
         CollectionObject &dest,
         const FileDatabase &db) const {
 
-    ReadFieldPtr<ErrorPolicy_Fail>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Fail>(dest.next, "*next", db, true);
     {
         std::shared_ptr<Object> ob;
         ReadFieldPtr<ErrorPolicy_Igno>(ob, "*ob", db);
@@ -958,9 +975,17 @@ void Structure::Convert<CollectionChild>(
         CollectionChild &dest,
         const FileDatabase &db) const {
 
-    ReadFieldPtr<ErrorPolicy_Fail>(dest.prev, "*prev", db);
-    ReadFieldPtr<ErrorPolicy_Fail>(dest.next, "*next", db);
-    ReadFieldPtr<ErrorPolicy_Igno>(dest.collection, "*collection", db);
+    {
+        std::shared_ptr<CollectionChild> prev;
+        ReadFieldPtr<ErrorPolicy_Fail>(prev, "*prev", db);
+        dest.prev = prev.get();
+    }
+    ReadFieldPtr<ErrorPolicy_Fail>(dest.next, "*next", db, true);
+    {
+        std::shared_ptr<Collection> collection;
+        ReadFieldPtr<ErrorPolicy_Igno>(collection, "*collection", db);
+        dest.collection = collection.get();
+    }
     BLEND_OPT(dest, light_linking);
     BLEND_OPT(dest, sort_index);
 
@@ -977,7 +1002,7 @@ void Structure::Convert<LayoutPanelState>(
         dest.idname = ReadPointerCString(*this, "*idname", db);
         dest.present.insert("idname");
     }
-    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db, true);
     db.reader->IncPtr(size);
 }
 
@@ -994,7 +1019,7 @@ void Structure::Convert<CollectionExport>(
         dest.present.insert("export_properties");
     }
     BLEND_OPT(dest, layout_panel_states);
-    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db, true);
     db.reader->IncPtr(size);
 }
 
@@ -1067,7 +1092,7 @@ void Structure::Convert<FreestyleModuleConfig>(
         const FileDatabase &db) const {
     BLEND_OPT_NAME(dest, script, script);
     BLEND_OPT(dest, is_displayed);
-    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db, true);
     db.reader->IncPtr(size);
 }
 
@@ -1086,7 +1111,7 @@ void Structure::Convert<FreestyleLineSet>(
     BLEND_OPT(dest, exclude_edge_types);
     BLEND_OPT_NAME(dest, group, group);
     BLEND_OPT_NAME(dest, linestyle, linestyle);
-    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db, true);
     db.reader->IncPtr(size);
 }
 
@@ -1125,7 +1150,7 @@ void Structure::Convert<ViewLayerAOV>(
     BLEND_OPT_ARR(dest, name);
     BLEND_OPT(dest, flag);
     BLEND_OPT(dest, type);
-    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db, true);
     db.reader->IncPtr(size);
 }
 
@@ -1135,7 +1160,7 @@ void Structure::Convert<ViewLayerLightgroup>(
         ViewLayerLightgroup &dest,
         const FileDatabase &db) const {
     BLEND_OPT_ARR(dest, name);
-    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db, true);
     db.reader->IncPtr(size);
 }
 
@@ -1148,8 +1173,12 @@ void Structure::Convert<LayerCollection>(
     // recurses only to the collection-tree depth.
     const auto initial_pos = db.reader->GetCurrentPos();
     std::pair<LayerCollection *, StreamReaderAny::pos> todo = std::make_pair(&dest, initial_pos);
+    BlendPtrVisit visit;
     for (;;) {
         LayerCollection &cur = *todo.first;
+        if (!visit.enter(&cur)) {
+            break;
+        }
         db.reader->SetCurrentPos(todo.second);
 
         BLEND_OPT_NAME(cur, collectionName, collection);
@@ -1159,7 +1188,23 @@ void Structure::Convert<LayerCollection>(
         BLEND_OPT(cur, local_collections_bits);
 
         if (!ReadFieldPtr<ErrorPolicy_Igno>(cur.next, "*next", db, true) && cur.next) {
-            todo = std::make_pair(cur.next.get(), db.reader->GetCurrentPos());
+            size_t cacheIdx = 0;
+            uint64_t ownerId = 0;
+            uint64_t address = 0;
+            if (!db.findCached(cur.next.get(), cacheIdx, ownerId, address)) {
+                break;
+            }
+            Pointer ptr;
+            ptr.val = address;
+            const Pointer prevScope = db.active_id_scope;
+            db.active_id_scope.val = ownerId;
+            const FileBlockHead *block = LocateBlock(ptr, db);
+            db.active_id_scope = prevScope;
+            if (block == nullptr) {
+                break;
+            }
+            todo = std::make_pair(cur.next.get(),
+                    static_cast<StreamReaderAny::pos>(block->start + static_cast<size_t>(address - block->address.val)));
             continue;
         }
         break;
@@ -1232,7 +1277,7 @@ void Structure::Convert<ViewLayer>(
         }
         dest.present.insert("active_lightgroup");
     }
-    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db, true);
     db.reader->IncPtr(size);
 }
 
@@ -1258,7 +1303,7 @@ void Structure::Convert<SceneRenderLayer>(
         dest.present.insert("prop");
     }
     BLEND_OPT(dest, freestyleConfig);
-    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db, true);
     db.reader->IncPtr(size);
 }
 
@@ -1281,7 +1326,11 @@ void Structure::Convert<MTex>(
         ReadField<ErrorPolicy_Igno>(temp, "blendtype", db);
         dest.blendtype = static_cast<Assimp::Blender::MTex::BlendType>(temp);
     }
-    ReadFieldPtr<ErrorPolicy_Igno>(dest.object, "*object", db);
+    {
+        std::shared_ptr<Object> object;
+        ReadFieldPtr<ErrorPolicy_Igno>(object, "*object", db);
+        dest.object = object.get();
+    }
     ReadFieldPtr<ErrorPolicy_Igno>(dest.tex, "*tex", db);
     ReadFieldArray<ErrorPolicy_Igno>(dest.uvname, "uvname", db);
     ReadField<ErrorPolicy_Igno>(temp, "projx", db);
@@ -1408,7 +1457,7 @@ void Structure::Convert<ArmatureModifierData>(
     {
         std::shared_ptr<Object> armOb;
         ReadFieldPtr<ErrorPolicy_Igno>(armOb, "*object", db);
-        dest.object = armOb;
+        dest.object = armOb.get();
     }
     ReadFieldArray<ErrorPolicy_Igno>(dest.defgrp_name, "defgrp_name", db);
     dest.hasDeformflag = (Get("deformflag") != nullptr);
@@ -1423,7 +1472,7 @@ template <>
 void Structure::Convert<bConstraint>(
         bConstraint &dest,
         const FileDatabase &db) const {
-    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db, true);
     ReadField<ErrorPolicy_Igno>(dest.type, "type", db);
     ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
     ReadFieldArray<ErrorPolicy_Igno>(dest.name, "name", db);
@@ -1435,7 +1484,7 @@ template <>
 void Structure::Convert<bPoseChannel>(
         bPoseChannel &dest,
         const FileDatabase &db) const {
-    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db, true);
     ReadField<ErrorPolicy_Igno>(dest.constraints, "constraints", db);
     ReadFieldArray<ErrorPolicy_Igno>(dest.name, "name", db);
     db.reader->IncPtr(size);
@@ -1455,7 +1504,7 @@ template <>
 void Structure::Convert<KeyBlock>(
         KeyBlock &dest,
         const FileDatabase &db) const {
-    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db, true);
     ReadField<ErrorPolicy_Igno>(dest.curval, "curval", db);
     ReadField<ErrorPolicy_Igno>(dest.totelem, "totelem", db);
     ReadFieldArray<ErrorPolicy_Igno>(dest.name, "name", db);
@@ -1823,7 +1872,7 @@ void Structure::Convert<CurveModifierData>(
     {
         std::shared_ptr<Object> curveOb;
         ReadFieldPtr<ErrorPolicy_Warn>(curveOb, "*object", db);
-        dest.object = curveOb;
+        dest.object = curveOb.get();
     }
     ReadFieldArray<ErrorPolicy_Igno>(dest.name, "name", db);
     ReadField<ErrorPolicy_Igno>(dest.defaxis, "defaxis", db);
@@ -2300,7 +2349,7 @@ template <>
 void Structure::Convert<IDProperty>(
         IDProperty &dest,
         const FileDatabase &db) const {
-    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db, true);
     ReadField<ErrorPolicy_Igno>(dest.type, "type", db);
     ReadField<ErrorPolicy_Igno>(dest.subtype, "subtype", db);
     ReadFieldArray<ErrorPolicy_Igno>(dest.name, "name", db);
@@ -2536,7 +2585,7 @@ template <>
 void Structure::Convert<ParticleDupliWeight>(
         ParticleDupliWeight &dest,
         const FileDatabase &db) const {
-    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db, true);
     {
         std::shared_ptr<Object> ob;
         ReadFieldPtr<ErrorPolicy_Igno>(ob, "*ob", db);
@@ -2687,7 +2736,7 @@ void Structure::Convert<DynamicPaintSurface>(
         DynamicPaintSurface &dest,
         const FileDatabase &db) const {
     dest.present.clear();
-    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db, true);
     BLEND_OPT_NAME(dest, brushGroupName, brush_group);
     if (Get("*pointcache") != nullptr) {
         ReadFieldPtr<ErrorPolicy_Igno>(dest.pointcache, "*pointcache", db);
@@ -2745,7 +2794,8 @@ void Structure::Convert<DynamicPaintCanvasSettings>(
         dest.present.insert("surfaces");
         ListBase lb;
         ReadField<ErrorPolicy_Igno>(lb, "surfaces", db);
-        for (std::shared_ptr<ElemBase> cur = lb.first; cur;) {
+        BlendPtrVisit blendVisit1;
+        for (std::shared_ptr<ElemBase> cur = lb.first; cur && blendVisit1.enter(cur.get());) {
             const auto *surf = dynamic_cast<const DynamicPaintSurface *>(cur.get());
             if (surf == nullptr) {
                 break;
@@ -3287,7 +3337,7 @@ template <>
 void Structure::Convert<PointCache>(
         PointCache &dest,
         const FileDatabase &db) const {
-    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db, true);
     dest.hasFlag = (Get("flag") != nullptr);
     if (dest.hasFlag) {
         ReadField<ErrorPolicy_Igno>(dest.flag, "flag", db);
@@ -3385,7 +3435,7 @@ template <>
 void Structure::Convert<ParticleSystem>(
         ParticleSystem &dest,
         const FileDatabase &db) const {
-    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db, true);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.part, "*part", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.particles, "*particles", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.child, "*child", db);
@@ -3431,11 +3481,11 @@ template <>
 void Structure::Convert<bDeformGroup>(
         bDeformGroup &dest,
         const FileDatabase &db) const {
-    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Igno>(dest.next, "*next", db, true);
     {
         std::shared_ptr<ElemBase> prev;
         ReadFieldPtr<ErrorPolicy_Igno>(prev, "*prev", db);
-        dest.prev = prev;
+        dest.prev = prev.get();
     }
     ReadFieldArray<ErrorPolicy_Igno>(dest.name, "name", db);
     db.reader->IncPtr(size);
@@ -3592,7 +3642,7 @@ void Structure::Convert<ImagePackedFile>(
         ImagePackedFile &dest,
         const FileDatabase &db) const {
 
-    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db, true);
     ReadFieldPtr<ErrorPolicy_Warn>(dest.packedfile, "*packedfile", db);
     ReadField<ErrorPolicy_Igno>(dest.view, "view", db);
     ReadField<ErrorPolicy_Igno>(dest.tile_number, "tile_number", db);
@@ -3614,9 +3664,13 @@ void Structure::Convert<Base>(
     const int initial_pos = db.reader->GetCurrentPos();
 
     std::pair<Base *, int> todo = std::make_pair(&dest, initial_pos);
+    BlendPtrVisit visit;
     for (;;) {
 
         Base &cur_dest = *todo.first;
+        if (!visit.enter(&cur_dest)) {
+            break;
+        }
         db.reader->SetCurrentPos(todo.second);
 
         // we know that this is a double-linked, circular list which we never
@@ -3642,7 +3696,23 @@ void Structure::Convert<Base>(
         // was already cached. In this case, we don't need to resolve
         // it again.
         if (!ReadFieldPtr<ErrorPolicy_Warn>(cur_dest.next, "*next", db, true) && cur_dest.next) {
-            todo = std::make_pair(&*cur_dest.next, db.reader->GetCurrentPos());
+            size_t cacheIdx = 0;
+            uint64_t ownerId = 0;
+            uint64_t address = 0;
+            if (!db.findCached(cur_dest.next.get(), cacheIdx, ownerId, address)) {
+                break;
+            }
+            Pointer ptr;
+            ptr.val = address;
+            const Pointer prevScope = db.active_id_scope;
+            db.active_id_scope.val = ownerId;
+            const FileBlockHead *block = LocateBlock(ptr, db);
+            db.active_id_scope = prevScope;
+            if (block == nullptr) {
+                break;
+            }
+            todo = std::make_pair(&*cur_dest.next,
+                    static_cast<int>(block->start + static_cast<size_t>(address - block->address.val)));
             continue;
         }
         break;
@@ -4432,7 +4502,7 @@ template <>
 void Structure::Convert<bNodeSocket>(
         bNodeSocket &dest,
         const FileDatabase &db) const {
-    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db, true);
     ReadFieldArray<ErrorPolicy_Igno>(dest.name, "name", db);
     ReadFieldArray<ErrorPolicy_Igno>(dest.identifier, "identifier", db);
     ReadFieldArray<ErrorPolicy_Igno>(dest.idname, "idname", db);
@@ -4514,7 +4584,7 @@ void Structure::Convert<bNode>(
         bNode &dest,
         const FileDatabase &db) const {
     const StreamReaderAny::pos nodeStart = db.reader->GetCurrentPos();
-    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db, true);
     ReadField<ErrorPolicy_Igno>(dest.inputs, "inputs", db);
     ReadField<ErrorPolicy_Igno>(dest.outputs, "outputs", db);
     ReadFieldArray<ErrorPolicy_Igno>(dest.name, "name", db);
@@ -4849,7 +4919,7 @@ template <>
 void Structure::Convert<bNodeLink>(
         bNodeLink &dest,
         const FileDatabase &db) const {
-    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db, true);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.fromnode, "*fromnode", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.tonode, "*tonode", db);
     ReadFieldPtr<ErrorPolicy_Igno>(dest.fromsock, "*fromsock", db);
@@ -5173,9 +5243,17 @@ void Structure::Convert<GroupObject>(
         GroupObject &dest,
         const FileDatabase &db) const {
 
-    ReadFieldPtr<ErrorPolicy_Fail>(dest.prev, "*prev", db);
-    ReadFieldPtr<ErrorPolicy_Fail>(dest.next, "*next", db);
-    ReadFieldPtr<ErrorPolicy_Igno>(dest.ob, "*ob", db);
+    {
+        std::shared_ptr<GroupObject> prev;
+        ReadFieldPtr<ErrorPolicy_Fail>(prev, "*prev", db);
+        dest.prev = prev.get();
+    }
+    ReadFieldPtr<ErrorPolicy_Fail>(dest.next, "*next", db, true);
+    {
+        std::shared_ptr<Object> ob;
+        ReadFieldPtr<ErrorPolicy_Igno>(ob, "*ob", db);
+        dest.ob = ob.get();
+    }
 
     db.reader->IncPtr(size);
 }
@@ -5189,7 +5267,7 @@ void Structure::Convert<ListBase>(
     ReadFieldPtr<ErrorPolicy_Igno>(dest.first, "*first", db);
     std::shared_ptr<ElemBase> last;
     ReadFieldPtr<ErrorPolicy_Igno>(last, "*last", db);
-    dest.last = last;
+    dest.last = last.get();
 
     db.reader->IncPtr(size);
 }
@@ -5212,10 +5290,10 @@ void Structure::Convert<ModifierData>(
         ModifierData &dest,
         const FileDatabase &db) const {
 
-    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db);
+    ReadFieldPtr<ErrorPolicy_Warn>(dest.next, "*next", db, true);
     std::shared_ptr<ElemBase> prev;
     ReadFieldPtr<ErrorPolicy_Warn>(prev, "*prev", db);
-    dest.prev = prev;
+    dest.prev = prev.get();
     ReadField<ErrorPolicy_Igno>(dest.type, "type", db);
     ReadField<ErrorPolicy_Igno>(dest.mode, "mode", db);
     ReadFieldArray<ErrorPolicy_Igno>(dest.name, "name", db);
@@ -5387,7 +5465,11 @@ void Structure::Convert<Sculpt>(
     if (dest.hasGravityFactor) {
         ReadField<ErrorPolicy_Igno>(dest.gravity_factor, "gravity_factor", db);
     }
-    ReadFieldPtr<ErrorPolicy_Igno>(dest.gravity_object, "*gravity_object", db);
+    {
+        std::shared_ptr<Object> gravity_object;
+        ReadFieldPtr<ErrorPolicy_Igno>(gravity_object, "*gravity_object", db);
+        dest.gravity_object = gravity_object.get();
+    }
     db.reader->IncPtr(size);
 }
 
@@ -5597,7 +5679,11 @@ void Structure::Convert<Library>(
     if (dest.filename[0] == '\0' && Get("filepath") != nullptr) {
         ReadFieldArray<ErrorPolicy_Warn>(dest.filename, "filepath", db);
     }
-    ReadFieldPtr<ErrorPolicy_Warn>(dest.parent, "*parent", db);
+    {
+        std::shared_ptr<Library> parent;
+        ReadFieldPtr<ErrorPolicy_Warn>(parent, "*parent", db);
+        dest.parent = parent.get();
+    }
 
     db.reader->IncPtr(size);
 }
@@ -5686,7 +5772,11 @@ void Structure::Convert<CameraDOFSettings>(
         CameraDOFSettings &dest,
         const FileDatabase &db) const {
     dest.present.clear();
-    ReadFieldPtr<ErrorPolicy_Igno>(dest.focus_object, "*focus_object", db);
+    {
+        std::shared_ptr<Object> focus_object;
+        ReadFieldPtr<ErrorPolicy_Igno>(focus_object, "*focus_object", db);
+        dest.focus_object = focus_object.get();
+    }
     BLEND_OPT_ARR(dest, focus_subtarget);
     BLEND_OPT(dest, focus_distance);
     BLEND_OPT(dest, aperture_fstop);
@@ -5719,7 +5809,7 @@ void Structure::Convert<MirrorModifierData>(
     if (Get("*mirror_ob") != nullptr) {
         std::shared_ptr<Object> mirror_ob;
         ReadFieldPtr<ErrorPolicy_Igno>(mirror_ob, "*mirror_ob", db);
-        dest.mirror_ob = mirror_ob;
+        dest.mirror_ob = mirror_ob.get();
         dest.present.insert("mirror_ob");
     }
 
@@ -5820,6 +5910,18 @@ void Structure::Convert<CustomDataLayer>(
         const FileBlockHead *block = LocateFileBlockForAddress(dest.data_ptr, db);
         if (block != nullptr) {
             dest.data_count = block->num;
+            const size_t offset = static_cast<size_t>(dest.data_ptr.val - block->address.val);
+            const size_t remain = block->size - std::min(offset, block->size);
+            size_t elem = CustomDataRawStride(dest.type);
+            if (elem == 0 && dest.type == CD_MDEFORMVERT) {
+                const Structure *s = db.dna.Get("MDeformVert");
+                if (s != nullptr) {
+                    elem = s->size;
+                }
+            }
+            if (elem != 0) {
+                dest.data_count = std::min(dest.data_count, remain / elem);
+            }
         }
     }
 
@@ -6032,6 +6134,329 @@ void DNA::RegisterConverters() {
     converters["LayerCollection"] = DNA::FactoryPair(&Structure::Allocate<LayerCollection>, &Structure::Convert<LayerCollection>);
     converters["ViewLayer"] = DNA::FactoryPair(&Structure::Allocate<ViewLayer>, &Structure::Convert<ViewLayer>);
     converters["SceneRenderLayer"] = DNA::FactoryPair(&Structure::Allocate<SceneRenderLayer>, &Structure::Convert<SceneRenderLayer>);
+}
+
+namespace {
+
+const char *BlendElemHullName(const ElemBase &e) {
+    return e.converted_hull != nullptr ? e.converted_hull : e.dna_type;
+}
+
+bool BlendHullIsModifier(const char *hull) {
+    if (hull == nullptr) {
+        return false;
+    }
+    if (std::strcmp(hull, "ModifierData") == 0 || std::strcmp(hull, "GenericModifierData") == 0) {
+        return true;
+    }
+    const size_t n = std::strlen(hull);
+    static const char kSuffix[] = "ModifierData";
+    const size_t m = sizeof(kSuffix) - 1;
+    return n >= m && std::strcmp(hull + (n - m), kSuffix) == 0;
+}
+
+const char *BlendListTypeName(const ElemBase &e, const char *fallback) {
+    const char *hull = BlendElemHullName(e);
+    return hull != nullptr ? hull : fallback;
+}
+
+std::shared_ptr<ElemBase> BlendDnaListNextNamed(const ElemBase &e, const char *fallback) {
+    const char *hull = BlendListTypeName(e, fallback);
+    if (hull == nullptr) {
+        return {};
+    }
+    if (std::strcmp(hull, "ModifierData") == 0) {
+        return static_cast<const ModifierData &>(e).next;
+    }
+    if (BlendHullIsModifier(hull)) {
+        return static_cast<const SharedModifierData &>(e).modifier.next;
+    }
+    if (std::strcmp(hull, "ImagePackedFile") == 0) {
+        return static_cast<const ImagePackedFile &>(e).next;
+    }
+    if (std::strcmp(hull, "GroupObject") == 0) {
+        return static_cast<const GroupObject &>(e).next;
+    }
+    if (std::strcmp(hull, "CollectionObject") == 0) {
+        return static_cast<const CollectionObject &>(e).next;
+    }
+    if (std::strcmp(hull, "CollectionChild") == 0) {
+        return static_cast<const CollectionChild &>(e).next;
+    }
+    if (std::strcmp(hull, "LayoutPanelState") == 0) {
+        return static_cast<const LayoutPanelState &>(e).next;
+    }
+    if (std::strcmp(hull, "CollectionExport") == 0) {
+        return static_cast<const CollectionExport &>(e).next;
+    }
+    if (std::strcmp(hull, "bNodeSocket") == 0) {
+        return static_cast<const bNodeSocket &>(e).next;
+    }
+    if (std::strcmp(hull, "bNode") == 0) {
+        return static_cast<const bNode &>(e).next;
+    }
+    if (std::strcmp(hull, "bNodeLink") == 0) {
+        return static_cast<const bNodeLink &>(e).next;
+    }
+    if (std::strcmp(hull, "DynamicPaintSurface") == 0) {
+        return static_cast<const DynamicPaintSurface &>(e).next;
+    }
+    if (std::strcmp(hull, "bConstraint") == 0) {
+        return static_cast<const bConstraint &>(e).next;
+    }
+    if (std::strcmp(hull, "bPoseChannel") == 0) {
+        return static_cast<const bPoseChannel &>(e).next;
+    }
+    if (std::strcmp(hull, "IDProperty") == 0) {
+        return static_cast<const IDProperty &>(e).next;
+    }
+    if (std::strcmp(hull, "ParticleDupliWeight") == 0) {
+        return static_cast<const ParticleDupliWeight &>(e).next;
+    }
+    if (std::strcmp(hull, "bDeformGroup") == 0) {
+        return static_cast<const bDeformGroup &>(e).next;
+    }
+    if (std::strcmp(hull, "PointCache") == 0) {
+        return static_cast<const PointCache &>(e).next;
+    }
+    if (std::strcmp(hull, "ParticleSystem") == 0) {
+        return static_cast<const ParticleSystem &>(e).next;
+    }
+    if (std::strcmp(hull, "Base") == 0) {
+        return static_cast<const Base &>(e).next;
+    }
+    if (std::strcmp(hull, "FreestyleModuleConfig") == 0) {
+        return static_cast<const FreestyleModuleConfig &>(e).next;
+    }
+    if (std::strcmp(hull, "FreestyleLineSet") == 0) {
+        return static_cast<const FreestyleLineSet &>(e).next;
+    }
+    if (std::strcmp(hull, "ViewLayerAOV") == 0) {
+        return static_cast<const ViewLayerAOV &>(e).next;
+    }
+    if (std::strcmp(hull, "ViewLayerLightgroup") == 0) {
+        return static_cast<const ViewLayerLightgroup &>(e).next;
+    }
+    if (std::strcmp(hull, "LayerCollection") == 0) {
+        return static_cast<const LayerCollection &>(e).next;
+    }
+    if (std::strcmp(hull, "ViewLayer") == 0) {
+        return static_cast<const ViewLayer &>(e).next;
+    }
+    if (std::strcmp(hull, "SceneRenderLayer") == 0) {
+        return static_cast<const SceneRenderLayer &>(e).next;
+    }
+    if (std::strcmp(hull, "Nurb") == 0) {
+        return static_cast<const Nurb &>(e).next;
+    }
+    if (std::strcmp(hull, "DriverVar") == 0) {
+        return static_cast<const DriverVar &>(e).next;
+    }
+    if (std::strcmp(hull, "FCurve") == 0) {
+        return static_cast<const FCurve &>(e).next;
+    }
+    if (std::strcmp(hull, "KeyBlock") == 0) {
+        return static_cast<const KeyBlock &>(e).next;
+    }
+    if (std::strcmp(hull, "Bone") == 0) {
+        return static_cast<const Bone &>(e).next;
+    }
+    if (std::strcmp(hull, "NlaStrip") == 0) {
+        return static_cast<const NlaStrip &>(e).next;
+    }
+    if (std::strcmp(hull, "NlaTrack") == 0) {
+        return static_cast<const NlaTrack &>(e).next;
+    }
+    return {};
+}
+
+void BlendDnaListNextReset(ElemBase &e, const char *fallback) {
+    const char *hull = BlendListTypeName(e, fallback);
+    if (hull == nullptr) {
+        return;
+    }
+    if (std::strcmp(hull, "ModifierData") == 0) {
+        static_cast<ModifierData &>(e).next.reset();
+        return;
+    }
+    if (BlendHullIsModifier(hull)) {
+        static_cast<SharedModifierData &>(e).modifier.next.reset();
+        return;
+    }
+    if (std::strcmp(hull, "ImagePackedFile") == 0) {
+        static_cast<ImagePackedFile &>(e).next.reset();
+    } else if (std::strcmp(hull, "GroupObject") == 0) {
+        static_cast<GroupObject &>(e).next.reset();
+    } else if (std::strcmp(hull, "CollectionObject") == 0) {
+        static_cast<CollectionObject &>(e).next.reset();
+    } else if (std::strcmp(hull, "CollectionChild") == 0) {
+        static_cast<CollectionChild &>(e).next.reset();
+    } else if (std::strcmp(hull, "LayoutPanelState") == 0) {
+        static_cast<LayoutPanelState &>(e).next.reset();
+    } else if (std::strcmp(hull, "CollectionExport") == 0) {
+        static_cast<CollectionExport &>(e).next.reset();
+    } else if (std::strcmp(hull, "bNodeSocket") == 0) {
+        static_cast<bNodeSocket &>(e).next.reset();
+    } else if (std::strcmp(hull, "bNode") == 0) {
+        static_cast<bNode &>(e).next.reset();
+    } else if (std::strcmp(hull, "bNodeLink") == 0) {
+        static_cast<bNodeLink &>(e).next.reset();
+    } else if (std::strcmp(hull, "DynamicPaintSurface") == 0) {
+        static_cast<DynamicPaintSurface &>(e).next.reset();
+    } else if (std::strcmp(hull, "bConstraint") == 0) {
+        static_cast<bConstraint &>(e).next.reset();
+    } else if (std::strcmp(hull, "bPoseChannel") == 0) {
+        static_cast<bPoseChannel &>(e).next.reset();
+    } else if (std::strcmp(hull, "IDProperty") == 0) {
+        static_cast<IDProperty &>(e).next.reset();
+    } else if (std::strcmp(hull, "ParticleDupliWeight") == 0) {
+        static_cast<ParticleDupliWeight &>(e).next.reset();
+    } else if (std::strcmp(hull, "bDeformGroup") == 0) {
+        static_cast<bDeformGroup &>(e).next.reset();
+    } else if (std::strcmp(hull, "PointCache") == 0) {
+        static_cast<PointCache &>(e).next.reset();
+    } else if (std::strcmp(hull, "ParticleSystem") == 0) {
+        static_cast<ParticleSystem &>(e).next.reset();
+    } else if (std::strcmp(hull, "Base") == 0) {
+        static_cast<Base &>(e).next.reset();
+    } else if (std::strcmp(hull, "FreestyleModuleConfig") == 0) {
+        static_cast<FreestyleModuleConfig &>(e).next.reset();
+    } else if (std::strcmp(hull, "FreestyleLineSet") == 0) {
+        static_cast<FreestyleLineSet &>(e).next.reset();
+    } else if (std::strcmp(hull, "ViewLayerAOV") == 0) {
+        static_cast<ViewLayerAOV &>(e).next.reset();
+    } else if (std::strcmp(hull, "ViewLayerLightgroup") == 0) {
+        static_cast<ViewLayerLightgroup &>(e).next.reset();
+    } else if (std::strcmp(hull, "LayerCollection") == 0) {
+        static_cast<LayerCollection &>(e).next.reset();
+    } else if (std::strcmp(hull, "ViewLayer") == 0) {
+        static_cast<ViewLayer &>(e).next.reset();
+    } else if (std::strcmp(hull, "SceneRenderLayer") == 0) {
+        static_cast<SceneRenderLayer &>(e).next.reset();
+    } else if (std::strcmp(hull, "Nurb") == 0) {
+        static_cast<Nurb &>(e).next.reset();
+    } else if (std::strcmp(hull, "DriverVar") == 0) {
+        static_cast<DriverVar &>(e).next.reset();
+    } else if (std::strcmp(hull, "FCurve") == 0) {
+        static_cast<FCurve &>(e).next.reset();
+    } else if (std::strcmp(hull, "KeyBlock") == 0) {
+        static_cast<KeyBlock &>(e).next.reset();
+    } else if (std::strcmp(hull, "Bone") == 0) {
+        static_cast<Bone &>(e).next.reset();
+    } else if (std::strcmp(hull, "NlaStrip") == 0) {
+        static_cast<NlaStrip &>(e).next.reset();
+    } else if (std::strcmp(hull, "NlaTrack") == 0) {
+        static_cast<NlaTrack &>(e).next.reset();
+    }
+}
+
+} // namespace
+
+std::shared_ptr<ElemBase> BlendDnaListNext(const ElemBase &e) {
+    return BlendDnaListNextNamed(e, nullptr);
+}
+
+const ModifierData *BlendModifierHeader(const ElemBase &e) {
+    const char *hull = e.converted_hull != nullptr ? e.converted_hull : e.dna_type;
+    if (hull == nullptr) {
+        return nullptr;
+    }
+    if (std::strcmp(hull, "ModifierData") == 0) {
+        return static_cast<const ModifierData *>(&e);
+    }
+    if (std::strcmp(hull, "GenericModifierData") == 0) {
+        return &static_cast<const SharedModifierData &>(e).modifier;
+    }
+    const size_t n = std::strlen(hull);
+    static const char kSuffix[] = "ModifierData";
+    const size_t m = sizeof(kSuffix) - 1;
+    if (n >= m && std::strcmp(hull + (n - m), kSuffix) == 0) {
+        return &static_cast<const SharedModifierData &>(e).modifier;
+    }
+    return nullptr;
+}
+
+void BlendConvertCachedObject(const FileDatabase &db, const std::shared_ptr<ElemBase> &obj, const Structure &declared) {
+    if (!obj || obj->converted_hull != nullptr) {
+        return;
+    }
+    size_t cacheIdx = 0;
+    uint64_t ownerId = 0;
+    uint64_t address = 0;
+    if (!db.findCached(obj.get(), cacheIdx, ownerId, address)) {
+        return;
+    }
+    const Structure *cachedStruct = nullptr;
+    for (const Structure &st : db.dna.structures) {
+        if (st.CacheIndex() == cacheIdx) {
+            cachedStruct = &st;
+            break;
+        }
+    }
+    const Structure &s = cachedStruct != nullptr ? *cachedStruct : declared;
+    Pointer ptr;
+    ptr.val = address;
+    const Pointer prevScope = db.active_id_scope;
+    db.active_id_scope.val = ownerId;
+    const FileBlockHead *block = s.LocateBlock(ptr, db);
+    if (block == nullptr) {
+        db.active_id_scope = prevScope;
+        return;
+    }
+    DNA::FactoryPair builders = db.dna.GetBlobToStructureConverter(s, db);
+    if (!builders.second) {
+        db.active_id_scope = prevScope;
+        return;
+    }
+    const StreamReaderAny::pos pold = db.reader->GetCurrentPos();
+    db.reader->SetCurrentPos(block->start + static_cast<size_t>(address - block->address.val));
+    (s.*builders.second)(obj, db);
+    db.reader->SetCurrentPos(pold);
+    db.active_id_scope = prevScope;
+    const auto genIt = db.dna.converters.find("GenericModifierData");
+    const bool usedGeneric = genIt != db.dna.converters.end() &&
+                             builders.first == genIt->second.first &&
+                             s.name != "GenericModifierData";
+    BlendElemBindConvertedHull(*obj, s.name.c_str(),
+            usedGeneric ? "GenericModifierData" : s.name.c_str());
+}
+
+void BlendConvertUnconvertedListNext(const Structure &s, ElemBase &head, const FileDatabase &db) {
+    BlendPtrVisit visit;
+    visit.enter(&head);
+    ElemBase *prev = &head;
+    std::shared_ptr<ElemBase> next = BlendDnaListNextNamed(head, s.name.c_str());
+    while (next) {
+        if (!visit.enter(next.get())) {
+            BlendDnaListNextReset(*prev, s.name.c_str());
+            break;
+        }
+        if (next->converted_hull == nullptr) {
+            BlendConvertCachedObject(db, next, s);
+        }
+        prev = next.get();
+        next = BlendDnaListNextNamed(*next, s.name.c_str());
+    }
+}
+
+void BlendBreakCachedListCycles(FileDatabase &db) {
+    db.forEachCached([&](const std::shared_ptr<ElemBase> &cached) {
+        if (!cached) {
+            return;
+        }
+        BlendPtrVisit visit;
+        ElemBase *prev = cached.get();
+        visit.enter(prev);
+        std::shared_ptr<ElemBase> next = BlendDnaListNext(*prev);
+        while (next) {
+            if (!visit.enter(next.get())) {
+                BlendDnaListNextReset(*prev, nullptr);
+                break;
+            }
+            prev = next.get();
+            next = BlendDnaListNext(*next);
+        }
+    });
 }
 
 } // namespace Blender
